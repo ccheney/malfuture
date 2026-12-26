@@ -115,3 +115,32 @@ test('the active menu mounts fewer than half the authored nodes and translation 
     assert.ok(html.includes('id="' + id + '"') && !active.includes('id="' + id + '"'), id);
   }
 });
+
+test('UI controller methods and extracted controller functions stay within 300 lines', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const oversized: string[] = [];
+  for (const folder of ['src/ui', 'src/game/input']) {
+    for (const file of readdirSync(folder, { recursive: true, encoding: 'utf8' })) {
+      if (!file.endsWith('.ts')) continue;
+      const path = folder + '/' + file;
+      const lines = readFileSync(path, 'utf8').split('\n');
+      let inClass = false;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (/^(?:export )?(?:abstract )?class /.test(line)) inClass = true;
+        if (/^}/.test(line)) inClass = false;
+        const method =
+          inClass && /^  (?:(?:public|private|protected|async|override|static|get|set) )*([\w$]+)\(/.exec(line);
+        const extracted =
+          /^src\/(?:ui\/(?:dialogs|hud)|game\/input)\//.test(path) &&
+          /^(?:export )?(?:async )?function (\w+)\(/.exec(line);
+        if (!method && !extracted) continue;
+        const close = method ? '  }' : '}';
+        const start = i;
+        while (i < lines.length && lines[i] !== close) i++;
+        if (i - start + 1 > 300) oversized.push(`${path}:${start + 1} ${line.trim()} (${i - start + 1} lines)`);
+      }
+    }
+  }
+  assert.deepEqual(oversized, []);
+});

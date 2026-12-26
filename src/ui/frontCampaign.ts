@@ -1448,102 +1448,24 @@ export class FrontCampaignController {
       this.diffGroup.appendChild(btn);
     }
     diffRow.appendChild(this.diffGroup);
-
-    // Current briefing / saved objective card
-    const briefingBox = makeEl(doc, 'div', 'fcmp-briefing');
-    this.briefingTitle = makeEl(doc, 'div', 'fcmp-briefing-title');
-    this.briefingMeta = makeEl(doc, 'div', 'fcmp-briefing-meta');
-    briefingBox.append(this.briefingTitle, this.briefingMeta);
-
-    // Optional available Home Visit banner + secondary Archive for Later decline action
-    this.homeRow = makeEl(doc, 'div', 'fcmp-home-row');
-    this.homeRow.hidden = true;
-    const homeTag = makeEl(
-      doc,
-      'span',
-      'lb fcmp-home-tag',
-      t('uiFront.campaign.availableHomeBadge', undefined, 'HOME VISIT AVAILABLE')
-    );
-    const homeActions = makeEl(doc, 'div', 'fcmp-home-actions');
-    this.btnHomeVisit = makeEl(doc, 'button', 'bt fcmp-home-btn');
-    this.btnHomeVisit.type = 'button';
-    this.btnHomeVisit.id = 'btn-campaign-home-visit';
-    this.btnDeclineHomeVisit = makeEl(
-      doc,
-      'button',
-      'bt fcmp-home-decline-btn',
-      t('uiFront.campaign.archiveHomeForLater', undefined, 'ARCHIVE FOR LATER')
-    );
-    this.btnDeclineHomeVisit.type = 'button';
-    this.btnDeclineHomeVisit.id = 'btn-campaign-home-decline';
-    homeActions.append(this.btnHomeVisit, this.btnDeclineHomeVisit);
-    this.homeRow.append(homeTag, homeActions);
-
-    // Completed / declined Home Visit record & returning favor dossier
-    this.homeHistorySection = makeEl(doc, 'div', 'fcmp-home-history');
-    this.homeHistorySection.id = 'campaign-home-history';
-    this.homeHistorySection.hidden = true;
-    this.homeHistorySection.appendChild(
-      makeEl(doc, 'span', 'lb', t('uiFront.campaign.homeHistoryHeading', undefined, 'HOME DOSSIER & RETURNING FAVORS'))
-    );
-    this.homeHistoryList = makeEl(doc, 'div', 'fcmp-home-history-list');
-    this.homeHistorySection.appendChild(this.homeHistoryList);
-
-    // Last Lift manifest card (only shown once completed) + View Manifest modal
-    this.manifestBox = makeEl(doc, 'div', 'fcmp-manifest fcamp-manifest-card');
-    this.manifestBox.hidden = true;
-    const manifestHeadRow = makeEl(doc, 'div', 'fcmp-manifest-head');
-    const manifestHead = makeEl(
-      doc,
-      'span',
-      'lb',
-      t('uiFront.campaign.manifestHeading', undefined, 'LAST FREIGHT MANIFEST')
-    );
-    this.btnViewManifest = makeEl(
-      doc,
-      'button',
-      'bt fcmp-manifest-view-btn',
-      t('uiFront.campaign.viewManifestBtn', undefined, 'VIEW MANIFEST')
-    );
-    this.btnViewManifest.type = 'button';
-    this.btnViewManifest.id = 'btn-campaign-view-manifest';
-    this.btnViewManifest.setAttribute('aria-expanded', 'false');
-    this.btnViewManifest.setAttribute('aria-controls', 'campaign-manifest-modal');
-    manifestHeadRow.append(manifestHead, this.btnViewManifest);
-    this.manifestTitle = makeEl(doc, 'strong', 'fcmp-manifest-title');
-    this.manifestGrid = makeEl(doc, 'div', 'fcmp-manifest-grid');
-    this.manifestDetail = makeEl(doc, 'p', 'fcmp-manifest-detail');
-    this.manifestBox.append(manifestHeadRow, this.manifestTitle, this.manifestGrid, this.manifestDetail);
-
-    this.manifestModal = makeEl(doc, 'section', 'pl fcmp-manifest-modal fcamp-manifest-modal');
-    this.manifestModal.id = 'campaign-manifest-modal';
-    this.manifestModal.hidden = true;
-    this.manifestModal.setAttribute('role', 'dialog');
-    this.manifestModal.setAttribute('aria-modal', 'true');
-    this.manifestModal.setAttribute(
-      'aria-label',
-      t('uiFront.campaign.manifestModalAria', undefined, 'Last Freight Manifest')
-    );
-    const manifestModalHead = makeEl(doc, 'header', 'fcmp-manifest-modal-head');
-    manifestModalHead.appendChild(
-      makeEl(
-        doc,
-        'h3',
-        'fcmp-manifest-modal-title',
-        t('uiFront.campaign.manifestModalTitle', undefined, 'LAST FREIGHT MANIFEST · DAY 12')
-      )
-    );
-    this.btnCloseManifest = makeEl(doc, 'button', 'bt', t('uiFront.campaign.closeManifestBtn', undefined, 'CLOSE'));
-    this.btnCloseManifest.type = 'button';
-    this.btnCloseManifest.id = 'btn-campaign-manifest-close';
-    manifestModalHead.appendChild(this.btnCloseManifest);
-    this.manifestModalBody = makeEl(doc, 'div', 'fcmp-manifest-modal-body');
-    this.manifestModal.append(manifestModalHead, this.manifestModalBody);
-
-    // Keep The Fifth Claim beside the current chapter action, even during an interrupted replay.
-    const primaryActions = makeEl(doc, 'div', 'fcmp-actions-primary');
-    this.btnPrimary = makeEl(doc, 'button', 'bt pr fcmp-primary');
-    this.btnPrimary.type = 'button';
+    const views = this._buildBriefing(doc);
+    const { primaryActions, briefingBox } = views;
+    this.briefingTitle = views.briefingTitle;
+    this.briefingMeta = views.briefingMeta;
+    this.homeRow = views.homeRow;
+    this.btnHomeVisit = views.btnHomeVisit;
+    this.btnDeclineHomeVisit = views.btnDeclineHomeVisit;
+    this.homeHistorySection = views.homeHistorySection;
+    this.homeHistoryList = views.homeHistoryList;
+    this.manifestBox = views.manifestBox;
+    this.btnViewManifest = views.btnViewManifest;
+    this.manifestTitle = views.manifestTitle;
+    this.manifestGrid = views.manifestGrid;
+    this.manifestDetail = views.manifestDetail;
+    this.manifestModal = views.manifestModal;
+    this.btnCloseManifest = views.btnCloseManifest;
+    this.manifestModalBody = views.manifestModalBody;
+    this.btnPrimary = views.btnPrimary;
     this.btnPrimary.id = 'btn-campaign-primary';
     this.btnCleanRestart = makeEl(
       doc,
@@ -1658,6 +1580,124 @@ export class FrontCampaignController {
 
     this._bindEvents();
     this.render();
+  }
+
+  private _buildBriefing(doc: Document) {
+    // Current briefing / saved objective card
+    const briefingBox = makeEl(doc, 'div', 'fcmp-briefing');
+    const briefingTitle = makeEl(doc, 'div', 'fcmp-briefing-title');
+    const briefingMeta = makeEl(doc, 'div', 'fcmp-briefing-meta');
+    briefingBox.append(briefingTitle, briefingMeta);
+
+    // Optional available Home Visit banner + secondary Archive for Later decline action
+    const homeRow = makeEl(doc, 'div', 'fcmp-home-row');
+    homeRow.hidden = true;
+    const homeTag = makeEl(
+      doc,
+      'span',
+      'lb fcmp-home-tag',
+      t('uiFront.campaign.availableHomeBadge', undefined, 'HOME VISIT AVAILABLE')
+    );
+    const homeActions = makeEl(doc, 'div', 'fcmp-home-actions');
+    const btnHomeVisit = makeEl(doc, 'button', 'bt fcmp-home-btn');
+    btnHomeVisit.type = 'button';
+    btnHomeVisit.id = 'btn-campaign-home-visit';
+    const btnDeclineHomeVisit = makeEl(
+      doc,
+      'button',
+      'bt fcmp-home-decline-btn',
+      t('uiFront.campaign.archiveHomeForLater', undefined, 'ARCHIVE FOR LATER')
+    );
+    btnDeclineHomeVisit.type = 'button';
+    btnDeclineHomeVisit.id = 'btn-campaign-home-decline';
+    homeActions.append(btnHomeVisit, btnDeclineHomeVisit);
+    homeRow.append(homeTag, homeActions);
+
+    // Completed / declined Home Visit record & returning favor dossier
+    const homeHistorySection = makeEl(doc, 'div', 'fcmp-home-history');
+    homeHistorySection.id = 'campaign-home-history';
+    homeHistorySection.hidden = true;
+    homeHistorySection.appendChild(
+      makeEl(doc, 'span', 'lb', t('uiFront.campaign.homeHistoryHeading', undefined, 'HOME DOSSIER & RETURNING FAVORS'))
+    );
+    const homeHistoryList = makeEl(doc, 'div', 'fcmp-home-history-list');
+    homeHistorySection.appendChild(homeHistoryList);
+
+    // Last Lift manifest card (only shown once completed) + View Manifest modal
+    const manifestBox = makeEl(doc, 'div', 'fcmp-manifest fcamp-manifest-card');
+    manifestBox.hidden = true;
+    const manifestHeadRow = makeEl(doc, 'div', 'fcmp-manifest-head');
+    const manifestHead = makeEl(
+      doc,
+      'span',
+      'lb',
+      t('uiFront.campaign.manifestHeading', undefined, 'LAST FREIGHT MANIFEST')
+    );
+    const btnViewManifest = makeEl(
+      doc,
+      'button',
+      'bt fcmp-manifest-view-btn',
+      t('uiFront.campaign.viewManifestBtn', undefined, 'VIEW MANIFEST')
+    );
+    btnViewManifest.type = 'button';
+    btnViewManifest.id = 'btn-campaign-view-manifest';
+    btnViewManifest.setAttribute('aria-expanded', 'false');
+    btnViewManifest.setAttribute('aria-controls', 'campaign-manifest-modal');
+    manifestHeadRow.append(manifestHead, btnViewManifest);
+    const manifestTitle = makeEl(doc, 'strong', 'fcmp-manifest-title');
+    const manifestGrid = makeEl(doc, 'div', 'fcmp-manifest-grid');
+    const manifestDetail = makeEl(doc, 'p', 'fcmp-manifest-detail');
+    manifestBox.append(manifestHeadRow, manifestTitle, manifestGrid, manifestDetail);
+
+    const manifestModal = makeEl(doc, 'section', 'pl fcmp-manifest-modal fcamp-manifest-modal');
+    manifestModal.id = 'campaign-manifest-modal';
+    manifestModal.hidden = true;
+    manifestModal.setAttribute('role', 'dialog');
+    manifestModal.setAttribute('aria-modal', 'true');
+    manifestModal.setAttribute(
+      'aria-label',
+      t('uiFront.campaign.manifestModalAria', undefined, 'Last Freight Manifest')
+    );
+    const manifestModalHead = makeEl(doc, 'header', 'fcmp-manifest-modal-head');
+    manifestModalHead.appendChild(
+      makeEl(
+        doc,
+        'h3',
+        'fcmp-manifest-modal-title',
+        t('uiFront.campaign.manifestModalTitle', undefined, 'LAST FREIGHT MANIFEST · DAY 12')
+      )
+    );
+    const btnCloseManifest = makeEl(doc, 'button', 'bt', t('uiFront.campaign.closeManifestBtn', undefined, 'CLOSE'));
+    btnCloseManifest.type = 'button';
+    btnCloseManifest.id = 'btn-campaign-manifest-close';
+    manifestModalHead.appendChild(btnCloseManifest);
+    const manifestModalBody = makeEl(doc, 'div', 'fcmp-manifest-modal-body');
+    manifestModal.append(manifestModalHead, manifestModalBody);
+
+    // Keep The Fifth Claim beside the current chapter action, even during an interrupted replay.
+    const primaryActions = makeEl(doc, 'div', 'fcmp-actions-primary');
+    const btnPrimary = makeEl(doc, 'button', 'bt pr fcmp-primary');
+    btnPrimary.type = 'button';
+    return {
+      primaryActions,
+      briefingBox,
+      briefingTitle,
+      briefingMeta,
+      homeRow,
+      btnHomeVisit,
+      btnDeclineHomeVisit,
+      homeHistorySection,
+      homeHistoryList,
+      manifestBox,
+      btnViewManifest,
+      manifestTitle,
+      manifestGrid,
+      manifestDetail,
+      manifestModal,
+      btnCloseManifest,
+      manifestModalBody,
+      btnPrimary,
+    };
   }
 
   get isOpen(): boolean {
@@ -2355,51 +2395,7 @@ export class FrontCampaignController {
       btn.append(thumb, copy, badge);
       cards.push(btn);
     }
-    this.commandRail.replaceChildren(...cards);
-    syncRovingTabindex(
-      this.commandRail,
-      '[data-campaign-command]',
-      (el) => el.dataset.campaignCommand === sel.commandId
-    );
-
-    // 3. Selected command dossier
-    this.detailPanel.style.setProperty('--a', sel.accent);
-    this.detailPanel.dataset.command = sel.commandId;
-    this.detailPanel.style.setProperty('--vesper', campaignBackdrop(sel.commandId));
-    this.detailPanel.style.setProperty('--progress', String(sel.completedMissions));
-    this.detailPortrait.src = sel.portraitSrc;
-    this.detailCallsign.textContent = sel.callsign;
-    this.detailName.textContent = sel.name;
-    this.detailBook.textContent = sel.bookTitle;
-    this.detailPromise.textContent = sel.promise;
-    this.detailStatus.textContent = sel.statusBadge;
-    if (sel.discoveryCount > 0) {
-      this.detailDiscoveries.hidden = false;
-      this.detailDiscoveries.textContent = t(
-        'uiFront.campaign.discoveriesCount',
-        { count: sel.discoveryCount },
-        `${sel.discoveryCount} DISCOVERED`
-      );
-    } else {
-      this.detailDiscoveries.hidden = true;
-    }
-    if (sel.archiveCount > 0) {
-      this.detailArchiveCount.hidden = false;
-      this.detailArchiveCount.textContent = t(
-        'uiFront.campaign.archivePapersCount',
-        { count: sel.archiveCount },
-        `${sel.archiveCount} ON FILE`
-      );
-    } else {
-      this.detailArchiveCount.hidden = true;
-    }
-
-    // 4. Difficulty selector
-    for (const btn of this.diffGroup.querySelectorAll<HTMLButtonElement>('[data-campaign-difficulty]')) {
-      const active = btn.dataset.campaignDifficulty === sel.difficulty;
-      btn.classList.toggle('on', active);
-      btn.setAttribute('aria-checked', String(active));
-    }
+    this._renderCommandRail(cards, sel);
     syncRovingTabindex(
       this.diffGroup,
       '[data-campaign-difficulty]',
@@ -2592,6 +2588,54 @@ export class FrontCampaignController {
         `Clears all campaign progress for ${sel.name} only. The other four commands and skirmish saves remain untouched.`
       );
       syncRovingTabindex(this.resetConfirmActions, 'button', (el) => el === this.btnResetCancel);
+    }
+  }
+
+  private _renderCommandRail(cards: HTMLElement[], sel: CampaignCommandCardView): void {
+    this.commandRail.replaceChildren(...cards);
+    syncRovingTabindex(
+      this.commandRail,
+      '[data-campaign-command]',
+      (el) => el.dataset.campaignCommand === sel.commandId
+    );
+
+    // 3. Selected command dossier
+    this.detailPanel.style.setProperty('--a', sel.accent);
+    this.detailPanel.dataset.command = sel.commandId;
+    this.detailPanel.style.setProperty('--vesper', campaignBackdrop(sel.commandId));
+    this.detailPanel.style.setProperty('--progress', String(sel.completedMissions));
+    this.detailPortrait.src = sel.portraitSrc;
+    this.detailCallsign.textContent = sel.callsign;
+    this.detailName.textContent = sel.name;
+    this.detailBook.textContent = sel.bookTitle;
+    this.detailPromise.textContent = sel.promise;
+    this.detailStatus.textContent = sel.statusBadge;
+    if (sel.discoveryCount > 0) {
+      this.detailDiscoveries.hidden = false;
+      this.detailDiscoveries.textContent = t(
+        'uiFront.campaign.discoveriesCount',
+        { count: sel.discoveryCount },
+        `${sel.discoveryCount} DISCOVERED`
+      );
+    } else {
+      this.detailDiscoveries.hidden = true;
+    }
+    if (sel.archiveCount > 0) {
+      this.detailArchiveCount.hidden = false;
+      this.detailArchiveCount.textContent = t(
+        'uiFront.campaign.archivePapersCount',
+        { count: sel.archiveCount },
+        `${sel.archiveCount} ON FILE`
+      );
+    } else {
+      this.detailArchiveCount.hidden = true;
+    }
+
+    // 4. Difficulty selector
+    for (const btn of this.diffGroup.querySelectorAll<HTMLButtonElement>('[data-campaign-difficulty]')) {
+      const active = btn.dataset.campaignDifficulty === sel.difficulty;
+      btn.classList.toggle('on', active);
+      btn.setAttribute('aria-checked', String(active));
     }
   }
 

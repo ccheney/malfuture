@@ -1992,6 +1992,56 @@ export class CampaignHudController {
 
     const bookTablist = el(doc, 'div', 'chud-book-tabs');
     bookTablist.setAttribute('role', 'tablist');
+    const views = this._buildMissionOverlays(bookTablist, doc, options, bookHead, mountTarget);
+    this._bookTabButtons = views._bookTabButtons;
+    this._bookTabPanels = views._bookTabPanels;
+    this._fieldLog = views._fieldLog;
+    this.btnBookSideJobAbandon = views.btnBookSideJobAbandon;
+    this._bookBody = views._bookBody;
+    this.defeatBackdrop = views.defeatBackdrop;
+    this.defeatModal = views.defeatModal;
+    this._defeatTitleEl = views._defeatTitleEl;
+    this._defeatMissionEl = views._defeatMissionEl;
+    this._defeatBadgeSlot = views._defeatBadgeSlot;
+    this._defeatReasonEl = views._defeatReasonEl;
+    this._defeatMetaEl = views._defeatMetaEl;
+    this._defeatCpLabel = views._defeatCpLabel;
+    this._defeatCpMeta = views._defeatCpMeta;
+    this.btnRetryCheckpoint = views.btnRetryCheckpoint;
+    this.btnFreshRestart = views.btnFreshRestart;
+    this._defeatRecoveryEl = views._defeatRecoveryEl;
+    this.btnDefeatDesk = views.btnDefeatDesk;
+    this.debriefBackdrop = views.debriefBackdrop;
+    this.debriefModal = views.debriefModal;
+    this._debriefKicker = views._debriefKicker;
+    this._debriefMissionEl = views._debriefMissionEl;
+    this._debriefMetaEl = views._debriefMetaEl;
+    this._debriefBody = views._debriefBody;
+    this.btnDebriefDesk = views.btnDebriefDesk;
+    this.btnDebriefReplay = views.btnDebriefReplay;
+    this.btnDebriefProceed = views.btnDebriefProceed;
+    this._onKeyDownBound = views._onKeyDownBound;
+
+    this._lastViewModel = this._buildCurrentViewModel();
+    if (options.startInBriefing !== false && this._engine.outcome === 'running') {
+      this.openBriefing();
+    } else if (this._engine.outcome === 'defeat') {
+      this.openDefeat();
+    } else if (this._engine.outcome === 'victory' && !this._options.deferDebrief) {
+      this.openDebrief();
+    } else {
+      this._surface = 'live';
+      this.sync();
+    }
+  }
+
+  private _buildMissionOverlays(
+    bookTablist: HTMLDivElement,
+    doc: Document,
+    options: CampaignHudControllerOptions,
+    bookHead: HTMLElement,
+    mountTarget: HTMLElement
+  ) {
     bookTablist.setAttribute('aria-label', 'Mission log sections');
 
     const tabLabels: Readonly<Record<CampaignBookTabId, string>> = {
@@ -2020,8 +2070,8 @@ export class CampaignHudController {
       panel.hidden = tabId !== this._bookTab;
       tabPanels[tabId] = panel;
     }
-    this._bookTabButtons = tabButtons;
-    this._bookTabPanels = tabPanels;
+    const _bookTabButtons = tabButtons;
+    const _bookTabPanels = tabPanels;
     bindRovingGroup(bookTablist, {
       itemSelector: 'button',
       orientation: 'horizontal',
@@ -2034,7 +2084,7 @@ export class CampaignHudController {
       },
     });
 
-    this._fieldLog = createCampaignFieldLog(doc, {
+    const _fieldLog = createCampaignFieldLog(doc, {
       panels: tabPanels,
       mission: this._mission,
       archive: options.onOpenArchive,
@@ -2046,9 +2096,9 @@ export class CampaignHudController {
           }
         : undefined,
     });
-    this.btnBookSideJobAbandon = this._fieldLog.abandon;
+    const btnBookSideJobAbandon = _fieldLog.abandon;
     const bookBody = el(doc, 'div', 'chud-book-body');
-    this._bookBody = bookBody;
+    const _bookBody = bookBody;
     const { orders: ordersPanel, discoveries: discPanel, log: logPanel } = tabPanels;
     bookBody.appendChild(ordersPanel);
     bookBody.appendChild(discPanel);
@@ -2061,112 +2111,112 @@ export class CampaignHudController {
     // -----------------------------------------------------------------------
     // 5. Defeat / Retry Choice Modal (Checkpoint vs Fresh Mission Restart)
     // -----------------------------------------------------------------------
-    this.defeatBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-defeat-backdrop');
-    this.defeatBackdrop.hidden = true;
-    this.defeatModal = el(doc, 'section', 'chud-modal chud-defeat-modal pl');
-    this.defeatModal.setAttribute('role', 'dialog');
-    this.defeatModal.setAttribute('aria-modal', 'true');
+    const defeatBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-defeat-backdrop');
+    defeatBackdrop.hidden = true;
+    const defeatModal = el(doc, 'section', 'chud-modal chud-defeat-modal pl');
+    defeatModal.setAttribute('role', 'dialog');
+    defeatModal.setAttribute('aria-modal', 'true');
     const homeVisit = Boolean(getCampaignHomeVisit(this._engine.scenarioId));
-    this.defeatModal.setAttribute('aria-labelledby', 'chud-defeat-title');
+    defeatModal.setAttribute('aria-labelledby', 'chud-defeat-title');
 
     const defeatHead = el(doc, 'header', 'chud-modal-head');
     const defeatTitleCol = el(doc, 'div', 'chud-modal-title-col');
-    this._defeatTitleEl = el(doc, 'h2', 'chud-modal-title');
-    this._defeatTitleEl.id = 'chud-defeat-title';
-    defeatTitleCol.appendChild(this._defeatTitleEl);
-    this._defeatMissionEl = el(doc, 'div', 'chud-modal-sub');
-    defeatTitleCol.appendChild(this._defeatMissionEl);
-    this._defeatBadgeSlot = el(doc, 'div', 'chud-head-badges');
+    const _defeatTitleEl = el(doc, 'h2', 'chud-modal-title');
+    _defeatTitleEl.id = 'chud-defeat-title';
+    defeatTitleCol.appendChild(_defeatTitleEl);
+    const _defeatMissionEl = el(doc, 'div', 'chud-modal-sub');
+    defeatTitleCol.appendChild(_defeatMissionEl);
+    const _defeatBadgeSlot = el(doc, 'div', 'chud-head-badges');
     defeatHead.appendChild(defeatTitleCol);
-    defeatHead.appendChild(this._defeatBadgeSlot);
+    defeatHead.appendChild(_defeatBadgeSlot);
 
     const defeatBody = el(doc, 'div', 'chud-modal-body chud-defeat-body');
-    this._defeatReasonEl = el(doc, 'p', 'chud-defeat-reason');
-    this._defeatMetaEl = el(doc, 'div', 'chud-meta-row nm');
+    const _defeatReasonEl = el(doc, 'p', 'chud-defeat-reason');
+    const _defeatMetaEl = el(doc, 'div', 'chud-meta-row nm');
 
     const retryChoicesGrid = el(doc, 'div', 'chud-retry-grid');
     const cpCard = el(doc, 'div', 'chud-choice-card chud-choice-checkpoint');
     cpCard.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CHECKPOINT'));
-    this._defeatCpLabel = el(doc, 'div', 'chud-choice-title');
-    this._defeatCpMeta = el(doc, 'div', 'chud-choice-sub');
-    this.btnRetryCheckpoint = makeBtn(doc, 'bt pr chud-btn-checkpoint', 'RETRY CHECKPOINT');
-    cpCard.appendChild(this._defeatCpLabel);
-    cpCard.appendChild(this._defeatCpMeta);
-    cpCard.appendChild(this.btnRetryCheckpoint);
+    const _defeatCpLabel = el(doc, 'div', 'chud-choice-title');
+    const _defeatCpMeta = el(doc, 'div', 'chud-choice-sub');
+    const btnRetryCheckpoint = makeBtn(doc, 'bt pr chud-btn-checkpoint', 'RETRY CHECKPOINT');
+    cpCard.appendChild(_defeatCpLabel);
+    cpCard.appendChild(_defeatCpMeta);
+    cpCard.appendChild(btnRetryCheckpoint);
 
     const freshCard = el(doc, 'div', 'chud-choice-card chud-choice-fresh');
     freshCard.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CLEAN START'));
     freshCard.appendChild(el(doc, 'div', 'chud-choice-title', homeVisit ? 'Restart visit' : 'Fresh Mission Restart'));
     freshCard.appendChild(el(doc, 'div', 'chud-choice-sub', 'Starts from opening position and clears checkpoints.'));
-    this.btnFreshRestart = makeBtn(doc, 'bt chud-btn-fresh', homeVisit ? 'RESTART VISIT' : 'FRESH MISSION RESTART');
-    freshCard.appendChild(this.btnFreshRestart);
+    const btnFreshRestart = makeBtn(doc, 'bt chud-btn-fresh', homeVisit ? 'RESTART VISIT' : 'FRESH MISSION RESTART');
+    freshCard.appendChild(btnFreshRestart);
 
     retryChoicesGrid.appendChild(cpCard);
     retryChoicesGrid.appendChild(freshCard);
 
-    this._defeatRecoveryEl = el(doc, 'p', 'chud-recovery-note');
-    this._defeatRecoveryEl.hidden = true;
+    const _defeatRecoveryEl = el(doc, 'p', 'chud-recovery-note');
+    _defeatRecoveryEl.hidden = true;
 
-    defeatBody.appendChild(this._defeatReasonEl);
-    defeatBody.appendChild(this._defeatMetaEl);
+    defeatBody.appendChild(_defeatReasonEl);
+    defeatBody.appendChild(_defeatMetaEl);
     defeatBody.appendChild(retryChoicesGrid);
-    defeatBody.appendChild(this._defeatRecoveryEl);
+    defeatBody.appendChild(_defeatRecoveryEl);
 
     const defeatFoot = el(doc, 'footer', 'chud-modal-foot');
-    this.btnDefeatDesk = makeBtn(doc, 'bt chud-btn-desk', 'RETURN TO COMMAND DESK');
-    defeatFoot.appendChild(this.btnDefeatDesk);
+    const btnDefeatDesk = makeBtn(doc, 'bt chud-btn-desk', 'RETURN TO COMMAND DESK');
+    defeatFoot.appendChild(btnDefeatDesk);
 
-    this.defeatModal.appendChild(defeatHead);
-    this.defeatModal.appendChild(defeatBody);
-    this.defeatModal.appendChild(defeatFoot);
-    this.defeatBackdrop.appendChild(this.defeatModal);
-    bindRovingGroup(this.defeatModal, { itemSelector: 'button', orientation: 'both', activateOnMove: false });
+    defeatModal.appendChild(defeatHead);
+    defeatModal.appendChild(defeatBody);
+    defeatModal.appendChild(defeatFoot);
+    defeatBackdrop.appendChild(defeatModal);
+    bindRovingGroup(defeatModal, { itemSelector: 'button', orientation: 'both', activateOnMove: false });
 
     // -----------------------------------------------------------------------
     // 6. Chapter report or home visit outcome
     // -----------------------------------------------------------------------
-    this.debriefBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-debrief-backdrop');
-    this.debriefBackdrop.hidden = true;
-    this.debriefModal = el(doc, 'section', 'chud-modal chud-debrief-modal pl');
-    this.debriefModal.setAttribute('role', 'dialog');
-    this.debriefModal.setAttribute('aria-modal', 'true');
-    this.debriefModal.setAttribute('aria-labelledby', 'chud-result-title');
+    const debriefBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-debrief-backdrop');
+    debriefBackdrop.hidden = true;
+    const debriefModal = el(doc, 'section', 'chud-modal chud-debrief-modal pl');
+    debriefModal.setAttribute('role', 'dialog');
+    debriefModal.setAttribute('aria-modal', 'true');
+    debriefModal.setAttribute('aria-labelledby', 'chud-result-title');
 
     const debriefHead = el(doc, 'header', 'chud-modal-head');
-    this._debriefKicker = el(doc, 'div', 'chud-result-kicker');
-    this._debriefMissionEl = el(doc, 'h2', 'chud-modal-title');
-    this._debriefMissionEl.id = 'chud-result-title';
-    this._debriefMetaEl = el(doc, 'div', 'chud-meta-row nm');
-    debriefHead.append(this._debriefKicker, this._debriefMissionEl, this._debriefMetaEl);
+    const _debriefKicker = el(doc, 'div', 'chud-result-kicker');
+    const _debriefMissionEl = el(doc, 'h2', 'chud-modal-title');
+    _debriefMissionEl.id = 'chud-result-title';
+    const _debriefMetaEl = el(doc, 'div', 'chud-meta-row nm');
+    debriefHead.append(_debriefKicker, _debriefMissionEl, _debriefMetaEl);
 
-    this._debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
+    const _debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
 
     const debriefFoot = el(doc, 'footer', 'chud-modal-foot');
-    this.btnDebriefDesk = makeBtn(doc, 'bt chud-btn-desk', 'COMMAND DESK');
-    this.btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', homeVisit ? 'REPLAY VISIT' : 'REPLAY MISSION');
-    this.btnDebriefProceed = makeBtn(doc, 'bt pr chud-btn-proceed', 'PROCEED');
-    debriefFoot.appendChild(this.btnDebriefDesk);
+    const btnDebriefDesk = makeBtn(doc, 'bt chud-btn-desk', 'COMMAND DESK');
+    const btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', homeVisit ? 'REPLAY VISIT' : 'REPLAY MISSION');
+    const btnDebriefProceed = makeBtn(doc, 'bt pr chud-btn-proceed', 'PROCEED');
+    debriefFoot.appendChild(btnDebriefDesk);
     if (options.onOpenArchive) {
       const btnDebriefArchive = makeBtn(doc, 'bt chud-btn-archive', 'STREET ARCHIVE');
       btnDebriefArchive.addEventListener('click', () => this._options.onOpenArchive?.());
       debriefFoot.appendChild(btnDebriefArchive);
     }
-    debriefFoot.appendChild(this.btnDebriefReplay);
-    debriefFoot.appendChild(this.btnDebriefProceed);
+    debriefFoot.appendChild(btnDebriefReplay);
+    debriefFoot.appendChild(btnDebriefProceed);
     bindRovingGroup(debriefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
 
-    this.debriefModal.appendChild(debriefHead);
-    this.debriefModal.appendChild(this._debriefBody);
-    this.debriefModal.appendChild(debriefFoot);
-    this.debriefBackdrop.appendChild(this.debriefModal);
+    debriefModal.appendChild(debriefHead);
+    debriefModal.appendChild(_debriefBody);
+    debriefModal.appendChild(debriefFoot);
+    debriefBackdrop.appendChild(debriefModal);
 
     // Mount all surfaces into root
     this.root.appendChild(this.liveRail);
     this.root.appendChild(this.captionStrip);
     this.root.appendChild(this.bookDrawer);
     this.root.appendChild(this.briefingBackdrop);
-    this.root.appendChild(this.defeatBackdrop);
-    this.root.appendChild(this.debriefBackdrop);
+    this.root.appendChild(defeatBackdrop);
+    this.root.appendChild(debriefBackdrop);
 
     if (mountTarget) {
       mountTarget.appendChild(this.root);
@@ -2180,19 +2230,19 @@ export class CampaignHudController {
     this.btnBookClose.addEventListener('click', () => this.closeBriefingBook());
     this.btnCaptionsToggle.addEventListener('click', () => this.toggleCaptions());
     this.btnSideJobAbandon.addEventListener('click', () => this.abandonSideJob());
-    this.btnBookSideJobAbandon.addEventListener('click', () => this.abandonSideJob());
-    this.btnRetryCheckpoint.addEventListener('click', () => this.retryCheckpoint());
-    this.btnFreshRestart.addEventListener('click', () => this.freshRestart());
-    this.btnDefeatDesk.addEventListener('click', () => this._options.onReturnToDesk?.('defeat'));
-    this.btnDebriefProceed.addEventListener('click', () => this._options.onProceed?.());
-    this.btnDebriefReplay.addEventListener('click', () => {
+    btnBookSideJobAbandon.addEventListener('click', () => this.abandonSideJob());
+    btnRetryCheckpoint.addEventListener('click', () => this.retryCheckpoint());
+    btnFreshRestart.addEventListener('click', () => this.freshRestart());
+    btnDefeatDesk.addEventListener('click', () => this._options.onReturnToDesk?.('defeat'));
+    btnDebriefProceed.addEventListener('click', () => this._options.onProceed?.());
+    btnDebriefReplay.addEventListener('click', () => {
       if (this._options.onReplay) {
         this._options.onReplay();
       } else {
         this.freshRestart();
       }
     });
-    this.btnDebriefDesk.addEventListener('click', () => this._options.onReturnToDesk?.('debrief'));
+    btnDebriefDesk.addEventListener('click', () => this._options.onReturnToDesk?.('debrief'));
 
     // Subscribe to scenario engine & broadcast player events
     this._unsubEngine = this._engine.subscribeRuntimeEvents((evt) => {
@@ -2222,21 +2272,39 @@ export class CampaignHudController {
       });
     }
 
-    this._onKeyDownBound = (raw: Event) => this._handleKeyDown(raw);
-    this.root.addEventListener('keydown', this._onKeyDownBound);
-    doc.addEventListener('keydown', this._onKeyDownBound);
-
-    this._lastViewModel = this._buildCurrentViewModel();
-    if (options.startInBriefing !== false && this._engine.outcome === 'running') {
-      this.openBriefing();
-    } else if (this._engine.outcome === 'defeat') {
-      this.openDefeat();
-    } else if (this._engine.outcome === 'victory' && !this._options.deferDebrief) {
-      this.openDebrief();
-    } else {
-      this._surface = 'live';
-      this.sync();
-    }
+    const _onKeyDownBound = (raw: Event) => this._handleKeyDown(raw);
+    this.root.addEventListener('keydown', _onKeyDownBound);
+    doc.addEventListener('keydown', _onKeyDownBound);
+    return {
+      _bookTabButtons,
+      _bookTabPanels,
+      _fieldLog,
+      btnBookSideJobAbandon,
+      _bookBody,
+      defeatBackdrop,
+      defeatModal,
+      _defeatTitleEl,
+      _defeatMissionEl,
+      _defeatBadgeSlot,
+      _defeatReasonEl,
+      _defeatMetaEl,
+      _defeatCpLabel,
+      _defeatCpMeta,
+      btnRetryCheckpoint,
+      btnFreshRestart,
+      _defeatRecoveryEl,
+      btnDefeatDesk,
+      debriefBackdrop,
+      debriefModal,
+      _debriefKicker,
+      _debriefMissionEl,
+      _debriefMetaEl,
+      _debriefBody,
+      btnDebriefDesk,
+      btnDebriefReplay,
+      btnDebriefProceed,
+      _onKeyDownBound,
+    };
   }
 
   get surface(): CampaignHudSurface {

@@ -814,52 +814,7 @@ export class ObserverHud {
       speedGroup.appendChild(sb);
       this._speedBtns.push(sb);
     }
-
-    const skipGroup = document.createElement('div');
-    skipGroup.className = 'obs-skip-group';
-    skipGroup.setAttribute('role', 'group');
-    skipGroup.setAttribute('aria-label', t('uiHud.observer.ariaJump', undefined, 'Replay Jump Controls'));
-    const makeSkipBtn = (label: string, title: string, getTarget: () => number): HTMLButtonElement => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'obs-btn obs-skip-btn';
-      b.textContent = label;
-      b.title = title;
-      b.addEventListener('click', (ev: MouseEvent) => {
-        releasePointerFocus(b, ev);
-        const total = Math.max(0, this._lastTotalTicks);
-        const target = Math.max(0, Math.min(total, getTarget()));
-        this.cb.onSeekTick?.(target);
-      });
-      return b;
-    };
-    const activeBaseTick = (): number =>
-      this._lastSeekTargetTick >= 0 ? this._lastSeekTargetTick : this._lastCurrentTick;
-    skipGroup.append(
-      makeSkipBtn(
-        t('uiHud.observer.skipBack1m', undefined, '-1M'),
-        t('uiHud.observer.skipBack1mTitle', undefined, 'Skip back 1 minute (Shift+[)'),
-        () => activeBaseTick() - 1200
-      ),
-      makeSkipBtn(
-        t('uiHud.observer.skipFwd1m', undefined, '+1M'),
-        t('uiHud.observer.skipFwd1mTitle', undefined, 'Skip forward 1 minute (Shift+])'),
-        () => activeBaseTick() + 1200
-      ),
-      makeSkipBtn(
-        t('uiHud.observer.last3m', undefined, 'LAST 3M'),
-        t('uiHud.observer.last3mTitle', undefined, 'Jump to the last 3 minutes of the match'),
-        () => Math.max(0, this._lastTotalTicks - 3600)
-      )
-    );
-    this._skipGroupEl = skipGroup;
-
-    left.append(livePill, clock, playBtn, skipGroup, speedGroup);
-
-    const right = document.createElement('div');
-    right.className = 'obs-controls-right';
-
-    const povSelect = document.createElement('select');
+    const { povSelect, right } = this._buildReplayButtons(left, livePill, clock, playBtn, speedGroup);
     povSelect.className = 'obs-pov-select';
     povSelect.setAttribute('aria-label', t('uiHud.observer.ariaFowPov', undefined, 'Fog of War Perspective'));
     povSelect.addEventListener('change', () => {
@@ -928,6 +883,61 @@ export class ObserverHud {
     this._scoreboardToggleBtn = scoreboardToggle;
 
     this.root.append(scoreboard, dock, bottom, scoreboardToolbar);
+  }
+
+  private _buildReplayButtons(
+    left: HTMLDivElement,
+    livePill: HTMLSpanElement,
+    clock: HTMLSpanElement,
+    playBtn: HTMLButtonElement,
+    speedGroup: HTMLDivElement
+  ) {
+    const skipGroup = document.createElement('div');
+    skipGroup.className = 'obs-skip-group';
+    skipGroup.setAttribute('role', 'group');
+    skipGroup.setAttribute('aria-label', t('uiHud.observer.ariaJump', undefined, 'Replay Jump Controls'));
+    const makeSkipBtn = (label: string, title: string, getTarget: () => number): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'obs-btn obs-skip-btn';
+      b.textContent = label;
+      b.title = title;
+      b.addEventListener('click', (ev: MouseEvent) => {
+        releasePointerFocus(b, ev);
+        const total = Math.max(0, this._lastTotalTicks);
+        const target = Math.max(0, Math.min(total, getTarget()));
+        this.cb.onSeekTick?.(target);
+      });
+      return b;
+    };
+    const activeBaseTick = (): number =>
+      this._lastSeekTargetTick >= 0 ? this._lastSeekTargetTick : this._lastCurrentTick;
+    skipGroup.append(
+      makeSkipBtn(
+        t('uiHud.observer.skipBack1m', undefined, '-1M'),
+        t('uiHud.observer.skipBack1mTitle', undefined, 'Skip back 1 minute (Shift+[)'),
+        () => activeBaseTick() - 1200
+      ),
+      makeSkipBtn(
+        t('uiHud.observer.skipFwd1m', undefined, '+1M'),
+        t('uiHud.observer.skipFwd1mTitle', undefined, 'Skip forward 1 minute (Shift+])'),
+        () => activeBaseTick() + 1200
+      ),
+      makeSkipBtn(
+        t('uiHud.observer.last3m', undefined, 'LAST 3M'),
+        t('uiHud.observer.last3mTitle', undefined, 'Jump to the last 3 minutes of the match'),
+        () => Math.max(0, this._lastTotalTicks - 3600)
+      )
+    );
+    this._skipGroupEl = skipGroup;
+
+    left.append(livePill, clock, playBtn, skipGroup, speedGroup);
+
+    const right = document.createElement('div');
+    right.className = 'obs-controls-right';
+
+    const povSelect = document.createElement('select');
+    return { povSelect, right };
   }
 
   enter(mode: ObserverModeKind = 'replay', povMode = 'observer'): void {

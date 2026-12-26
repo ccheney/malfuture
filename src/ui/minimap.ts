@@ -1199,6 +1199,627 @@ export class MinimapController {
     const crystals = sim.crystalSim || sim.crystals;
     const crystalAmount = crystals?.amount || sim.crystalAmount;
     const crystalVariant = crystals?.variant || crystals?.type || sim.crystalVariant || sim.crystalType;
+    this._drawTerrainLayers(
+      crystalAmount,
+      crystals,
+      fogObj,
+      fowObj,
+      ignoreFog,
+      playerTeam,
+      fog,
+      sim,
+      crystalVariant,
+      ctx,
+      W,
+      H,
+      fogVer
+    );
+    if (this._bezelCtx) {
+      ctx.drawImage(this._bezelCanvas, 0, 0, W, H);
+    }
+
+    // Unified Base Influence Frontier contour (subtle unless actively placing a structure; hidden in ALL MAP observer view)
+    const infField = !ignoreFog && playerTeam >= 0 ? sim.influenceField : null;
+    const { visSim } = this._drawWorldMarkers(infField, sim, playerTeam, ctx, W, H, fog, timeSec, ignoreFog);
+    this._drawUnitDots(sim, fog, ignoreFog, visSim, playerTeam, W, H, ctx, timeSec);
+
+    // Orbiting LEO Starshield Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
+    const isWorldVis = (wx: number, wz: number): boolean =>
+      isTileVisibleInFog(fog, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE));
+    const sats = sim.orbitalSats || (sim.orbitalSat ? [sim.orbitalSat] : []);
+    this._drawSatellites(sats, playerTeam, ignoreFog, sim, W, H, ctx, timeSec, isWorldVis);
+
+    // A compact locator remains on the map after the in-world glimmer fades.
+    const alertPings = sim.alertPings || [];
+    for (let i = 0; i < alertPings.length; i++) {
+      const p = alertPings[i];
+      if (!p) continue;
+      const life = p.life ?? (p.duration != null && p.createdAt != null ? p.duration - (timeSec - p.createdAt) : 1);
+      if (life <= 0) continue;
+      const duration = Math.max(0.5, p.duration ?? p.maxLife ?? 5.5);
+      const age = Math.max(0, duration - life);
+      const fade = clamp(life < 1.0 ? life : 1.0, 0, 1);
+      const px = ((p.x ?? p.wx ?? 0) / WORLD_SIZE) * W;
+      const py = ((p.z ?? p.wz ?? 0) / WORLD_SIZE) * H;
+      const kind = p.kind || 'enemy';
+      const semPing = getSemanticPalette();
+      // Standard mode keeps the original ping colours.
+      const stdPing = getActiveColorblindMode() === 'normal';
+      const primaryCol =
+        kind === 'attack' || kind === 'enemy' || kind === 'mcv_transit'
+          ? stdPing
+            ? '#ff3b5c'
+            : semPing.enemyHex
+          : kind === 'unit_attack' || kind === 'blocked'
+            ? stdPing
+              ? '#ffae2b'
+              : semPing.warningHex
+            : kind === 'superweapon'
+              ? '#c842ff'
+              : kind === 'oasis' || kind === 'oasis_bloom'
+                ? '#ff74d8'
+                : stdPing
+                  ? '#2cf6ff'
+                  : semPing.allyHex;
+
+      ctx.save();
+      const pulse = isReducedMotionPreferred() ? 0.5 : 0.5 + 0.5 * Math.cos(age * 3.8);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#080c12';
+      ctx.globalAlpha = (0.72 + 0.22 * pulse) * fade;
+      traceDiamondPath(ctx, px, py, 3.2 + 0.72 * pulse);
+      ctx.stroke();
+      ctx.fillStyle = primaryCol;
+      ctx.fill();
+      ctx.fillStyle = '#ecfbff';
+      ctx.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
+      ctx.restore();
+    }
+
+    // Legacy alerts remain restricted to the viewer.
+    const alerts = sim.alerts || [];
+    const alertView = {
+      localTeam: playerTeam,
+      ignoreFog,
+      isAllyTeam: (_a: number, b: number) => this._isFriendlyTeam(sim, b),
+    };
+    for (const a of alerts) {
+      if (!isAlertForViewer(a, alertView)) continue;
+      const age = timeSec - (a.time ?? 0);
+      if (age < 0 || age > 6.0) continue;
+      const px = ((a.x ?? a.wx ?? 0) / WORLD_SIZE) * W;
+      const py = ((a.z ?? a.wz ?? 0) / WORLD_SIZE) * H;
+      const semAlert = getSemanticPalette();
+      ctx.save();
+      ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? semAlert.enemyHex : semAlert.warningHex;
+      ctx.lineWidth = 1.2;
+      ctx.globalAlpha = 0.62 * clamp(6 - age, 0, 1);
+      ctx.beginPath();
+      traceOrderTicks(ctx, px, py, 3.4, true);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Singularity Relics (critical objectives rendered crisp atop fog)
+    this._drawExpansionRelics(ctx, sim, fog, playerTeam, W, H, timeSec);
+
+    // Siege Protocol Breach Portals & Directional Ingress Telegraphs (#188)
+    this._drawBreachPortals(ctx, sim, W, H, timeSec);
+
+    // Orbital Impact Ballistic Corridor & Target Reticle
+    this._drawOrbitalWarning(ctx, sim, W, H, timeSec);
+
+    // Doomsday Protocol Catalyst Strike 2.5s Windup Reticles (#206, strictly FoW-gated)
+    this._drawDoomsdayStrikeReticles(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Nomadic Protocol Oasis Bloom Beacons & Strictly FoW-Gated Hostile MCV Transit Pings (#203)
+    this._drawNomadicBeacons(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Monolith Siege Citadel Perimeter Markers & Breach Ring (#198, strictly FoW-gated)
+    this._drawCitadelPerimeter(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+
+    // Tactical Gauntlet Objectives, Checkpoints, Skydrops & FoW-Gated Sector Alarms (#213)
+    this._drawGauntletMarkers(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+    this._drawCampaignMarkers(ctx, sim, W, H, timeSec);
+
+    // Electromagnetic Scanline / Static Interference during Ion Storm
+    if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
+      this._drawIonStormStatic(ctx, W, H, timeSec);
+    }
+
+    if (this.activeLens && this.activeLens !== 'standard') {
+      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec, ignoreFog);
+    }
+
+    // Camera view trapezoid
+    this._drawCameraFrustum(ctx, camera, W, H);
+  }
+
+  private _drawSatellites(
+    sats: any,
+    playerTeam: number,
+    ignoreFog: boolean,
+    sim: MinimapSimLike,
+    W: number,
+    H: number,
+    ctx: CanvasRenderingContext2D,
+    timeSec: number,
+    isWorldVis: (wx: number, wz: number) => boolean
+  ): void {
+    for (let sIdx = 0; sIdx < sats.length; sIdx++) {
+      const sat = sats[sIdx];
+      if (!sat) continue;
+      const satTeam = sat.team ?? playerTeam;
+      if (sat.active && (ignoreFog || this._isFriendlyTeam(sim, satTeam))) {
+        const x0 = (sat.startX / WORLD_SIZE) * W;
+        const y0 = (sat.startZ / WORLD_SIZE) * H;
+        const x1 = (sat.endX / WORLD_SIZE) * W;
+        const y1 = (sat.endZ / WORLD_SIZE) * H;
+        const sx = (sat.x / WORLD_SIZE) * W;
+        const sy = (sat.z / WORLD_SIZE) * H;
+        const worldR =
+          ((sim.teams?.[satTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
+        const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
+        const dLen = Math.hypot(
+          (sat.endX ?? sat.x) - (sat.startX ?? sat.x),
+          (sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)
+        );
+        const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
+        const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
+        const prog = sat.progress ?? 0.5;
+        const isFinalPass = (sat.passesRemaining || 1) <= 1;
+        const nodeFade = isFinalPass
+          ? clamp(prog / 0.05, 0.25, 1.0)
+          : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
+        const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([2.5, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
+
+        // 5-node Starshield staggered train blips + optical link line (full brightness until 75% deorbit)
+        const nodes = getStarshieldPositions({ ...sat, progress: prog });
+        if (nodes.length > 0) {
+          ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          for (let k = 0; k < nodes.length; k++) {
+            const nx = (nodes[k].x / WORLD_SIZE) * W;
+            const ny = (nodes[k].z / WORLD_SIZE) * H;
+            if (k === 0) ctx.moveTo(nx, ny);
+            else ctx.lineTo(nx, ny);
+          }
+          ctx.stroke();
+          ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
+          for (let k = 0; k < nodes.length; k++) {
+            const nx = (nodes[k].x / WORLD_SIZE) * W;
+            const ny = (nodes[k].z / WORLD_SIZE) * H;
+            ctx.beginPath();
+            ctx.arc(nx, ny, k === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      // Active rocket liftoff beacons & atmospheric re-entry burn-up streaks on minimap
+      const rawRockets = sat.launchingRockets || [];
+      if (rawRockets.length > 0) {
+        ctx.save();
+        for (let i = 0; i < rawRockets.length; i++) {
+          const r = rawRockets[i];
+          if (!r) continue;
+          if (!ignoreFog && !this._isFriendlyTeam(sim, r.team ?? satTeam) && !isWorldVis(r.x, r.z)) continue;
+          const px = ((r.padX ?? r.x) / WORLD_SIZE) * W;
+          const py = ((r.padZ ?? r.z) / WORLD_SIZE) * H;
+          const bStage = r.booster;
+          const sStage = r.ship;
+          if (bStage && bStage.visible !== false && !bStage.crashed) {
+            const bx = (bStage.x / WORLD_SIZE) * W;
+            const by = (bStage.z / WORLD_SIZE) * H;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.55)';
+            ctx.lineWidth = 1.0;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#ffbe2e';
+            ctx.beginPath();
+            ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (sStage && sStage.visible !== false && !sStage.crashed) {
+            const sx = (sStage.x / WORLD_SIZE) * W;
+            const sy = (sStage.z / WORLD_SIZE) * H;
+            const pulse = 3.2 + ((timeSec * 3.0) % 1) * 4.5;
+            ctx.strokeStyle = 'rgba(62, 247, 255, 0.72)';
+            ctx.lineWidth = 1.1;
+            ctx.setLineDash([2, 2]);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(px, py);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#e8ffff';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (!bStage && !sStage) {
+            const rx = (r.x / WORLD_SIZE) * W;
+            const ry = (r.z / WORLD_SIZE) * H;
+            const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
+            ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = '#fff1b8';
+            ctx.beginPath();
+            ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      const rawBurnups = sat.burnupSats || [];
+      if (rawBurnups.length > 0) {
+        ctx.save();
+        for (let i = 0; i < rawBurnups.length; i++) {
+          const bs = rawBurnups[i];
+          if (!bs) continue;
+          if (!ignoreFog && !this._isFriendlyTeam(sim, bs.team ?? satTeam) && !isWorldVis(bs.x, bs.z)) continue;
+          const dur = Math.max(0.5, bs.duration || 4.5);
+          const fade = clamp(1 - (bs.age || 0) / dur, 0.1, 1);
+          const bx = (bs.x / WORLD_SIZE) * W;
+          const by = (bs.z / WORLD_SIZE) * H;
+          const tx = ((bs.x - (bs.vx || -6) * 0.45) / WORLD_SIZE) * W;
+          const ty = ((bs.z - (bs.vz || 5) * 0.45) / WORLD_SIZE) * H;
+          ctx.strokeStyle = `rgba(255, 138, 42, ${(0.9 * fade).toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(bx, by);
+          ctx.stroke();
+          ctx.fillStyle = `rgba(255, 240, 175, ${fade.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  private _drawUnitDots(
+    sim: MinimapSimLike,
+    fog: number[] | Uint8Array<ArrayBufferLike> | null,
+    ignoreFog: boolean,
+    visSim: VisibilitySimLike,
+    playerTeam: number,
+    W: number,
+    H: number,
+    ctx: CanvasRenderingContext2D,
+    timeSec: number
+  ): void {
+    // Tier 1: Units (clean anti-aliased dots batched by color, gold diamonds for Harvesters/Salvagers, chevrons for Gunships)
+    const units = sim.units || [];
+    for (const bucket of this._unitDotBuckets.values()) {
+      bucket.length = 0;
+    }
+    let hasStandardDots = false;
+    for (const u of units) {
+      if (!u || u.hp <= 0 || u.dead) continue;
+      const wx = Number(u.wx ?? u.x ?? 0);
+      const wz = Number(u.wz ?? u.z ?? 0);
+      const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
+      const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
+      if (!this._isFriendlyTeam(sim, u.team) && fog && fog[tz * MAP_SIZE + tx] < 2) continue;
+      if (!ignoreFog && isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, false)) {
+        continue;
+      }
+
+      const px = (wx / WORLD_SIZE) * W;
+      const py = (wz / WORLD_SIZE) * H;
+      const legend = sim.legends?.owner(Number(u.id));
+      if (legend) {
+        ctx.save();
+        traceDiamondPath(ctx, px, py, 5);
+        ctx.fillStyle = legend.core ? '#ffcb57' : '#ecfaff';
+        ctx.fill();
+        ctx.strokeStyle = '#071318';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (UNITS[u.type]?.flying) {
+        ctx.save();
+        traceDiamondPath(ctx, px, py, 3.4);
+        ctx.strokeStyle = '#080c12';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.fillStyle = u.team === playerTeam ? this._ownUnitHex('#2cf6ff') : this._teamColorHex(sim, u.team);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - 0.65, py - 0.65, 1.3, 1.3);
+        ctx.restore();
+        continue;
+      }
+
+      if (u.type === 'harvester' || u.type === 'salvager') {
+        ctx.save();
+        traceDiamondPath(ctx, px, py, 2.3);
+        ctx.strokeStyle = '#080c12';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle =
+          u.team === playerTeam
+            ? this._ownUnitHex(u.type === 'salvager' ? '#ff9f43' : '#f5c438')
+            : this._teamColorHex(sim, u.team);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+
+      const col = this._teamColorHex(sim, u.team);
+      let bucket = this._unitDotBuckets.get(col);
+      if (!bucket) {
+        bucket = [];
+        this._unitDotBuckets.set(col, bucket);
+      }
+      bucket.push(px, py);
+      hasStandardDots = true;
+    }
+
+    if (hasStandardDots) {
+      ctx.beginPath();
+      for (const bucket of this._unitDotBuckets.values()) {
+        for (let i = 0; i < bucket.length; i += 2) {
+          const px = bucket[i];
+          const py = bucket[i + 1];
+          ctx.moveTo(px + 2.35, py);
+          ctx.arc(px, py, 2.35, 0, Math.PI * 2);
+        }
+      }
+      ctx.fillStyle = '#080c12';
+      ctx.fill();
+
+      for (const [col, bucket] of this._unitDotBuckets.entries()) {
+        if (bucket.length === 0) continue;
+        ctx.beginPath();
+        for (let i = 0; i < bucket.length; i += 2) {
+          const px = bucket[i];
+          const py = bucket[i + 1];
+          ctx.moveTo(px + 1.75, py);
+          ctx.arc(px, py, 1.75, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+    }
+
+    // Active Recon Sweep Tactical Phosphor Radar Discs
+    const stormActive = isIonStormActive(visSim);
+    const reconZones = sim.reconZones || [];
+    for (let i = 0; i < reconZones.length; i++) {
+      const z = reconZones[i];
+      if (!z || (z.life != null && z.life <= 0)) continue;
+      if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
+      const field = satScanField(z, timeSec, stormActive, isReducedMotionPreferred());
+      this._drawRadarSweep(
+        ctx,
+        (field.x * W) / WORLD_SIZE,
+        (field.z * H) / WORLD_SIZE,
+        (field.radius * W) / WORLD_SIZE,
+        field.angle,
+        0.9 * field.fade
+      );
+    }
+  }
+
+  private _drawWorldMarkers(
+    infField: ArrayLike<number> | null | undefined,
+    sim: MinimapSimLike,
+    playerTeam: number,
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    fog: number[] | Uint8Array<ArrayBufferLike> | null,
+    timeSec: number,
+    ignoreFog: boolean
+  ) {
+    if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
+      const revision = influenceFieldRevision(infField);
+      const infVer = revision ?? sim._influenceVersion ?? (sim.buildings?.length || 0);
+      const teamHex = this._teamColorHex(sim, playerTeam);
+      const needsInfRebuild =
+        this._lastInfSim !== sim ||
+        this._lastInfVer !== infVer ||
+        this._lastInfColor !== teamHex ||
+        (revision === undefined && Boolean(sim.influenceDirty));
+
+      if (needsInfRebuild) {
+        const iData32 = this._influenceImage32;
+        const iData = this._influenceImage.data;
+        const hr = parseInt(teamHex.slice(1, 3), 16) || 44;
+        const hg = parseInt(teamHex.slice(3, 5), 16) || 246;
+        const hb = parseInt(teamHex.slice(5, 7), 16) || 255;
+        const rCol = Math.round(hr * 0.55 + 44 * 0.45);
+        const gCol = Math.round(hg * 0.55 + 246 * 0.45);
+        const bCol = Math.round(hb * 0.55 + 255 * 0.45);
+        const packedEdge = packRgba32(rCol, gCol, bCol, 240);
+        const packedInner = packRgba32(rCol, gCol, bCol, 10);
+
+        for (let z = 0; z < MAP_SIZE; z++) {
+          const row = z * MAP_SIZE;
+          for (let x = 0; x < MAP_SIZE; x++) {
+            const idx = row + x;
+            const v = infField[idx];
+            if (v >= 128) {
+              const isEdge =
+                (x > 0 && infField[idx - 1] < 128) ||
+                (x < MAP_SIZE - 1 && infField[idx + 1] < 128) ||
+                (z > 0 && infField[idx - MAP_SIZE] < 128) ||
+                (z < MAP_SIZE - 1 && infField[idx + MAP_SIZE] < 128);
+              if (iData32) {
+                iData32[idx] = isEdge ? packedEdge : packedInner;
+              } else {
+                const p = idx * 4;
+                iData[p] = rCol;
+                iData[p + 1] = gCol;
+                iData[p + 2] = bCol;
+                iData[p + 3] = isEdge ? 240 : 10;
+              }
+            } else if (iData32) {
+              iData32[idx] = 0;
+            } else {
+              iData[idx * 4 + 3] = 0;
+            }
+          }
+        }
+        this._influenceCtx.putImageData(this._influenceImage, 0, 0);
+        this._lastInfSim = sim;
+        this._lastInfVer = infVer;
+        this._lastInfColor = teamHex;
+      }
+
+      const isPlacing = this._appEl?.dataset?.cursor === 'place';
+      ctx.save();
+      ctx.globalAlpha = isPlacing ? 0.78 : 0.2;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this._influenceCanvas, 0, 0, W, H);
+      ctx.restore();
+    }
+
+    // Tier 3 Ambient Map Markers (Scrap Fields, Garrisons, Waystations, Caches) & Tier 2 Objectives
+    // Drawn before buildings/units so combat forces sit cleanly on top
+    const scrapFields = sim.scrapFields || [];
+    for (let i = 0; i < scrapFields.length; i++) {
+      const sf = scrapFields[i];
+      if (!sf || (sf.amount ?? 0) <= 0) continue;
+      const pos = this._entityWorldPos(sf);
+      if (!pos) continue;
+      const tx = sf.tx ?? Math.floor(pos.wx / TILE_SIZE);
+      const tz = sf.tz ?? Math.floor(pos.wz / TILE_SIZE);
+      if (!this._isTileExplored(fog, tx, tz)) continue;
+      const px = (pos.wx / WORLD_SIZE) * W;
+      const py = (pos.wz / WORLD_SIZE) * H;
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
+      ctx.fillStyle = '#c8783a';
+      ctx.fillRect(px - 1.1, py - 1.1, 2.2, 2.2);
+    }
+
+    this._drawExpansionFeatures(ctx, sim, fog, playerTeam, W, H, timeSec);
+
+    // Map Salvage Relays (Tier 2 — crisp hollow diamond/bracket icon)
+    const salvageNodes = sim.salvageNodes || [];
+    for (const sn of salvageNodes) {
+      if (!sn) continue;
+      if (fog && fog[clamp(sn.tz, 0, MAP_SIZE - 1) * MAP_SIZE + clamp(sn.tx, 0, MAP_SIZE - 1)] < 1) continue;
+      const sx = (sn.x / WORLD_SIZE) * W;
+      const sy = (sn.z / WORLD_SIZE) * H;
+      const r = 3.3;
+      const sem = getSemanticPalette();
+      const memSn = getRememberedSalvageNode(sim, sn, playerTeam, !fog, fog);
+      const col =
+        memSn.owner >= 0
+          ? memSn.owner === playerTeam
+            ? this._ownUnitHex('#a8ff4a')
+            : this._teamColorHex(sim, memSn.owner)
+          : sem.neutralHex;
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.88)';
+      ctx.fillRect(sx - r - 0.8, sy - r - 0.8, (r + 0.8) * 2, (r + 0.8) * 2);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
+      ctx.fillStyle = col;
+      ctx.fillRect(sx - 0.9, sy - 0.9, 1.8, 1.8);
+      ctx.restore();
+    }
+
+    // Tier 1: Buildings (friendly/allied always live; enemy buildings live only in FOG_VISIBLE,
+    // plus remembered fog ghosts at reduced alpha under FOG_EXPLORED)
+    const visSim = sim as unknown as VisibilitySimLike;
+    const buildings = sim.buildings || [];
+    const checkFogEnemy = !ignoreFog && Boolean(fog) && playerTeam >= 0;
+    const drawBldgBlip = (tx: number, tz: number, w: number, h: number, team: number): void => {
+      const px = (tx / MAP_SIZE) * W;
+      const py = (tz / MAP_SIZE) * H;
+      const pw = Math.max(3.5, (w / MAP_SIZE) * W);
+      const ph = Math.max(3.5, (h / MAP_SIZE) * H);
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 0.9, py - 0.9, pw + 1.8, ph + 1.8);
+      ctx.fillStyle = this._teamColorHex(sim, team);
+      ctx.fillRect(px, py, pw, ph);
+    };
+    let liveEnemyBuildingIds: Set<number> | null = null;
+    for (const b of buildings) {
+      if (!b || b.hp <= 0 || b.dead) continue;
+      if (
+        !ignoreFog &&
+        isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, playerTeam, false)
+      ) {
+        continue;
+      }
+      const btx = b.tx ?? Math.floor(Number(b.wx ?? b.x ?? 0) / TILE_SIZE);
+      const btz = b.tz ?? Math.floor(Number(b.wz ?? b.z ?? 0) / TILE_SIZE);
+      const bw = b.w ?? 2;
+      const bh = b.h ?? 2;
+      if (checkFogEnemy && !this._isFriendlyTeam(sim, b.team)) {
+        if (!buildingFootprintVisible(fog, { type: b.type, tx: btx, tz: btz, w: bw, h: bh, x: b.x, z: b.z })) {
+          continue;
+        }
+        if (typeof b.id === 'number') (liveEnemyBuildingIds ??= new Set()).add(b.id);
+      }
+      drawBldgBlip(btx, btz, bw, bh, b.team);
+    }
+
+    if (checkFogEnemy) {
+      const ghosts = getRememberedEnemyBuildings(sim, playerTeam, fog);
+      if (ghosts.length > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        for (let i = 0; i < ghosts.length; i++) {
+          const g = ghosts[i];
+          if (liveEnemyBuildingIds?.has(g.id)) continue;
+          drawBldgBlip(g.tx, g.tz, g.w, g.h, g.team);
+        }
+        ctx.restore();
+      }
+    }
+    return { visSim };
+  }
+
+  private _drawTerrainLayers(
+    crystalAmount: any,
+    crystals: AnyRecord | null | undefined,
+    fogObj: AnyRecord | null,
+    fowObj: AnyRecord | null,
+    ignoreFog: boolean,
+    playerTeam: number,
+    fog: number[] | Uint8Array<ArrayBufferLike> | null,
+    sim: MinimapSimLike,
+    crystalVariant: any,
+    ctx: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    fogVer: string
+  ): void {
     if (crystalAmount) {
       const crystalVer = crystals?.version;
       const crystalFogObj = fogObj ?? fowObj;
@@ -1363,553 +1984,6 @@ export class MinimapController {
       bctx.fillStyle = vig;
       bctx.fillRect(0, 0, W, H);
     }
-    if (this._bezelCtx) {
-      ctx.drawImage(this._bezelCanvas, 0, 0, W, H);
-    }
-
-    // Unified Base Influence Frontier contour (subtle unless actively placing a structure; hidden in ALL MAP observer view)
-    const infField = !ignoreFog && playerTeam >= 0 ? sim.influenceField : null;
-    if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
-      const revision = influenceFieldRevision(infField);
-      const infVer = revision ?? sim._influenceVersion ?? (sim.buildings?.length || 0);
-      const teamHex = this._teamColorHex(sim, playerTeam);
-      const needsInfRebuild =
-        this._lastInfSim !== sim ||
-        this._lastInfVer !== infVer ||
-        this._lastInfColor !== teamHex ||
-        (revision === undefined && Boolean(sim.influenceDirty));
-
-      if (needsInfRebuild) {
-        const iData32 = this._influenceImage32;
-        const iData = this._influenceImage.data;
-        const hr = parseInt(teamHex.slice(1, 3), 16) || 44;
-        const hg = parseInt(teamHex.slice(3, 5), 16) || 246;
-        const hb = parseInt(teamHex.slice(5, 7), 16) || 255;
-        const rCol = Math.round(hr * 0.55 + 44 * 0.45);
-        const gCol = Math.round(hg * 0.55 + 246 * 0.45);
-        const bCol = Math.round(hb * 0.55 + 255 * 0.45);
-        const packedEdge = packRgba32(rCol, gCol, bCol, 240);
-        const packedInner = packRgba32(rCol, gCol, bCol, 10);
-
-        for (let z = 0; z < MAP_SIZE; z++) {
-          const row = z * MAP_SIZE;
-          for (let x = 0; x < MAP_SIZE; x++) {
-            const idx = row + x;
-            const v = infField[idx];
-            if (v >= 128) {
-              const isEdge =
-                (x > 0 && infField[idx - 1] < 128) ||
-                (x < MAP_SIZE - 1 && infField[idx + 1] < 128) ||
-                (z > 0 && infField[idx - MAP_SIZE] < 128) ||
-                (z < MAP_SIZE - 1 && infField[idx + MAP_SIZE] < 128);
-              if (iData32) {
-                iData32[idx] = isEdge ? packedEdge : packedInner;
-              } else {
-                const p = idx * 4;
-                iData[p] = rCol;
-                iData[p + 1] = gCol;
-                iData[p + 2] = bCol;
-                iData[p + 3] = isEdge ? 240 : 10;
-              }
-            } else if (iData32) {
-              iData32[idx] = 0;
-            } else {
-              iData[idx * 4 + 3] = 0;
-            }
-          }
-        }
-        this._influenceCtx.putImageData(this._influenceImage, 0, 0);
-        this._lastInfSim = sim;
-        this._lastInfVer = infVer;
-        this._lastInfColor = teamHex;
-      }
-
-      const isPlacing = this._appEl?.dataset?.cursor === 'place';
-      ctx.save();
-      ctx.globalAlpha = isPlacing ? 0.78 : 0.2;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(this._influenceCanvas, 0, 0, W, H);
-      ctx.restore();
-    }
-
-    // Tier 3 Ambient Map Markers (Scrap Fields, Garrisons, Waystations, Caches) & Tier 2 Objectives
-    // Drawn before buildings/units so combat forces sit cleanly on top
-    const scrapFields = sim.scrapFields || [];
-    for (let i = 0; i < scrapFields.length; i++) {
-      const sf = scrapFields[i];
-      if (!sf || (sf.amount ?? 0) <= 0) continue;
-      const pos = this._entityWorldPos(sf);
-      if (!pos) continue;
-      const tx = sf.tx ?? Math.floor(pos.wx / TILE_SIZE);
-      const tz = sf.tz ?? Math.floor(pos.wz / TILE_SIZE);
-      if (!this._isTileExplored(fog, tx, tz)) continue;
-      const px = (pos.wx / WORLD_SIZE) * W;
-      const py = (pos.wz / WORLD_SIZE) * H;
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 1.8, py - 1.8, 3.6, 3.6);
-      ctx.fillStyle = '#c8783a';
-      ctx.fillRect(px - 1.1, py - 1.1, 2.2, 2.2);
-    }
-
-    this._drawExpansionFeatures(ctx, sim, fog, playerTeam, W, H, timeSec);
-
-    // Map Salvage Relays (Tier 2 — crisp hollow diamond/bracket icon)
-    const salvageNodes = sim.salvageNodes || [];
-    for (const sn of salvageNodes) {
-      if (!sn) continue;
-      if (fog && fog[clamp(sn.tz, 0, MAP_SIZE - 1) * MAP_SIZE + clamp(sn.tx, 0, MAP_SIZE - 1)] < 1) continue;
-      const sx = (sn.x / WORLD_SIZE) * W;
-      const sy = (sn.z / WORLD_SIZE) * H;
-      const r = 3.3;
-      const sem = getSemanticPalette();
-      const memSn = getRememberedSalvageNode(sim, sn, playerTeam, !fog, fog);
-      const col =
-        memSn.owner >= 0
-          ? memSn.owner === playerTeam
-            ? this._ownUnitHex('#a8ff4a')
-            : this._teamColorHex(sim, memSn.owner)
-          : sem.neutralHex;
-      ctx.save();
-      ctx.fillStyle = 'rgba(8, 12, 18, 0.88)';
-      ctx.fillRect(sx - r - 0.8, sy - r - 0.8, (r + 0.8) * 2, (r + 0.8) * 2);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(sx - r, sy - r, r * 2, r * 2);
-      ctx.fillStyle = col;
-      ctx.fillRect(sx - 0.9, sy - 0.9, 1.8, 1.8);
-      ctx.restore();
-    }
-
-    // Tier 1: Buildings (friendly/allied always live; enemy buildings live only in FOG_VISIBLE,
-    // plus remembered fog ghosts at reduced alpha under FOG_EXPLORED)
-    const visSim = sim as unknown as VisibilitySimLike;
-    const buildings = sim.buildings || [];
-    const checkFogEnemy = !ignoreFog && Boolean(fog) && playerTeam >= 0;
-    const drawBldgBlip = (tx: number, tz: number, w: number, h: number, team: number): void => {
-      const px = (tx / MAP_SIZE) * W;
-      const py = (tz / MAP_SIZE) * H;
-      const pw = Math.max(3.5, (w / MAP_SIZE) * W);
-      const ph = Math.max(3.5, (h / MAP_SIZE) * H);
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 0.9, py - 0.9, pw + 1.8, ph + 1.8);
-      ctx.fillStyle = this._teamColorHex(sim, team);
-      ctx.fillRect(px, py, pw, ph);
-    };
-    let liveEnemyBuildingIds: Set<number> | null = null;
-    for (const b of buildings) {
-      if (!b || b.hp <= 0 || b.dead) continue;
-      if (
-        !ignoreFog &&
-        isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, playerTeam, false)
-      ) {
-        continue;
-      }
-      const btx = b.tx ?? Math.floor(Number(b.wx ?? b.x ?? 0) / TILE_SIZE);
-      const btz = b.tz ?? Math.floor(Number(b.wz ?? b.z ?? 0) / TILE_SIZE);
-      const bw = b.w ?? 2;
-      const bh = b.h ?? 2;
-      if (checkFogEnemy && !this._isFriendlyTeam(sim, b.team)) {
-        if (!buildingFootprintVisible(fog, { type: b.type, tx: btx, tz: btz, w: bw, h: bh, x: b.x, z: b.z })) {
-          continue;
-        }
-        if (typeof b.id === 'number') (liveEnemyBuildingIds ??= new Set()).add(b.id);
-      }
-      drawBldgBlip(btx, btz, bw, bh, b.team);
-    }
-
-    if (checkFogEnemy) {
-      const ghosts = getRememberedEnemyBuildings(sim, playerTeam, fog);
-      if (ghosts.length > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.65;
-        for (let i = 0; i < ghosts.length; i++) {
-          const g = ghosts[i];
-          if (liveEnemyBuildingIds?.has(g.id)) continue;
-          drawBldgBlip(g.tx, g.tz, g.w, g.h, g.team);
-        }
-        ctx.restore();
-      }
-    }
-
-    // Tier 1: Units (clean anti-aliased dots batched by color, gold diamonds for Harvesters/Salvagers, chevrons for Gunships)
-    const units = sim.units || [];
-    for (const bucket of this._unitDotBuckets.values()) {
-      bucket.length = 0;
-    }
-    let hasStandardDots = false;
-    for (const u of units) {
-      if (!u || u.hp <= 0 || u.dead) continue;
-      const wx = Number(u.wx ?? u.x ?? 0);
-      const wz = Number(u.wz ?? u.z ?? 0);
-      const tx = clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1);
-      const tz = clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1);
-      if (!this._isFriendlyTeam(sim, u.team) && fog && fog[tz * MAP_SIZE + tx] < 2) continue;
-      if (!ignoreFog && isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, playerTeam, false)) {
-        continue;
-      }
-
-      const px = (wx / WORLD_SIZE) * W;
-      const py = (wz / WORLD_SIZE) * H;
-      const legend = sim.legends?.owner(Number(u.id));
-      if (legend) {
-        ctx.save();
-        traceDiamondPath(ctx, px, py, 5);
-        ctx.fillStyle = legend.core ? '#ffcb57' : '#ecfaff';
-        ctx.fill();
-        ctx.strokeStyle = '#071318';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (UNITS[u.type]?.flying) {
-        ctx.save();
-        traceDiamondPath(ctx, px, py, 3.4);
-        ctx.strokeStyle = '#080c12';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-        ctx.fillStyle = u.team === playerTeam ? this._ownUnitHex('#2cf6ff') : this._teamColorHex(sim, u.team);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(px - 0.65, py - 0.65, 1.3, 1.3);
-        ctx.restore();
-        continue;
-      }
-
-      if (u.type === 'harvester' || u.type === 'salvager') {
-        ctx.save();
-        traceDiamondPath(ctx, px, py, 2.3);
-        ctx.strokeStyle = '#080c12';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-        ctx.fillStyle =
-          u.team === playerTeam
-            ? this._ownUnitHex(u.type === 'salvager' ? '#ff9f43' : '#f5c438')
-            : this._teamColorHex(sim, u.team);
-        ctx.fill();
-        ctx.restore();
-        continue;
-      }
-
-      const col = this._teamColorHex(sim, u.team);
-      let bucket = this._unitDotBuckets.get(col);
-      if (!bucket) {
-        bucket = [];
-        this._unitDotBuckets.set(col, bucket);
-      }
-      bucket.push(px, py);
-      hasStandardDots = true;
-    }
-
-    if (hasStandardDots) {
-      ctx.beginPath();
-      for (const bucket of this._unitDotBuckets.values()) {
-        for (let i = 0; i < bucket.length; i += 2) {
-          const px = bucket[i];
-          const py = bucket[i + 1];
-          ctx.moveTo(px + 2.35, py);
-          ctx.arc(px, py, 2.35, 0, Math.PI * 2);
-        }
-      }
-      ctx.fillStyle = '#080c12';
-      ctx.fill();
-
-      for (const [col, bucket] of this._unitDotBuckets.entries()) {
-        if (bucket.length === 0) continue;
-        ctx.beginPath();
-        for (let i = 0; i < bucket.length; i += 2) {
-          const px = bucket[i];
-          const py = bucket[i + 1];
-          ctx.moveTo(px + 1.75, py);
-          ctx.arc(px, py, 1.75, 0, Math.PI * 2);
-        }
-        ctx.fillStyle = col;
-        ctx.fill();
-      }
-    }
-
-    // Active Recon Sweep Tactical Phosphor Radar Discs
-    const stormActive = isIonStormActive(visSim);
-    const reconZones = sim.reconZones || [];
-    for (let i = 0; i < reconZones.length; i++) {
-      const z = reconZones[i];
-      if (!z || (z.life != null && z.life <= 0)) continue;
-      if (z.team != null && !ignoreFog && !this._isFriendlyTeam(sim, z.team)) continue;
-      const field = satScanField(z, timeSec, stormActive, isReducedMotionPreferred());
-      this._drawRadarSweep(
-        ctx,
-        (field.x * W) / WORLD_SIZE,
-        (field.z * H) / WORLD_SIZE,
-        (field.radius * W) / WORLD_SIZE,
-        field.angle,
-        0.9 * field.fade
-      );
-    }
-
-    // Orbiting LEO Starshield Constellation Ground-Track, Phased-Array SAR Swath & Re-entry Streaks
-    const isWorldVis = (wx: number, wz: number): boolean =>
-      isTileVisibleInFog(fog, Math.floor(wx / TILE_SIZE), Math.floor(wz / TILE_SIZE));
-    const sats = sim.orbitalSats || (sim.orbitalSat ? [sim.orbitalSat] : []);
-    for (let sIdx = 0; sIdx < sats.length; sIdx++) {
-      const sat = sats[sIdx];
-      if (!sat) continue;
-      const satTeam = sat.team ?? playerTeam;
-      if (sat.active && (ignoreFog || this._isFriendlyTeam(sim, satTeam))) {
-        const x0 = (sat.startX / WORLD_SIZE) * W;
-        const y0 = (sat.startZ / WORLD_SIZE) * H;
-        const x1 = (sat.endX / WORLD_SIZE) * W;
-        const y1 = (sat.endZ / WORLD_SIZE) * H;
-        const sx = (sat.x / WORLD_SIZE) * W;
-        const sy = (sat.z / WORLD_SIZE) * H;
-        const worldR =
-          ((sim.teams?.[satTeam]?.research?.has('upg_sat_optics') ? 30 : sat.radiusTiles) || 22) * TILE_SIZE;
-        const pr = Math.max(10, (worldR / WORLD_SIZE) * W);
-        const dLen = Math.hypot(
-          (sat.endX ?? sat.x) - (sat.startX ?? sat.x),
-          (sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)
-        );
-        const dirX = dLen > 0.01 ? ((sat.endX ?? sat.x) - (sat.startX ?? sat.x)) / dLen : Math.SQRT1_2;
-        const dirZ = dLen > 0.01 ? ((sat.endZ ?? sat.z) - (sat.startZ ?? sat.z)) / dLen : -Math.SQRT1_2;
-        const prog = sat.progress ?? 0.5;
-        const isFinalPass = (sat.passesRemaining || 1) <= 1;
-        const nodeFade = isFinalPass
-          ? clamp(prog / 0.05, 0.25, 1.0)
-          : clamp(Math.min(prog / 0.05, (1.0 - prog) / 0.05), 0.15, 1.0);
-        const swathFade = nodeFade * (isFinalPass && prog > 0.68 ? clamp((0.75 - prog) / 0.07, 0.12, 1.0) : 1.0);
-
-        ctx.save();
-        ctx.strokeStyle = 'rgba(44, 246, 255, 0.22)';
-        ctx.lineWidth = 0.9;
-        ctx.setLineDash([2.5, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        this._drawOrbitalSwath(ctx, sx, sy, dirX, dirZ, pr, timeSec, 0.88 * swathFade);
-
-        // 5-node Starshield staggered train blips + optical link line (full brightness until 75% deorbit)
-        const nodes = getStarshieldPositions({ ...sat, progress: prog });
-        if (nodes.length > 0) {
-          ctx.strokeStyle = `rgba(140, 252, 255, ${(0.55 * nodeFade).toFixed(2)})`;
-          ctx.lineWidth = 1.0;
-          ctx.beginPath();
-          for (let k = 0; k < nodes.length; k++) {
-            const nx = (nodes[k].x / WORLD_SIZE) * W;
-            const ny = (nodes[k].z / WORLD_SIZE) * H;
-            if (k === 0) ctx.moveTo(nx, ny);
-            else ctx.lineTo(nx, ny);
-          }
-          ctx.stroke();
-          ctx.fillStyle = `rgba(210, 255, 255, ${(0.95 * nodeFade).toFixed(2)})`;
-          for (let k = 0; k < nodes.length; k++) {
-            const nx = (nodes[k].x / WORLD_SIZE) * W;
-            const ny = (nodes[k].z / WORLD_SIZE) * H;
-            ctx.beginPath();
-            ctx.arc(nx, ny, k === 0 ? 2.2 : 1.5, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        ctx.restore();
-      }
-
-      // Active rocket liftoff beacons & atmospheric re-entry burn-up streaks on minimap
-      const rawRockets = sat.launchingRockets || [];
-      if (rawRockets.length > 0) {
-        ctx.save();
-        for (let i = 0; i < rawRockets.length; i++) {
-          const r = rawRockets[i];
-          if (!r) continue;
-          if (!ignoreFog && !this._isFriendlyTeam(sim, r.team ?? satTeam) && !isWorldVis(r.x, r.z)) continue;
-          const px = ((r.padX ?? r.x) / WORLD_SIZE) * W;
-          const py = ((r.padZ ?? r.z) / WORLD_SIZE) * H;
-          const bStage = r.booster;
-          const sStage = r.ship;
-          if (bStage && bStage.visible !== false && !bStage.crashed) {
-            const bx = (bStage.x / WORLD_SIZE) * W;
-            const by = (bStage.z / WORLD_SIZE) * H;
-            ctx.strokeStyle = 'rgba(255, 190, 64, 0.55)';
-            ctx.lineWidth = 1.0;
-            ctx.setLineDash([2, 2]);
-            ctx.beginPath();
-            ctx.moveTo(bx, by);
-            ctx.lineTo(px, py);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.fillStyle = '#ffbe2e';
-            ctx.beginPath();
-            ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          if (sStage && sStage.visible !== false && !sStage.crashed) {
-            const sx = (sStage.x / WORLD_SIZE) * W;
-            const sy = (sStage.z / WORLD_SIZE) * H;
-            const pulse = 3.2 + ((timeSec * 3.0) % 1) * 4.5;
-            ctx.strokeStyle = 'rgba(62, 247, 255, 0.72)';
-            ctx.lineWidth = 1.1;
-            ctx.setLineDash([2, 2]);
-            ctx.beginPath();
-            ctx.moveTo(sx, sy);
-            ctx.lineTo(px, py);
-            ctx.stroke();
-            ctx.setLineDash([]);
-            ctx.beginPath();
-            ctx.arc(sx, sy, pulse, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.fillStyle = '#e8ffff';
-            ctx.beginPath();
-            ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          if (!bStage && !sStage) {
-            const rx = (r.x / WORLD_SIZE) * W;
-            const ry = (r.z / WORLD_SIZE) * H;
-            const pulse = 3.5 + ((timeSec * 3.0) % 1) * 5.0;
-            ctx.strokeStyle = 'rgba(255, 190, 64, 0.85)';
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.fillStyle = '#fff1b8';
-            ctx.beginPath();
-            ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-        ctx.restore();
-      }
-      const rawBurnups = sat.burnupSats || [];
-      if (rawBurnups.length > 0) {
-        ctx.save();
-        for (let i = 0; i < rawBurnups.length; i++) {
-          const bs = rawBurnups[i];
-          if (!bs) continue;
-          if (!ignoreFog && !this._isFriendlyTeam(sim, bs.team ?? satTeam) && !isWorldVis(bs.x, bs.z)) continue;
-          const dur = Math.max(0.5, bs.duration || 4.5);
-          const fade = clamp(1 - (bs.age || 0) / dur, 0.1, 1);
-          const bx = (bs.x / WORLD_SIZE) * W;
-          const by = (bs.z / WORLD_SIZE) * H;
-          const tx = ((bs.x - (bs.vx || -6) * 0.45) / WORLD_SIZE) * W;
-          const ty = ((bs.z - (bs.vz || 5) * 0.45) / WORLD_SIZE) * H;
-          ctx.strokeStyle = `rgba(255, 138, 42, ${(0.9 * fade).toFixed(2)})`;
-          ctx.lineWidth = 2.0;
-          ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(bx, by);
-          ctx.stroke();
-          ctx.fillStyle = `rgba(255, 240, 175, ${fade.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(bx, by, 2.0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    }
-
-    // A compact locator remains on the map after the in-world glimmer fades.
-    const alertPings = sim.alertPings || [];
-    for (let i = 0; i < alertPings.length; i++) {
-      const p = alertPings[i];
-      if (!p) continue;
-      const life = p.life ?? (p.duration != null && p.createdAt != null ? p.duration - (timeSec - p.createdAt) : 1);
-      if (life <= 0) continue;
-      const duration = Math.max(0.5, p.duration ?? p.maxLife ?? 5.5);
-      const age = Math.max(0, duration - life);
-      const fade = clamp(life < 1.0 ? life : 1.0, 0, 1);
-      const px = ((p.x ?? p.wx ?? 0) / WORLD_SIZE) * W;
-      const py = ((p.z ?? p.wz ?? 0) / WORLD_SIZE) * H;
-      const kind = p.kind || 'enemy';
-      const semPing = getSemanticPalette();
-      // Standard mode keeps the original ping colours.
-      const stdPing = getActiveColorblindMode() === 'normal';
-      const primaryCol =
-        kind === 'attack' || kind === 'enemy' || kind === 'mcv_transit'
-          ? stdPing
-            ? '#ff3b5c'
-            : semPing.enemyHex
-          : kind === 'unit_attack' || kind === 'blocked'
-            ? stdPing
-              ? '#ffae2b'
-              : semPing.warningHex
-            : kind === 'superweapon'
-              ? '#c842ff'
-              : kind === 'oasis' || kind === 'oasis_bloom'
-                ? '#ff74d8'
-                : stdPing
-                  ? '#2cf6ff'
-                  : semPing.allyHex;
-
-      ctx.save();
-      const pulse = isReducedMotionPreferred() ? 0.5 : 0.5 + 0.5 * Math.cos(age * 3.8);
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#080c12';
-      ctx.globalAlpha = (0.72 + 0.22 * pulse) * fade;
-      traceDiamondPath(ctx, px, py, 3.2 + 0.72 * pulse);
-      ctx.stroke();
-      ctx.fillStyle = primaryCol;
-      ctx.fill();
-      ctx.fillStyle = '#ecfbff';
-      ctx.fillRect(px - 0.7, py - 0.7, 1.4, 1.4);
-      ctx.restore();
-    }
-
-    // Legacy alerts remain restricted to the viewer.
-    const alerts = sim.alerts || [];
-    const alertView = {
-      localTeam: playerTeam,
-      ignoreFog,
-      isAllyTeam: (_a: number, b: number) => this._isFriendlyTeam(sim, b),
-    };
-    for (const a of alerts) {
-      if (!isAlertForViewer(a, alertView)) continue;
-      const age = timeSec - (a.time ?? 0);
-      if (age < 0 || age > 6.0) continue;
-      const px = ((a.x ?? a.wx ?? 0) / WORLD_SIZE) * W;
-      const py = ((a.z ?? a.wz ?? 0) / WORLD_SIZE) * H;
-      const semAlert = getSemanticPalette();
-      ctx.save();
-      ctx.strokeStyle = a.type === 'attack' || a.kind === 'attack' ? semAlert.enemyHex : semAlert.warningHex;
-      ctx.lineWidth = 1.2;
-      ctx.globalAlpha = 0.62 * clamp(6 - age, 0, 1);
-      ctx.beginPath();
-      traceOrderTicks(ctx, px, py, 3.4, true);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Singularity Relics (critical objectives rendered crisp atop fog)
-    this._drawExpansionRelics(ctx, sim, fog, playerTeam, W, H, timeSec);
-
-    // Siege Protocol Breach Portals & Directional Ingress Telegraphs (#188)
-    this._drawBreachPortals(ctx, sim, W, H, timeSec);
-
-    // Orbital Impact Ballistic Corridor & Target Reticle
-    this._drawOrbitalWarning(ctx, sim, W, H, timeSec);
-
-    // Doomsday Protocol Catalyst Strike 2.5s Windup Reticles (#206, strictly FoW-gated)
-    this._drawDoomsdayStrikeReticles(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
-
-    // Nomadic Protocol Oasis Bloom Beacons & Strictly FoW-Gated Hostile MCV Transit Pings (#203)
-    this._drawNomadicBeacons(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
-
-    // Monolith Siege Citadel Perimeter Markers & Breach Ring (#198, strictly FoW-gated)
-    this._drawCitadelPerimeter(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
-
-    // Tactical Gauntlet Objectives, Checkpoints, Skydrops & FoW-Gated Sector Alarms (#213)
-    this._drawGauntletMarkers(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
-    this._drawCampaignMarkers(ctx, sim, W, H, timeSec);
-
-    // Electromagnetic Scanline / Static Interference during Ion Storm
-    if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
-      this._drawIonStormStatic(ctx, W, H, timeSec);
-    }
-
-    if (this.activeLens && this.activeLens !== 'standard') {
-      renderMinimapLensOverlay(ctx, sim, this.activeLens, W, H, timeSec, ignoreFog);
-    }
-
-    // Camera view trapezoid
-    this._drawCameraFrustum(ctx, camera, W, H);
   }
 
   setLens(lens: string): void {

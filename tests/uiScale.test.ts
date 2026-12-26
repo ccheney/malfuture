@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -148,6 +149,6 @@ test('Mobile desktop-redirect gate hides #lobby-stage, stacks above it, and susp
   assert.match(mainSrc, /restoreSuspendedModal/);
   assert.match(mainSrc, /d\.dataset\.gateSuspended = 'true'/);
 
-  const dialogsSrc = fs.readFileSync(path.join(ROOT, 'src/ui/dialogs.ts'), 'utf8');
+  const dialogsSrc = uiSources('dialogs');
   assert.match(dialogsSrc, /dialog\.dataset\?\.gateSuspended === 'true'/);
 });
