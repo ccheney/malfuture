@@ -67,7 +67,7 @@ Without either, the canvas is cut off at paper white. The tone scale is then fit
 
 The settings screen reports HDR as active only when the browser has granted light above paper white. A refusal is remembered until the player turns HDR off and on again. A browser whose WebGL canvas cannot hold floating-point colour (`drawingBufferStorage`) gets the normal picture.
 
-Only Chrome on a Mac was tested. The Mac desktop app runs on Apple's web engine, so do not assume it shows HDR because Chrome does.
+HDR was tested only in Chrome on a Mac. The Mac desktop app runs on Apple's web engine, so do not assume it shows HDR because Chrome does.
 
 Shaders read one signed number, the screen range: 0 for a normal canvas, otherwise how many times brighter than paper white the screen can go, negative for sRGB primaries. See `screenRange` in `render/filmCurve.ts`.
 
@@ -85,7 +85,8 @@ The battle difference is within the noise of the test. CPU time did not change m
 
 - **Shadows were the one expensive part.** The filter was first written as a loop and added 1.4 ms to the battle frame. The same filter written out costs no more than the old one. Relief, roughness and glints were too cheap to measure.
 - **HDR** adds the copy of the finished frame: 0.42 ms at 1080p and 0.95 ms at 4K.
-- **Start-up** is unchanged: 1.55 s to the start button at 20 Mbps. A worker carves the relief after the ink is done, and it reaches the graphics card about 0.3 s later, behind the splash.
+- **Start-up on a Mac** is unchanged: 1.55 s to the start button at 20 Mbps. A worker carves the relief after the ink is done, and it reaches the graphics card about 0.3 s later, behind the splash.
+- **Start-up on Windows** is longer, because Direct3D compiles eight more shaders. On a GitHub test machine without a graphics card, the first start took 34 to 38 s to the start button instead of 31 to 34 s, and later starts about 8 s instead of 7 s. That machine is far slower than a player's computer. A real Windows graphics card was not measured.
 - **Memory** grows by about 21 MB on the graphics card for the relief layers and 16 MB in the page.
 
 ### What gives way under load
