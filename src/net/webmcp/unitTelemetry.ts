@@ -6,10 +6,9 @@
  * Fog-of-War-filtered `visibleEnemyUnits` and `visibleEnemyBuildings` arrays.
  */
 
-import { TILE_SIZE } from '../../engine/math.js';
 import { UNITS } from '../../game/config.js';
 import { canAttackLayer } from '../../game/sim/airCombat.js';
-import { pursuitTiles } from '../../game/sim/pursuit.js';
+import { acquireRange } from '../../game/sim/pursuit.js';
 import type { UnitDef, UnitState } from '../../game/types.js';
 import type { VisibleEnemyBuildingSummary, VisibleEnemyUnitSummary, WebMcpSimLike } from '../webmcp.js';
 
@@ -103,17 +102,9 @@ export function computeUnitRanges(
     typeof simWithRange?._getEffectiveRange === 'function'
       ? Number(simWithRange._getEffectiveRange(u.team, weapon, u)) || Number(weapon.range) || 0
       : Number(weapon.range) || 0;
-  const stance = u.stance || 'aggressive';
-  let acquireRange: number;
-  if (stance === 'hold') {
-    acquireRange = effRange;
-  } else if (stance === 'guard') {
-    acquireRange = effRange * 1.4;
-  } else {
-    const sight = Number(u.sight ?? def?.sight ?? 8);
-    acquireRange = Math.max(pursuitTiles(sim?.map, { type: u.type, sight }) * TILE_SIZE, effRange + 4.0);
-  }
-  return { weaponRange: round1(effRange), acquireRange: round1(acquireRange) };
+  const sight = Number(u.sight ?? def?.sight ?? 8);
+  const reach = acquireRange(sim, { type: u.type, team: u.team, stance: u.stance, sight }, effRange);
+  return { weaponRange: round1(effRange), acquireRange: round1(reach) };
 }
 
 function resolveCurrentOrder(u: UnitState): UnitCurrentOrder {

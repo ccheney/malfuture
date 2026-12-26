@@ -53,6 +53,7 @@ import {
   isArmyUnit,
   isGauntletCombatOrSpecialistUnit,
   isHarvesterDockUnit,
+  isSalvagerDockUnit,
 } from '../game/tacticalGauntletSystem.js';
 import { PALETTE, getActiveColorblindMode, getSemanticPalette, getTeamColor } from '../assets/palette.js';
 import {
@@ -2714,9 +2715,11 @@ export class HUDController {
   alertBtn: HTMLButtonElement | null;
   alertTextEl: HTMLElement | null;
   btnHarv: HTMLButtonElement | null;
+  btnSalv: HTMLButtonElement | null;
   btnArmy: HTMLButtonElement | null;
   btnHome: HTMLButtonElement | null;
   harvCountEl: HTMLElement | null;
+  salvCountEl: HTMLElement | null;
   armyCountEl: HTMLElement | null;
   orbitalPillEl: HTMLElement | null;
   orbitalTextEl: HTMLElement | null;
@@ -3028,9 +3031,11 @@ export class HUDController {
     this.alertBtn = document.getElementById('alert-ticker') as HTMLButtonElement | null;
     this.alertTextEl = document.getElementById('alert-text');
     this.btnHarv = document.getElementById('btn-harv') as HTMLButtonElement | null;
+    this.btnSalv = document.getElementById('btn-salv') as HTMLButtonElement | null;
     this.btnArmy = document.getElementById('btn-army') as HTMLButtonElement | null;
     this.btnHome = document.getElementById('btn-home') as HTMLButtonElement | null;
     this.harvCountEl = document.getElementById('harv-count');
+    this.salvCountEl = document.getElementById('salv-count');
     this.armyCountEl = document.getElementById('army-count');
     this.orbitalPillEl = document.getElementById('orbital-status-pill');
     this.orbitalTextEl = document.getElementById('orbital-status-text');
@@ -4012,6 +4017,7 @@ export class HUDController {
     });
     this.btnHome?.addEventListener('click', () => this.cb.onJumpHome?.());
     this.btnHarv?.addEventListener('click', () => this.cb.onJumpToHarvester?.());
+    this.btnSalv?.addEventListener('click', () => this.cb.onJumpToSalvager?.());
     this.btnArmy?.addEventListener('click', () => this.cb.onSelectAllArmy?.());
     this.btnTech?.addEventListener('click', () => this.cb.onOpenTechTree?.());
     this.btnSettings?.addEventListener('click', () => this.cb.onOpenSettings?.());
@@ -4255,6 +4261,16 @@ export class HUDController {
           } as unknown as HudEntityDef,
         },
         {
+          btn: this.btnSalv,
+          kind: 'dock',
+          def: {
+            id: 'dock_salv',
+            name: t('uiHud.dock.cycleHarvTitle', { harv: UNITS.salvager.name }, `Cycle ${UNITS.salvager.name}s`),
+            key: '⇧I',
+            tierText: 'HOTKEY [⇧I]',
+          } as unknown as HudEntityDef,
+        },
+        {
           btn: this.btnArmy,
           kind: 'dock',
           def: {
@@ -4373,6 +4389,8 @@ export class HUDController {
       setBadge('#nomadic-action-key', kb.packDeploy);
       setBadge('#btn-home .k', kb.homeYard);
       setBadge('#btn-harv .k', kb.harvester);
+      const salvKey = document.querySelector<HTMLElement>('#btn-salv .k');
+      if (salvKey) salvKey.textContent = this._getHotkeyForDefId('dock_salv');
       setBadge('#btn-army .k', kb.selectAllArmy);
       setBadge('#btn-gauntlet-select-all .k', kb.selectAllArmy);
       setBadge('#btn-power-emp .power-key', kb.powerEmp);
@@ -4454,6 +4472,8 @@ export class HUDController {
         return formatKeyCodeLabel(kb.homeYard);
       case 'dock_harv':
         return formatKeyCodeLabel(kb.harvester);
+      case 'dock_salv':
+        return `⇧${formatKeyCodeLabel(kb.harvester)}`;
       case 'dock_army':
         return formatKeyCodeLabel(kb.selectAllArmy);
       case 'emp_shockwave':
@@ -4655,16 +4675,14 @@ export class HUDController {
         )
       );
     }
-    if (this.btnHarv) {
-      this.btnHarv.removeAttribute('title');
-      this.btnHarv.setAttribute(
-        'aria-label',
-        t(
-          'uiHud.dock.cycleHarvAria',
-          { harv: harvName, key: formatKeyCodeLabel(kb.harvester) },
-          `Cycle ${harvName}s (${formatKeyCodeLabel(kb.harvester)})`
-        )
-      );
+    const salvName = getDefName(UNITS.salvager, resolved) || 'Salvage Crawler';
+    const harvKey = formatKeyCodeLabel(kb.harvester);
+    for (const [btn, harv, key] of [
+      [this.btnHarv, harvName, harvKey],
+      [this.btnSalv, salvName, `Shift+${harvKey}`],
+    ] as const) {
+      btn?.removeAttribute('title');
+      btn?.setAttribute('aria-label', t('uiHud.dock.cycleHarvAria', { harv, key }, `Cycle ${harv}s (${key})`));
     }
     const mcvName = getDefName(UNITS.mcv, resolved) || 'MCV';
     const refineryName = getDefName(BUILDINGS.refinery, resolved) || 'Refinery';
@@ -4750,6 +4768,7 @@ export class HUDController {
       if (this.btnTech) this.btnTech.hidden = !view.showTechTreeButton;
       if (this.btnHome) this.btnHome.hidden = !view.showHomeButton;
       if (this.btnHarv) this.btnHarv.hidden = !view.showHarvButton;
+      if (this.btnSalv) this.btnSalv.hidden = !view.showSalvButton;
       if (this.powersBarEl) this.powersBarEl.hidden = view.visiblePowers.length === 0;
 
       for (const btn of tabBtns()) {
@@ -4774,6 +4793,7 @@ export class HUDController {
       if (this.btnTech) this.btnTech.hidden = false;
       if (this.btnHome) this.btnHome.hidden = false;
       if (this.btnHarv) this.btnHarv.hidden = false;
+      if (this.btnSalv) this.btnSalv.hidden = false;
       if (this.powersBarEl) this.powersBarEl.hidden = false;
       for (const btn of tabBtns()) {
         btn.hidden = false;
@@ -5324,8 +5344,8 @@ export class HUDController {
                 { yard: yardName, mcv: mcvShort },
                 `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`
               );
-      } else if (def.id === 'dock_harv') {
-        const harvName = getDefName(UNITS.harvester, factionId);
+      } else if (def.id === 'dock_harv' || def.id === 'dock_salv') {
+        const harvName = getDefName(def.id === 'dock_harv' ? UNITS.harvester : UNITS.salvager, factionId);
         title = t('uiHud.dock.cycleHarvTitle', { harv: harvName }, `Cycle ${harvName}s`);
         desc = t(
           'uiHud.dock.cycleHarvDesc',
@@ -5521,11 +5541,8 @@ export class HUDController {
       stats.push([t('uiHud.info.stat.damage', undefined, 'DAMAGE'), `${w.damage} (${dps}/s)`]);
       stats.push([
         t('uiHud.stats.label.range', undefined, 'RANGE'),
-        t(
-          'uiHud.info.unit.tiles',
-          { value: w.minRange ? `${w.minRange}–${w.range}` : w.range },
-          w.minRange ? `${w.minRange}–${w.range} TILES` : `${w.range} TILES`
-        ),
+        // World units, as in the inspector. Sight is in tiles, which are two units wide.
+        `${w.minRange ? `${w.minRange}–${w.range}` : w.range}u`,
       ]);
       if (w.splash) stats.push([t('uiHud.info.stat.splash', undefined, 'SPLASH'), `${w.splash} T`]);
       if (w.empDuration) stats.push([t('uiHud.info.stat.empStun', undefined, 'EMP STUN'), `${w.empDuration}s`]);
@@ -6046,6 +6063,7 @@ export class HUDController {
 
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     let harvCount = 0;
+    let salvCount = 0;
     let armyCount = 0;
     const gameMode = (sim as { gameMode?: string }).gameMode;
     const isCampaignActive = Boolean(
@@ -6080,10 +6098,12 @@ export class HUDController {
       if (isCampaignDetachment) {
         armyCount++;
       } else if (isHarvesterDockUnit(u)) harvCount++;
+      else if (isSalvagerDockUnit(u)) salvCount++;
       // Same rule as the F2 select: salvage crawlers, tow rigs, engineers and MCVs are not army.
       else if (isArmyUnit(u, gameMode)) armyCount++;
     }
     this._setText('harvCount', this.harvCountEl, String(harvCount));
+    this._setText('salvCount', this.salvCountEl, String(salvCount));
     this._setText('armyCount', this.armyCountEl, String(armyCount));
 
     const alerts = sim.alerts || [];
@@ -6312,6 +6332,7 @@ export class HUDController {
     if (this.powersBarEl) this.powersBarEl.hidden = isGauntlet;
     if (this.btnHome) this.btnHome.hidden = isGauntlet;
     if (this.btnHarv) this.btnHarv.hidden = isGauntlet;
+    if (this.btnSalv) this.btnSalv.hidden = isGauntlet;
     if (this.ribbonResourcesEl) this.ribbonResourcesEl.hidden = isGauntlet;
     if (this.gauntletSquadPanelEl) this.gauntletSquadPanelEl.hidden = !isGauntlet;
     if (this.gauntletObjPillEl) this.gauntletObjPillEl.hidden = !isGauntlet;
@@ -10621,24 +10642,33 @@ export class HUDController {
 
       if (isSelected || damaged || shieldDamaged || hasRad || showDroneBar) {
         const sem = getSemanticPalette();
-        const bw = u.type === 'harvester' || u.type === 'siege' || isSwarmer ? 36 : 26;
+        // Only selected units get the full, framed bar. A damaged unit of yours that is not selected gets a slim one.
+        const slim = !isSelected && !isEnemy && !showDroneBar;
+        const wide = u.type === 'harvester' || u.type === 'siege' || isSwarmer;
+        const bw = (wide ? 36 : 26) - (slim ? 10 : 0);
+        const bh = slim ? 2 : 4;
         const bx = Math.round(scr.x - bw / 2);
         const by = Math.round(scr.y - 12);
+        if (isSelected) {
+          const top = by - (maxShield > 0 ? 4 : 0);
+          ctx.fillStyle = u.team === playerTeam ? sem.friendlyHex : isEnemy ? sem.enemyHex : sem.allyHex;
+          ctx.fillRect(bx - 3, top - 3, bw + 6, by + bh - top + 6);
+        }
         if (maxShield > 0 && (isSelected || shieldDamaged || damaged)) {
           this._drawOverlayShieldBar(ctx, bx, by, bw, clamp(curShield / maxShield, 0, 1));
         }
         const ratio = clamp(u.hp / maxHp, 0, 1);
         ctx.fillStyle = '#111318';
-        ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+        ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
         ctx.fillStyle = this._resolveHpBarFillColor(sim, u.team, playerTeam, isEnemy, ratio, sem);
         const fillW = Math.round(bw * ratio);
-        ctx.fillRect(bx, by, fillW, 4);
+        ctx.fillRect(bx, by, fillW, bh);
 
         // Shape/pattern fallbacks so red/green is never the sole carrier
         if (ratio <= 0.25 && fillW > 2) {
           ctx.fillStyle = 'rgba(17, 19, 24, 0.55)';
           for (let sx = bx + 2; sx < bx + fillW; sx += 5) {
-            ctx.fillRect(sx, by, 2, 4);
+            ctx.fillRect(sx, by, 2, bh);
           }
         }
         if (isEnemy) {

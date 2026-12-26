@@ -8,7 +8,7 @@ import { computeRoomReadySummary } from '../src/ui/frontRoom.js';
 import { HudV2 } from '../src/ui/hudV2.js';
 import { DEFAULT_KEYBINDS } from '../src/game/input.js';
 import { getWonderStageCost } from '../src/game/strategySystem.js';
-import { isArmyUnit, isHarvesterDockUnit } from '../src/game/tacticalGauntletSystem.js';
+import { isArmyUnit, isHarvesterDockUnit, isSalvagerDockUnit } from '../src/game/tacticalGauntletSystem.js';
 import { classifyBonusIcon, getBonusIconSvg } from '../src/ui/bonusIcons.js';
 import { computeObserverSnapshot } from '../src/ui/observerHud.js';
 import { computeLobbyReadyState } from '../src/net/lobbyReady.js';
@@ -221,6 +221,12 @@ test('ARMY and F2 include the fighting line and both mobile support roles', () =
   assert.equal(isHarvesterDockUnit({ type: 'towrig', hp: 500 }), true, 'crane hauler belongs in harvester button');
   assert.equal(isHarvesterDockUnit({ type: 'towrig', hp: 0 }), false);
   assert.equal(isHarvesterDockUnit({ type: 'tank', hp: 500 }), false);
+
+  assert.equal(isHarvesterDockUnit({ type: 'salvager', hp: 300 }), false);
+  assert.equal(isSalvagerDockUnit({ type: 'salvager', hp: 300, isSalvager: true }), true, 'crawlers have their own');
+  assert.equal(isSalvagerDockUnit({ type: 'salvager', hp: 0 }), false);
+  assert.equal(isSalvagerDockUnit({ type: 'harvester', hp: 300 }), false);
+  assert.equal(isSalvagerDockUnit({ type: 'engineer', hp: 120 }), false);
 
   assert.match(read('src', 'ui', 'hud.ts'), /if \(isHarvesterDockUnit\(u\)\) harvCount\+\+/);
   assert.match(read('src', 'main.ts'), /isHarvesterDockUnit\(u\)/, 'Harvester button/I hotkey cycles towrigs too');

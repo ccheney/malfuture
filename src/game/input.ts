@@ -307,6 +307,7 @@ export interface InputControllerOptions {
   onOpenSettings?: () => void;
   onJumpToAlert?: () => void;
   onJumpToHarvester?: () => void;
+  onJumpToSalvager?: () => void;
   onSelectAllArmy?: () => void;
   onActivatePower?: (powerId: string) => void;
   onModeChange?: () => void;
@@ -786,6 +787,7 @@ export class InputController {
   _hasCustomJumpToAlert: boolean;
   onJumpToAlert: () => void;
   onJumpToHarvester: () => void;
+  onJumpToSalvager: () => void;
   onSelectAllArmy: () => void;
   onActivatePower: (powerId: string) => void;
   onModeChange: () => void;
@@ -886,6 +888,7 @@ export class InputController {
       onOpenSettings,
       onJumpToAlert,
       onJumpToHarvester,
+      onJumpToSalvager,
       onSelectAllArmy,
       onActivatePower,
       onModeChange,
@@ -918,6 +921,7 @@ export class InputController {
     this._hasCustomJumpToAlert = typeof onJumpToAlert === 'function';
     this.onJumpToAlert = onJumpToAlert || (() => {});
     this.onJumpToHarvester = onJumpToHarvester || (() => {});
+    this.onJumpToSalvager = onJumpToSalvager || (() => {});
     this.onSelectAllArmy = onSelectAllArmy || (() => {});
     this.onActivatePower = onActivatePower || (() => {});
     this.onModeChange = onModeChange || (() => {});
@@ -4312,7 +4316,8 @@ export class InputController {
         this._centerOnHomeYard(sim);
         break;
       case 'harvester':
-        this.onJumpToHarvester();
+        if (e.shiftKey) this.onJumpToSalvager();
+        else this.onJumpToHarvester();
         break;
       case 'idleWorker':
         if (this.nativeRtsControls && !e.shiftKey) {

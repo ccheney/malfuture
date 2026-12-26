@@ -669,21 +669,17 @@
 .hudv2-squad-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .hudv2-squad-tabs[hidden] {
   display: none;
 }
 
-.hudv2-squad-label {
-  margin-right: 4px;
-}
-
 .hudv2-squad-tab {
   height: 22px;
-  padding: 0 6px;
-  gap: 4px;
+  padding: 0 4px;
+  gap: 3px;
   font-size: 11px;
 }
 

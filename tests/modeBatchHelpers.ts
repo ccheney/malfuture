@@ -1339,6 +1339,7 @@ export function installModeLobbyDom(
     reg('match-clock');
     reg('btn-home', 'button');
     reg('btn-harv', 'button');
+    reg('btn-salv', 'button');
     reg('btn-army', 'button');
     reg('btn-tech', 'button');
     reg('production-grid');

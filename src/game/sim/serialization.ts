@@ -24,6 +24,7 @@ import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry
 import { FogOfWar } from '../fogOfWar.js';
 import {
   MAPGEN_VERSION,
+  type GuardPost,
   type MatchModeAndSystemFields,
   type SiegeRole,
   type SimVisionReveal,
@@ -288,7 +289,8 @@ interface SavedUnitState extends SavedFactionUnitFields {
   towingTargetKind?: string | null;
   cargoStarfire?: number;
   empTimer?: number;
-  guardAnchor?: { x: number; z: number } | null;
+  guardAnchor?: GuardPost | null;
+  engagedTargetId?: number | null;
   attackPropId?: number | null;
   xp?: number;
   firingRevealTimer?: number;
@@ -1171,7 +1173,8 @@ export const serializationMethods = {
         towingTargetKind: (u.towingTargetKind as string | null | undefined) ?? null,
         cargoStarfire: u.cargoStarfire || 0,
         empTimer: u.empTimer || 0,
-        guardAnchor: u.guardAnchor ? { x: u.guardAnchor.x, z: u.guardAnchor.z } : null,
+        guardAnchor: u.guardAnchor ? { ...u.guardAnchor } : null,
+        engagedTargetId: typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
         attackPropId: u.attackPropId ?? null,
         xp: (u.xp as number) || 0,
         firingRevealTimer: u.firingRevealTimer || 0,
@@ -1787,8 +1790,9 @@ export const serializationMethods = {
         u.empTimer = typeof su.empTimer === 'number' && Number.isFinite(su.empTimer) ? su.empTimer : 0;
         u.guardAnchor =
           su.guardAnchor && Number.isFinite(su.guardAnchor.x) && Number.isFinite(su.guardAnchor.z)
-            ? { x: su.guardAnchor.x, z: su.guardAnchor.z }
+            ? { ...su.guardAnchor }
             : null;
+        u._engagedTargetId = typeof su.engagedTargetId === 'number' ? su.engagedTargetId : null;
         u.attackPropId = su.attackPropId ?? null;
         if (typeof su.xp === 'number' && Number.isFinite(su.xp)) u.xp = su.xp;
         if (typeof su.firingRevealTimer === 'number' && Number.isFinite(su.firingRevealTimer)) {

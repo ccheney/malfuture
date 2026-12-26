@@ -1249,6 +1249,14 @@ export interface AirPassenger {
   status?: Record<string, number | boolean>;
 }
 
+/** Where a Guard unit stood, or left its attack-move route, when it began to chase. */
+export interface GuardPost {
+  x: number;
+  z: number;
+  /** Why it is on its way back: it lost its target, or ran to the end of its leash. */
+  back?: 'lost' | 'leashed';
+}
+
 export interface UnitState {
   id: number;
   kind: 'unit';
@@ -1325,7 +1333,7 @@ export interface UnitState {
   firingRevealTimer?: number;
   cryoChillTimer?: number;
   exposedTimer?: number;
-  guardAnchor?: { x: number; z: number } | null;
+  guardAnchor?: GuardPost | null;
   harvestAnchor?: { tx: number; tz: number } | null;
   attackPropId?: number | null;
   canCrossWater?: boolean;
@@ -2189,6 +2197,7 @@ export interface HudCallbacks {
   /** A placed chip in the alert stack jumps to its own place (B still jumps to the latest alert). */
   onJumpToAlertAt?: (x: number, z: number) => void;
   onJumpToHarvester?: () => void;
+  onJumpToSalvager?: () => void;
   onSelectAllArmy?: () => void;
   onOpenTechTree?: () => void;
   onOpenSettings?: () => void;

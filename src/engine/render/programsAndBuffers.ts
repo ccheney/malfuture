@@ -1413,6 +1413,8 @@ export interface RendererContext
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  /** The units and buildings selected in this frame. */
+  _selectedIds?: Set<number> | null;
   _timeOfficeClock?: import('./timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq?: number;
   _uboSyncedSeq?: number;

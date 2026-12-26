@@ -34,7 +34,7 @@ import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechani
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { stepSupportOrder } from './supportOrders.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
-import { pursuitTiles } from './pursuit.js';
+import { acquireRange } from './pursuit.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import {
   BUILDING_LOS_EYE_OFFSET,
@@ -227,6 +227,102 @@ function getTargetEngagementRange(
   return { dist, targetRadius, effectiveRange: effWeaponRange + targetRadius };
 }
 
+/** A unit this close to its post is home. */
+const POST_SLACK = 1.2;
+/** A unit that cannot get closer than this to its post, because others took the spot, settles where it is. */
+const POST_CROWDED = 4.0;
+const POST_STUCK_S = 1.1;
+/**
+ * Share of the leash that frees a unit which ran to the end of it. It starts a new chase only for a
+ * target this near its post, or once it is this far further along its march, so a raider at the end of
+ * the leash cannot hold it there.
+ */
+const LEASH_RESET = 0.5;
+
+/**
+ * Keeps a Guard unit from being led away. `guardAnchor` is the post: where the unit stood, or left its
+ * attack-move route, when the chase began. It chases only what is within `reach` of the post. When it
+ * gives up it goes back, or marches on, and shoots only what comes into weapon range.
+ */
+function leashTarget(
+  sim: Simulation,
+  u: SimUnitState,
+  found: SimTarget | null,
+  reach: number,
+  weapon: WeaponDef,
+  weaponRange: number
+): SimTarget | null {
+  const post = u.guardAnchor;
+  if (!post) return found;
+  const away = Math.hypot(post.x - u.x, post.z - u.z);
+  const goal = u.state === 'ATTACK_MOVE' ? u.moveGoal : null;
+  if (goal) {
+    // A chase alone never takes a unit a full leash from its post, so one that far out has marched there.
+    const gained = Math.hypot(goal.x - post.x, goal.z - post.z) - Math.hypot(goal.x - u.x, goal.z - u.z);
+    if (away >= reach || gained >= reach * LEASH_RESET) {
+      u.guardAnchor = null;
+      return found;
+    }
+  }
+  if (found) {
+    const { dist, targetRadius, effectiveRange } = getTargetEngagementRange(u, found, weaponRange);
+    if (dist <= effectiveRange) return found;
+    const leash = post.back === 'leashed' ? (goal ? 0 : reach * LEASH_RESET) : reach;
+    const target =
+      Math.hypot(found.x - post.x, found.z - post.z) <= leash + targetRadius
+        ? found
+        : sim._findBestTarget(post.x, post.z, u.team, leash, weapon, u);
+    if (target) {
+      if (post.back) {
+        post.back = undefined;
+        u.path = [];
+      }
+      return target;
+    }
+    if (post.back !== 'leashed') {
+      post.back = 'leashed';
+      u.path = [];
+    }
+  } else if (!post.back && (goal || away > POST_SLACK)) {
+    // Drop the path to where the target was.
+    post.back = 'lost';
+    u.path = [];
+  }
+  return null;
+}
+
+/** Walks an idle Guard unit back after a chase. False once it is home. */
+function returnToPost(sim: Simulation, u: SimUnitState, dt: number): boolean {
+  const post = u.guardAnchor;
+  if (!post?.back) return false;
+  const away = Math.hypot(post.x - u.x, post.z - u.z);
+  const crowdedOut = away <= POST_CROWDED && (u.stuckTimer || 0) >= POST_STUCK_S;
+  if (away <= POST_SLACK || crowdedOut) {
+    u.path = [];
+    u.stuckTimer = 0;
+    if (crowdedOut) u.guardAnchor = null;
+    else post.back = undefined;
+    return false;
+  }
+  if (u.path.length === 0 || (sim.tick + u.id) % 20 === 0) {
+    if (u.path.length === 0) {
+      u.stuckTimer = 0;
+      u.lastDistToWaypoint = Infinity;
+    }
+    u.path = sim._computePathForUnit(u, post.x, post.z);
+    // Something was built on the post, or the way back is cut: the nearest ground it can reach will do.
+    const end = u.path[u.path.length - 1];
+    if (!end) {
+      u.guardAnchor = null;
+      return false;
+    }
+    post.x = end.x;
+    post.z = end.z;
+  }
+  sim._followPath(u, dt);
+  return true;
+}
+
 export const COVER_DEFAULT_DAMAGE_MULT = 0.78;
 
 export interface CoverEligibleUnit {
@@ -336,14 +432,23 @@ export function getCoverDamageMultiplier(
   return Number.isFinite(mult) && mult > 0 && mult <= 1.0 ? mult : COVER_DEFAULT_DAMAGE_MULT;
 }
 
-function stepAttackMovePath(sim: Simulation, u: SimUnitState, dt: number): void {
-  if (u.path.length === 0 && u.moveGoal) {
-    const dGoal = Math.hypot(u.moveGoal.x - u.x, u.moveGoal.z - u.z);
-    if (dGoal > 1.2) {
-      u.path = sim._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
-    }
+/** An attack-moving unit this close to its goal has arrived. */
+const MARCH_ARRIVED = 1.2;
+
+function isShortOf(goal: { x: number; z: number } | null | undefined, at: { x: number; z: number }): boolean {
+  return !!goal && Math.hypot(goal.x - at.x, goal.z - at.z) > MARCH_ARRIVED;
+}
+
+/**
+ * Moves an attack-moving unit along its path. A chase swaps the path to the goal for one to the target,
+ * so a unit that is still `fighting` when its path runs out short of the goal has not arrived: it
+ * stands and fights.
+ */
+function stepAttackMovePath(sim: Simulation, u: SimUnitState, dt: number, fighting: boolean): void {
+  if (!fighting && u.path.length === 0 && u.moveGoal && isShortOf(u.moveGoal, u)) {
+    u.path = sim._computePathForUnit(u, u.moveGoal.x, u.moveGoal.z);
   }
-  if (sim._followPath(u, dt)) {
+  if (sim._followPath(u, dt) && !(fighting && isShortOf(u.moveGoal, u))) {
     sim._advanceWaypointOrPatrol(u);
   }
 }
@@ -769,6 +874,8 @@ export const combatMethods = {
   },
 
   _advanceWaypointOrPatrol(this: Simulation, u: SimUnitState): boolean {
+    // The post of a finished order is wherever the unit comes to rest.
+    u.guardAnchor = null;
     while (u.waypoints && u.waypoints.length > 0) {
       const nextWp = u.waypoints.shift() as ExtendedWaypoint;
       const kind = nextWp.kind || 'move';
@@ -873,7 +980,6 @@ export const combatMethods = {
       u.path = u.supportOrder ? [] : this._computePathForUnit(u, nextWp.x, nextWp.z);
       if (u.supportOrder) u.moveGoal = null;
       u.state = nextWp.attackMove ? 'ATTACK_MOVE' : 'MOVING';
-      u.guardAnchor = u.stance === 'guard' ? { x: nextWp.x, z: nextWp.z } : null;
       u.stuckTimer = 0;
       return true;
     }
@@ -1150,21 +1256,9 @@ export const combatMethods = {
     const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon, u) : 0;
     const isRetreatingRig = u.type === 'towrig' && Boolean(this.strategy?.towAuto?.isRetreating?.(u.id));
     if (!target && weapon && !isRetreatingRig && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
-      let scanRange: number;
-      if (stance === 'hold') {
-        scanRange = effWeaponRange;
-      } else if (stance === 'guard') {
-        scanRange = effWeaponRange * 1.4;
-      } else {
-        // aggressive: actively engages threats in sight
-        scanRange = Math.max(pursuitTiles(this.map, u) * TILE_SIZE, effWeaponRange + 4.0);
-      }
-
-      if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
-        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon, u);
-      } else {
-        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
-      }
+      const scanRange = acquireRange(this, u, effWeaponRange);
+      target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
+      if (stance === 'guard') target = leashTarget(this, u, target, scanRange, weapon, effWeaponRange);
     }
 
     // 3. Pure MOVING (ignores chasing, fires opportunistically within range)
@@ -1184,26 +1278,18 @@ export const combatMethods = {
       return;
     }
 
-    // 4. Stance target leash enforcement (anchored units also hold position)
+    // 4. Hold stance and anchored units never leave their position
     const minWeaponRange = weapon?.minRange ?? 0;
-    if (target && weapon && (isAnchored || stance === 'hold' || (stance === 'guard' && u.guardAnchor))) {
-      const { dist, targetRadius, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
+    if (target && weapon && (isAnchored || stance === 'hold')) {
+      const { dist, effectiveRange } = getTargetEngagementRange(u, target, effWeaponRange);
 
-      if (
-        (stance === 'hold' || isAnchored) &&
-        (dist > effectiveRange || (minWeaponRange > 0 && dist < minWeaponRange))
-      ) {
+      if (dist > effectiveRange || (minWeaponRange > 0 && dist < minWeaponRange)) {
         // 'hold' and anchored artillery never chase out of weapon range and switch off blind-spot targets
         if (stance === 'hold') u.attackTargetId = null;
         target =
           minWeaponRange > 0 && dist < minWeaponRange
             ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u)
             : null;
-      } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
-        const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
-        if (anchorDist > effWeaponRange * 1.4 + targetRadius) {
-          target = null;
-        }
       }
     }
 
@@ -1280,7 +1366,7 @@ export const combatMethods = {
           this._aimAndFire(u, target, dt, false);
           return;
         }
-        if (stance === 'guard' && !u.guardAnchor) {
+        if (stance === 'guard' && !u.guardAnchor && u.state !== 'ATTACKING') {
           u.guardAnchor = { x: u.x, z: u.z };
         }
         const army = u.attackTargetId === target.id && (this._chasersBuf.get(target.id) ?? 0) >= ARMY_SIZE;
@@ -1295,7 +1381,7 @@ export const combatMethods = {
         this._aimAndFire(u, target, dt, false);
       } else {
         if (u.state === 'ATTACK_MOVE' && canFireOnMove && !isAnchored) {
-          stepAttackMovePath(this, u, dt);
+          stepAttackMovePath(this, u, dt, true);
         } else if (u.state === 'ATTACKING') {
           u.path = [];
         }
@@ -1304,10 +1390,14 @@ export const combatMethods = {
       return;
     }
 
+    const foughtLastTick = u._engagedTargetId != null;
     u._engagedTargetId = null;
     // 6. Resume ATTACK_MOVE / patrol / waypoints if target cleared
     if (u.state === 'ATTACK_MOVE') {
-      stepAttackMovePath(this, u, dt);
+      const pathEnd = u.path[u.path.length - 1];
+      // Drop the path to where the target was.
+      if (foughtLastTick && pathEnd && isShortOf(u.moveGoal, pathEnd)) u.path = [];
+      stepAttackMovePath(this, u, dt, false);
       if (weapon) {
         u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
@@ -1320,17 +1410,8 @@ export const combatMethods = {
       }
     }
 
-    // 7. Guard stance returns to anchor after chasing
-    if (stance === 'guard' && u.guardAnchor) {
-      const dHome = Math.hypot(u.guardAnchor.x - u.x, u.guardAnchor.z - u.z);
-      if (dHome > 1.2) {
-        if (u.path.length === 0 || this.tick % 20 === 0) {
-          u.path = this._computePathForUnit(u, u.guardAnchor.x, u.guardAnchor.z);
-        }
-        this._followPath(u, dt);
-        return;
-      }
-    }
+    // 7. Guard stance returns to its post after a chase
+    if (stance === 'guard' && returnToPost(this, u, dt)) return;
 
     // IDLE
     u.vx = 0;

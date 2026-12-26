@@ -203,18 +203,14 @@ export const commandsMethods = {
     forEachLivingUnit(this, unitIds, (u) => {
       u.stance = stance;
       if (stance === 'hold' && isSupportVehicle(u.type)) this.issueStop(u.id);
-      if (stance === 'guard') {
-        u.guardAnchor = { x: u.x, z: u.z };
-      } else {
-        u.guardAnchor = null;
-        if (stance === 'hold' && u.attackTargetId && u.weapon) {
-          const tgt = this.findEntityById(u.attackTargetId);
-          if (tgt) {
-            const targetRadius = tgt.kind === 'building' ? Math.max(tgt.w ?? 1, tgt.h ?? 1) * 0.8 : tgt.radius || 0.5;
-            if (Math.hypot(tgt.x - u.x, tgt.z - u.z) > this._getEffectiveRange(u.team, u.weapon, u) + targetRadius) {
-              u.attackTargetId = null;
-              u.path = [];
-            }
+      u.guardAnchor = null;
+      if (stance === 'hold' && u.attackTargetId && u.weapon) {
+        const tgt = this.findEntityById(u.attackTargetId);
+        if (tgt) {
+          const targetRadius = tgt.kind === 'building' ? Math.max(tgt.w ?? 1, tgt.h ?? 1) * 0.8 : tgt.radius || 0.5;
+          if (Math.hypot(tgt.x - u.x, tgt.z - u.z) > this._getEffectiveRange(u.team, u.weapon, u) + targetRadius) {
+            u.attackTargetId = null;
+            u.path = [];
           }
         }
       }
@@ -620,7 +616,6 @@ export const commandsMethods = {
       u.path = [];
       resetUnitCombatOrders(u);
       u.moveGoal = null;
-      u.guardAnchor = u.stance === 'guard' ? { x: u.x, z: u.z } : null;
       if (u.type === 'harvester') {
         u.harvestAnchor = null;
       }

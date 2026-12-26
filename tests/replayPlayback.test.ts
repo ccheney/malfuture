@@ -159,7 +159,8 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
 });
 
 test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
-  assert.equal(REPLAY_SIM_VERSION, '2.17.0', 'large orders share their routes');
+  assert.equal(REPLAY_SIM_VERSION, '2.18.0', 'player units guard their post');
+  assert.equal(replaySimVersionDiffers({ simVersion: '2.17.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.16.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.15.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.14.0' }), true);

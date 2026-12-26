@@ -307,12 +307,8 @@ const ADJ_CONSUMER_TYPES = new Set([
   'wonder',
 ]);
 const SABOTAGE_TARGETS = new Set(['factory', 'droidbay', 'helipad', 'tech', 'refinery', 'wonder']);
+/** Threat circles for structures without a weapon of their own in BUILDINGS. */
 const DEFENSE_RANGES: Record<string, number> = {
-  turret: 18,
-  sam: 22,
-  artillery: 23.5,
-  obelisk: 24,
-  emptower: 20,
   superweapon: 32,
   rogue_turret: 17,
 };
@@ -832,7 +828,7 @@ export function renderMinimapLensOverlay(
       if (!friendly && !_isTileExplored(fog, pos.wx, pos.wz)) continue;
       const px = pos.wx * scaleX;
       const py = pos.wz * scaleY;
-      const worldRange = DEFENSE_RANGES[b.type] || 18;
+      const worldRange = b.weapon?.range ?? BUILDINGS[b.type]?.weapon?.range ?? DEFENSE_RANGES[b.type] ?? 18;
       const pr = Math.max(6, worldRange * scaleX);
       ctx.strokeStyle = friendly ? 'rgba(44, 246, 255, 0.45)' : 'rgba(255, 71, 87, 0.72)';
       ctx.fillStyle = friendly ? 'rgba(44, 246, 255, 0.06)' : 'rgba(255, 71, 87, 0.10)';
@@ -1871,17 +1867,15 @@ export class HudV2 extends CachedDomController {
         el.className = 'hudv2-squad-tabs';
         el.setAttribute('role', 'group');
         el.setAttribute('aria-label', t('uiHud.squads.ariaGroup', undefined, 'Control Group Squad Tabs'));
-        el.innerHTML =
-          `<span class="hudv2-squad-label">${t('uiHud.squads.label', undefined, 'SQUADS')}</span>` +
-          [1, 2, 3, 4, 5]
-            .map(
-              (n) =>
-                `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="${t('uiHud.squads.ariaItem', { n }, `Control Group ${n}`)}" aria-keyshortcuts="${n}">
+        el.innerHTML = [1, 2, 3, 4, 5]
+          .map(
+            (n) =>
+              `<button type="button" class="comic-btn hudv2-squad-tab is-empty" data-group="${n}" aria-label="${t('uiHud.squads.ariaItem', { n }, `Control Group ${n}`)}" aria-keyshortcuts="${n}">
                   <span class="hudv2-squad-key">[${n}]</span>
                   <span class="hudv2-squad-count">0</span>
                 </button>`
-            )
-            .join('');
+          )
+          .join('');
         this.squadTabsEl = el;
       }
 

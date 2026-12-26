@@ -1048,8 +1048,8 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
   },
   {
     category: 'SYSTEM',
-    keys: ['I', 'T', 'H', 'Esc'],
-    desc: 'Harvester / Tech Tree / Home Yard / Cancel',
+    keys: ['I', '⇧I', 'T', 'H', 'Esc'],
+    desc: 'Harvester / Salvage Crawler / Tech Tree / Home Yard / Cancel',
   },
   { category: 'SYSTEM', keys: ['` (Voice ON)', 'MIC'], desc: 'Push-to-talk local Voice Commander' },
   { category: 'SYSTEM', keys: ['Enter'], desc: 'Open chat / Send message' },
@@ -1114,13 +1114,18 @@ export function getManualHotkeys(factionId: string, keybinds?: Partial<KeybindMa
     if (keys === 'Enter' && kbMap) {
       return { ...entry, keys: [kb('chat')], desc: baseDesc };
     }
-    if (keys === 'I T H Esc') {
+    if (keys === 'I ⇧I T H Esc') {
       const harv = formatEntityDisplayName('unit', 'harvester', fac);
+      const salv = formatEntityDisplayName('unit', 'salvager', fac);
       const yard = formatEntityDisplayName('building', 'yard', fac, { short: true });
       return {
         ...entry,
-        keys: kbMap ? [kb('harvester'), kb('techTree'), kb('homeYard'), 'Esc'] : entry.keys,
-        desc: t('uiFront.manual.hotkey.systemNav', { harvester: harv, yard }, `${harv} / Tech Tree / ${yard} / Cancel`),
+        keys: kbMap ? [kb('harvester'), `⇧${kb('harvester')}`, kb('techTree'), kb('homeYard'), 'Esc'] : entry.keys,
+        desc: t(
+          'uiFront.manual.hotkey.systemNav',
+          { harvester: harv, salvager: salv, yard },
+          `${harv} / ${salv} / Tech Tree / ${yard} / Cancel`
+        ),
       };
     }
     if (keys === '` (Voice ON) MIC' && kbMap) {

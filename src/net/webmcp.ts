@@ -5474,7 +5474,12 @@ export class WebMcpBridge {
             },
             scrapFieldId: { type: 'integer' },
             returnCargo: { type: 'boolean' },
-            stance: { type: 'string', enum: ['aggressive', 'guard', 'hold'] },
+            stance: {
+              type: 'string',
+              enum: ['aggressive', 'guard', 'hold'],
+              description:
+                'guard (default) fights what it sees from its post, then returns to it; aggressive chases without limit; hold never leaves its position',
+            },
             queue: { type: 'boolean' },
             requestId: { type: 'string', description: 'Optional idempotency key that survives retries/reconnects' },
           },

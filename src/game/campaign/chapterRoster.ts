@@ -151,6 +151,7 @@ export interface CampaignHudRosterView {
   readonly showTechTreeButton: boolean;
   readonly showHomeButton: boolean;
   readonly showHarvButton: boolean;
+  readonly showSalvButton: boolean;
   readonly showMarketBar: boolean;
   readonly showSidebarFooter: boolean;
   readonly fieldOnlyCoreObjective: boolean;
@@ -1129,6 +1130,7 @@ export function buildChapterRosterHudView(
       showTechTreeButton: true,
       showHomeButton: true,
       showHarvButton: true,
+      showSalvButton: true,
       showMarketBar: true,
       showSidebarFooter: true,
       fieldOnlyCoreObjective: false,
@@ -1156,11 +1158,13 @@ export function buildChapterRosterHudView(
 
   const showHomeButton = policy.allowedBuildings.has('yard');
   const showHarvButton = policy.allowedBuildings.has('refinery') || policy.allowedTrainableUnits.has('harvester');
+  const showSalvButton = policy.allowedTrainableUnits.has('salvager');
   const showTechTreeButton = policy.hasAnyProduction && !policy.hasHiddenFuturePlans;
 
   const activeHotkeys = new Set<string>();
   if (showHomeButton) activeHotkeys.add('home');
   if (showHarvButton) activeHotkeys.add('harv');
+  if (showSalvButton) activeHotkeys.add('salv');
   if (showTechTreeButton) activeHotkeys.add('techTree');
   if (policy.canPackYard) activeHotkeys.add('packYard');
   if (policy.packableFacilities.size > 0) activeHotkeys.add('packFacility');
@@ -1198,6 +1202,7 @@ export function buildChapterRosterHudView(
     showTechTreeButton,
     showHomeButton,
     showHarvButton,
+    showSalvButton,
     showMarketBar: visibleTabs.length > 0,
     showSidebarFooter: structures.length > 0,
     fieldOnlyCoreObjective: policy.fieldOnlyCoreObjective,

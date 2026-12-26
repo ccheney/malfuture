@@ -18,7 +18,7 @@ import {
 import { initPersonalAegisShield, type FactionMechanicsSimLike } from './factionMechanics.js';
 import { BIOME } from '../mapGen.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
-import type { PlacementFailureReason } from '../types.js';
+import type { PlacementFailureReason, WeaponDef } from '../types.js';
 import type { InfluenceSource, SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { PROP_HASH_CELL, isUrbanBuildingProp } from './propsAndCraters.js';
 import { publishInfluenceField } from './textureChanges.js';
@@ -42,6 +42,8 @@ export interface PlaceBuildingOptions {
   buildDuration?: number;
   yardTier?: number;
 }
+
+const wallTurretRangeBonus = (tier: number): number => (tier >= 3 ? 3.0 : tier === 2 ? 1.5 : 0);
 
 export const placementMethods = {
   _unlockDemolishedTiles(this: Simulation, tiles?: number[]): void {
@@ -218,10 +220,16 @@ export const placementMethods = {
 
     if (b.type === 'wallturret' && def.weapon && b.weapon) {
       const tierDmgMult = tier >= 3 ? 1.25 : tier === 2 ? 1.15 : 1.0;
-      const rangeBonus = tier >= 3 ? 3.0 : tier === 2 ? 1.5 : 0;
       b.weapon.damage = Math.round(def.weapon.damage * tierDmgMult);
-      b.weapon.range = def.weapon.range + rangeBonus;
+      b.weapon.range = def.weapon.range + wallTurretRangeBonus(tier);
     }
+  },
+
+  /** The weapon a building of this type would have if the team placed it now. */
+  getNewBuildingWeapon(this: Simulation, team: number, type: string): WeaponDef | null {
+    const weapon = resolveBuildingDef(type, this.teams[team]?.faction)?.weapon;
+    if (!weapon || type !== 'wallturret') return weapon ?? null;
+    return { ...weapon, range: weapon.range + wallTurretRangeBonus(this.getWallTier(team)) };
   },
 
   _updateWallConnections(this: Simulation): void {

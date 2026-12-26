@@ -103,7 +103,12 @@ import {
   getHoloCueMeta,
   getSelectableMapPlayerCounts,
 } from './game/config.js';
-import { isArmyUnit, isGauntletCombatOrSpecialistUnit, isHarvesterDockUnit } from './game/tacticalGauntletSystem.js';
+import {
+  isArmyUnit,
+  isGauntletCombatOrSpecialistUnit,
+  isHarvesterDockUnit,
+  isSalvagerDockUnit,
+} from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { type generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { matchMap, OPENING_MAP } from './game/matchMap.js';
@@ -1233,6 +1238,7 @@ async function main(): Promise<void> {
   let lastAlertTime = -1;
   let lastReadyBuilding: string | null = null;
   let harvCycleIdx = 0;
+  let salvCycleIdx = 0;
 
   let cameraGlide: CameraGlideState | null = null;
   const introSession = new MatchIntroSession();
@@ -2380,17 +2386,28 @@ async function main(): Promise<void> {
     }
   };
 
+  /** Select the unit at `cycleIdx` among your matching units and centre on it. Returns the next index. */
+  const selectNextWorker = (matches: (u: SimUnitState) => boolean, cycleIdx: number): number => {
+    const localTeam = getLocalTeam();
+    const workers = (sim?.units ?? []).filter((u) => u && u.team === localTeam && matches(u));
+    if (workers.length === 0) return cycleIdx;
+    const worker = workers[cycleIdx % workers.length];
+    uiState.selectedIds = [worker.id];
+    camera.jumpTo(worker.x ?? worker.wx ?? WORLD_SIZE * 0.5, worker.z ?? worker.wz ?? WORLD_SIZE * 0.5);
+    audio.playClick();
+    return (cycleIdx + 1) % workers.length;
+  };
+
   const jumpToHarvester = () => {
     if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
     cancelCameraGlide();
-    const localTeam = getLocalTeam();
-    const harvs = sim.units.filter((u) => u && u.team === localTeam && isHarvesterDockUnit(u));
-    if (harvs.length === 0) return;
-    const harv = harvs[harvCycleIdx % harvs.length];
-    harvCycleIdx = (harvCycleIdx + 1) % harvs.length;
-    uiState.selectedIds = [harv.id];
-    camera.jumpTo(harv.x ?? harv.wx ?? WORLD_SIZE * 0.5, harv.z ?? harv.wz ?? WORLD_SIZE * 0.5);
-    audio.playClick();
+    harvCycleIdx = selectNextWorker((u) => isHarvesterDockUnit(u), harvCycleIdx);
+  };
+
+  const jumpToSalvager = () => {
+    if (!sim || sim.isCinematicLocked?.() || isOpeningCameraHeld()) return;
+    cancelCameraGlide();
+    salvCycleIdx = selectNextWorker((u) => isSalvagerDockUnit(u), salvCycleIdx);
   };
 
   const selectAllArmy = () => {
@@ -2992,6 +3009,7 @@ async function main(): Promise<void> {
     accumulator = 0;
     autosaveAccum = 0;
     harvCycleIdx = 0;
+    salvCycleIdx = 0;
   };
 
   const campaignVolumeSettings = () => ({
@@ -5903,6 +5921,7 @@ async function main(): Promise<void> {
     onJumpToAlert: jumpToAlert,
     onJumpToAlertAt: jumpToAlertAt,
     onJumpToHarvester: jumpToHarvester,
+    onJumpToSalvager: jumpToSalvager,
     onSelectAllArmy: selectAllArmy,
     onOpenTechTree: openTechTree,
     onOpenSettings: openSettingsModal,
@@ -7164,6 +7183,7 @@ async function main(): Promise<void> {
     onOpenSettings: openSettingsModal,
     onJumpToAlert: jumpToAlert,
     onJumpToHarvester: jumpToHarvester,
+    onJumpToSalvager: jumpToSalvager,
     onSelectAllArmy: selectAllArmy,
     onActivatePower: activatePower,
     onTriggerInspectorAction: (actionId: string) => Boolean(hudRef?.triggerInspectorAction?.(actionId)),

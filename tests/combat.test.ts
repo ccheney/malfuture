@@ -237,14 +237,14 @@ test('Combat stances (hold, guard, aggressive), queued waypoints, and patrol loo
   );
   farEnemy.hp = 0;
 
-  // Guard stance: chases within 1.4x range then returns
+  // Guard stance: chases what it sees near its post, then returns
   const guardTank = must(sim.spawnUnit(0, 'tank', 40, 60));
   const guardStartX = guardTank.x;
   const guardStartZ = guardTank.z;
   sim.setUnitStance([guardTank.id], 'guard');
-  const midEnemy = must(sim.spawnUnit(1, 'droid', guardStartX + 14, guardStartZ)); // dist 14 <= 11 * 1.4 = 15.4
+  const midEnemy = must(sim.spawnUnit(1, 'droid', guardStartX + 14, guardStartZ)); // dist 14: past the range of 11, in sight
   for (let i = 0; i < 40; i++) sim.step(SIM_DT);
-  assert.ok(guardTank.x > guardStartX + 0.5, 'Guard unit should step out to engage threat within 1.4x range');
+  assert.ok(guardTank.x > guardStartX + 0.5, 'Guard unit should step out to engage a threat in sight');
   midEnemy.hp = 0;
   for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.ok(

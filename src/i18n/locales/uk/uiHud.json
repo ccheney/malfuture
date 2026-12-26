@@ -835,7 +835,6 @@
   "uiHud.siegeCue.waveNeutralizedTitle": "ХВИЛЮ {wave} НЕЙТРАЛІЗОВАНО",
   "uiHud.squads.ariaGroup": "Вкладки контрольних груп",
   "uiHud.squads.ariaItem": "Контрольна група {n}",
-  "uiHud.squads.label": "ЗАГОНИ",
   "uiHud.starship.phase.booster_catch": "ПЕРЕХОПЛЕННЯ ПРИСКОР.",
   "uiHud.starship.phase.booster_return": "ПОВЕРН. ПРИСКОРЮВАЧА",
   "uiHud.starship.phase.liftoff": "СТАРТ",

@@ -38,6 +38,7 @@ import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import type { AirPassenger, CommandFailure } from '../types.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
+import { defaultStance } from './pursuit.js';
 import { DOUBLE_ZERO, initialDouble, unitGridTeamMasks, unitTeamBit } from './simHelpers.js';
 import {
   getCampaignBuildingFailureReason,
@@ -1127,7 +1128,7 @@ export const productionMethods = {
       droneLossMax: hasDrones ? (def.droneLossMax ?? 0.35) : 0,
 
       // Orders, Stances, Waypoints & Patrol
-      stance: 'aggressive',
+      stance: defaultStance(ts),
       guardAnchor: null,
       state: type === 'harvester' ? HARV_STATE.SEEK_CRYSTAL : isSalvager ? SALVAGER_STATE.SEEK_SCRAP : 'IDLE',
       path: [],

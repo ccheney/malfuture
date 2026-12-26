@@ -835,7 +835,6 @@
   "uiHud.siegeCue.waveNeutralizedTitle": "웨이브 {wave} 섬멸",
   "uiHud.squads.ariaGroup": "부대 지정 탭",
   "uiHud.squads.ariaItem": "부대 {n}",
-  "uiHud.squads.label": "부대",
   "uiHud.starship.phase.booster_catch": "부스터 포획",
   "uiHud.starship.phase.booster_return": "부스터 귀환",
   "uiHud.starship.phase.liftoff": "이륙",

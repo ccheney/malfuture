@@ -793,7 +793,7 @@
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex: none;
 }
 
@@ -805,9 +805,10 @@
 
 .dock-btn {
   height: 22px;
-  padding: 0 6px;
+  padding: 0 4px;
   font-size: 10.5px;
-  gap: 4px;
+  letter-spacing: 0.04em;
+  gap: 3px;
 }
 
 .dock-count {
