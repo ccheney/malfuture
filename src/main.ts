@@ -1,3 +1,4 @@
+import { loadAgentFor, agentOrdersAllowed } from './net/agentPolicy.js';
 import { offerSoloDefeat, SoloDefeatDialog } from './ui/soloDefeat.js';
 /**
  * MALFUTURE Application Entry Point.
@@ -619,10 +620,14 @@ async function main(): Promise<void> {
       );
     },
   }).catch(() => null);
-  // The builders are a large script that only the worker needs, unless it failed or a campaign opens.
+  // Production uses the same binary meshes when a worker is unavailable.
   const loadBuilders = () => keepTrying(() => import('./assets/models.js'));
   const modelsUploaded = (async () => {
-    const built = (await modelsBuilt()) ?? (await loadBuilders()).buildCpuModels({ campaign: false });
+    const built =
+      (await modelsBuilt()) ??
+      (globalThis.__MALFUTURE_NO_CAMPAIGN__
+        ? await keepTrying(async () => (await import('./assets/modelGlb.js')).loadModelLibrary())
+        : (await loadBuilders()).buildCpuModels({ campaign: false }));
     return uploadModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, built);
   })();
 
@@ -1141,6 +1146,8 @@ async function main(): Promise<void> {
   const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });
   const localAi = new LocalAiManager({ enabled: settings.localAiEnabled });
   let webMcp: WebMcpBridge | null = null;
+  let requestAgent: (explicit: boolean) => Promise<void> = async () => {};
+  const hostAllowsAgents = () => netSession.lobbyState?.allowAgents === true;
   let updateNotice: UpdateNoticeController | null = null;
   let cachedOpenLobbies: HomeOpenLobbyEntry[] = [];
   let voiceCommander: VoiceCommander | null = null;
@@ -1745,6 +1752,7 @@ async function main(): Promise<void> {
     void wakeLock.setEnabled(settings.wakeLockEnabled);
     localAi.setEnabled(settings.localAiEnabled);
     webMcp?.setEnabled(settings.webmcpEnabled);
+    if (patch.webmcpEnabled === true && !webMcp) void requestAgent(true);
     if (webMcp) {
       dialogsRef?.setWebMcpStatus?.({
         enabled: webMcp.isEnabled(),
@@ -1861,7 +1869,8 @@ async function main(): Promise<void> {
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
   await storageReady;
-  await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
+  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__)
+    await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
   await nextFrame();
   await openingMapMade();
@@ -1869,7 +1878,7 @@ async function main(): Promise<void> {
   const models = await modelsUploaded;
   let builders: Awaited<ReturnType<typeof loadBuilders>> | undefined;
   const loadCampaignModels = async () => {
-    builders ??= await loadBuilders();
+    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__) builders ??= await loadBuilders();
   };
 
   bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
@@ -1888,11 +1897,13 @@ async function main(): Promise<void> {
         dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
       },
       liveSignageEnabled: settings.liveSignageEnabled,
-      campaignScenery: () => {
-        const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
-        packModelsWhenIdle(scenery);
-        return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
-      },
+      campaignScenery: globalThis.__MALFUTURE_NO_CAMPAIGN__
+        ? undefined
+        : () => {
+            const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
+            packModelsWhenIdle(scenery);
+            return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
+          },
     },
     programs
   );
@@ -7035,11 +7046,14 @@ async function main(): Promise<void> {
   const webMcpOptions: WebMcpBridgeOptions = {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
+    hostAllowsAgents,
     dispatchCommand: (cmd, payload, opts) => {
       frameHold.wake();
       if (isObserving()) {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
+      if (!settings.webmcpEnabled || !agentOrdersAllowed(netSession.isOnline(), hostAllowsAgents()))
+        return { ok: false, error: 'Agent commands disabled for this match' };
       if (netSession.isGuest()) {
         // Resolves with the host's answer: applied, rejected (with a reason), held, or sent (no answer).
         return netSession
@@ -7137,12 +7151,24 @@ async function main(): Promise<void> {
     waitForPhase: (targets, timeoutMs) => waitForUnifiedPhase(targets, timeoutMs, 15_000),
     homeActions,
   };
-  // A large script that nobody needs in order to press start.
-  const agentLoaded = bootSplash.offered.then(async () => {
-    const { WebMcpBridge } = await keepTrying(() => import('./net/webmcp.js'));
-    webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: settings.webmcpEnabled });
-    syncWebMcp();
-  });
+  let loadingAgent: Promise<void> | undefined;
+  requestAgent = async (explicit) => {
+    if (webMcp || !loadAgentFor(settings.webmcpEnabled, explicit, navigator.modelContext, document.modelContext))
+      return;
+    loadingAgent ??= bootSplash.offered
+      .then(async () => {
+        if (!settings.webmcpEnabled) return;
+        const { WebMcpBridge } = await keepTrying(() => import('./net/webmcp.js'));
+        if (!settings.webmcpEnabled) return;
+        webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: true });
+        syncWebMcp();
+      })
+      .finally(() => {
+        loadingAgent = undefined;
+      });
+    await loadingAgent;
+  };
+  void requestAgent(new URLSearchParams(location.search).get('agent') === '1');
   updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
   syncWebMcp();
   updateNotice.start();
@@ -8153,8 +8179,11 @@ async function main(): Promise<void> {
       return webMcp ? webMcp.getModelContextSource() : 'none';
     },
     listTools: () => (webMcp ? webMcp.listTools() : []),
-    invoke: (tool: string, args: Record<string, unknown> = {}) =>
-      webMcp ? webMcp.invokeTool(tool, args) : Promise.resolve({ ok: false, error: 'Agent bridge not ready' }),
+    invoke: async (tool: string, args: Record<string, unknown> = {}) => {
+      if (!settings.webmcpEnabled) return { ok: false, error: 'Agent bridge disabled' };
+      await requestAgent(true);
+      return webMcp ? webMcp.invokeTool(tool, args) : { ok: false, error: 'Agent bridge not ready' };
+    },
     getPhase: () => (webMcp ? webMcp.getUnifiedPhase() : 'home'),
     getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
     waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
@@ -8405,7 +8434,8 @@ async function main(): Promise<void> {
         window.postMessage({ type: 'malfuture:agent:result', id: reqId, ...payload }, window.location.origin);
       } catch {}
     };
-    await agentLoaded.catch(() => {});
+    if (!/^malfuture:agent:(list|status|call)$/.test(data.type)) return;
+    await requestAgent(true).catch(() => {});
     if (data.type === 'malfuture:agent:list') {
       reply({ ok: true, tools: window.__MALFUTURE__?.agent?.listTools() ?? [] });
     } else if (data.type === 'malfuture:agent:status') {

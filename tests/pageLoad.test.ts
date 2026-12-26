@@ -449,10 +449,10 @@ test('splash: hidden work never waits for a start button that will not come', as
 test('agent interface: a request that comes before it has loaded waits for it', () => {
   const main = sources['../src/main.ts'];
   const bridge = main.slice(main.indexOf("addEventListener('message'"));
-  const waits = bridge.indexOf('await agentLoaded');
+  const waits = bridge.indexOf('await requestAgent(true)');
   assert.ok(waits > 0 && waits < bridge.indexOf("'malfuture:agent:list'"));
   assert.match(
     main,
-    /agentLoaded = bootSplash\.offered\.then\(async \(\) => \{[\s\S]{0,80}import\('\.\/net\/webmcp\.js'\)/
+    /loadingAgent \?\?= bootSplash\.offered\s*\.then\(async \(\) => \{[\s\S]{0,180}import\('\.\/net\/webmcp\.js'\)/
   );
 });
