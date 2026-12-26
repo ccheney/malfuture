@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { appSource } from './appSource.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
@@ -3618,8 +3619,8 @@ test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, car
     label: '',
     toastDetail: '',
   });
-  const hudTs = fs.readFileSync(path.join(rootDir, 'src/ui/hud.ts'), 'utf8');
-  const dialogsTs = fs.readFileSync(path.join(rootDir, 'src/ui/dialogs.ts'), 'utf8');
+  const hudTs = uiSources('hud');
+  const dialogsTs = uiSources('dialogs');
   assert.match(hudTs, /placingPill\.textContent\s*=\s*['"]PLACING['"]/);
   assert.equal(
     /placingPill\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
@@ -4523,8 +4524,8 @@ test('Issue #125: no generic yard, silo, harvester or superweapon text is left i
   ]) {
     assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
   }
-  assert.ok(!readRepoFile('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
-  assert.ok(!readRepoFile('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!uiSources('input').includes('Construction Yard cannot be sold'));
+  assert.ok(!uiSources('hud').includes('via Construction Yard Tiers'));
   assert.ok(!readRepoFile('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
 });
 
@@ -4972,7 +4973,7 @@ test('The invite link opens the room from the app root, even after a shared repl
     'https://malfuture.com/?room=ABCD',
     'with no captured root, the site root'
   );
-  const src = fs.readFileSync(path.resolve('src/ui/dialogs.ts'), 'utf8');
+  const src = uiSources('dialogs');
   assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
   assert.doesNotMatch(src, /location\.pathname\}\?room=/);
 });

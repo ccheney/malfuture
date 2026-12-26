@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { appSource } from './appSource.js';
 // Doomsday Protocol presentation layer (#206): global countdown stack HUD,
 // strict FoW camera-jump gating, 2.5s Catalyst Strike windup reticles on minimap & 2D overlay,
@@ -244,7 +245,7 @@ test('Doomsday Countdown Stack stays hidden outside superweapon_race and formats
   }
 
   // Verify HUD creates #doomsday-stack lazily on #app and topbar.css rules exist including reduced-motion
-  const hudSrc = read('src', 'ui', 'hud.ts');
+  const hudSrc = uiSources('hud');
   assert.match(hudSrc, /aside\.id = 'doomsday-stack'/);
   const topbarCss = read('styles', 'hud', 'topbar.css');
   assert.match(topbarCss, /\.doomsday-stack/);

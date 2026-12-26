@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 // In-match HUD polish: chat feed fit, Reconnect chip, comms log badge and plate, endgame footer,
 // and the observer-host AI-only launch gate.
 import { test } from 'vite-plus/test';
@@ -166,7 +167,7 @@ test('chat feed drops whole old lines so the newest stays readable', () => {
   hud._fitChatFeed();
   assert.equal(lines.length, 1, 'a single tall line is kept');
 
-  const src = read('src', 'ui', 'hud.ts');
+  const src = uiSources('hud');
   assert.match(src, /'justify-content:flex-end'/, 'feed anchors lines to the bottom');
 });
 
@@ -228,13 +229,13 @@ test('ARMY and F2 include the fighting line and both mobile support roles', () =
   assert.equal(isSalvagerDockUnit({ type: 'harvester', hp: 300 }), false);
   assert.equal(isSalvagerDockUnit({ type: 'engineer', hp: 120 }), false);
 
-  assert.match(read('src', 'ui', 'hud.ts'), /if \(isHarvesterDockUnit\(u\)\) harvCount\+\+/);
+  assert.match(uiSources('hud'), /if \(isHarvesterDockUnit\(u\)\) harvCount\+\+/);
   assert.match(
     read('src', 'app', 'mount.ts'),
     /isHarvesterDockUnit\(u\)/,
     'Harvester button/I hotkey cycles towrigs too'
   );
-  assert.match(read('src', 'ui', 'hud.ts'), /else if \(isArmyUnit\(u, gameMode\)\) armyCount\+\+/);
+  assert.match(uiSources('hud'), /else if \(isArmyUnit\(u, gameMode\)\) armyCount\+\+/);
   assert.match(read('src', 'app', 'mount.ts'), /isArmyUnit\(u, gameMode\)/, 'F2 select uses the same rule');
 });
 
@@ -248,7 +249,7 @@ test('Inspector and Core Vault bonus chips render compact SVG icons with full te
   assert.equal(classifyBonusIcon('Orbital Drop-Bunker', undefined, 'buff'), 'drop');
   assert.match(getBonusIconSvg('Rolled Blast-Plate +20% HP'), /^<svg viewBox="0 0 16 16"/);
 
-  assert.match(read('src', 'ui', 'hud.ts'), /chip\.innerHTML = getBonusIconSvg\(b\.label, b\.tone, b\.kind\)/);
+  assert.match(uiSources('hud'), /chip\.innerHTML = getBonusIconSvg\(b\.label, b\.tone, b\.kind\)/);
   assert.match(read('src', 'ui', 'expansionHud.ts'), /chip\.innerHTML = getBonusIconSvg\(label, undefined, 'buff'\)/);
   assert.equal(DEFAULT_KEYBINDS.selectAllArmy, 'KeyF', 'Select All Army defaults to Mac-friendly F key');
   assert.equal(DEFAULT_KEYBINDS.toggleDebug, 'Semicolon');
@@ -311,7 +312,7 @@ test('Advance Monolith tooltip follows the shortfall without rebuilding the butt
   assert.equal(btn.title, '', 'a dropped title clears');
 
   // The rebuild key leaves titles out, and the render syncs them every pass.
-  const src = read('src', 'ui', 'hud.ts');
+  const src = uiSources('hud');
   assert.match(
     src,
     /extras\.actions\.map\(\(a\) => a\.id \+ ':' \+ a\.label \+ ':' \+ String\(Boolean\(a\.disabled\)\)\)/
@@ -416,7 +417,7 @@ test('observer ARMY count uses the player HUD rule, Gauntlet specialists include
 });
 
 test('status chip clearance fits again when --hud-scale changes', () => {
-  const src = read('src', 'ui', 'hud.ts');
+  const src = uiSources('hud');
   const body = src.slice(src.indexOf('_initStatusChipsClearance(): void {'), src.indexOf('_bindEvents(): void {'));
   assert.match(body, /new MutationObserver\(/);
   assert.match(body, /getPropertyValue\('--hud-scale'\)/);

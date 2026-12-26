@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { describe, test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { DialogsController } from '../src/ui/dialogs.js';
@@ -122,7 +123,7 @@ describe('Issue #285: Multiplayer view and open lobbies by mode', () => {
     const html = readRepoFile('index.html');
     const hudCss = readRepoFile('styles', 'hud.css');
     const mpCss = readRepoFile('styles', 'hud', 'multiplayer.css');
-    const dialogsTs = readRepoFile('src', 'ui', 'dialogs.ts');
+    const dialogsTs = uiSources('dialogs');
 
     assert.ok(hudCss.includes("@import './hud/multiplayer.css';"));
     assert.ok(!html.includes('id="mp-offline-card"'), '#mp-offline-card removed from index.html');
