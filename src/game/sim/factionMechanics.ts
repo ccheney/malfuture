@@ -443,6 +443,8 @@ export interface FactionMechanicsSimLike {
   scrapCrates?: ScrapCrateEntry[];
   craterMines?: CraterMineEntry[];
   salvageNodes?: Array<{ id?: number; x: number; z: number; owner?: number }>;
+  _querySpatialUnits?: (x: number, z: number, r: number, air: boolean, out: FactionUnitLike[]) => FactionUnitLike[];
+  _querySpatialBuildings?: (x: number, z: number, r: number, out: FactionBuildingLike[]) => FactionBuildingLike[];
   crystalSim?: FactionCrystalSimLike | null;
   crystalObstructGrid?: Uint8Array | null;
   _getAlliance?: (team: number) => number;
@@ -613,12 +615,32 @@ function getHeightSafe(sim: FactionMechanicsSimLike, wx: number, wz: number): nu
   return sim.map?.getHeightAtWorld?.(wx, wz) ?? 0;
 }
 
-function worldToTileSafe(sim: FactionMechanicsSimLike, wx: number, wz: number): { tx: number; tz: number } {
-  if (sim.map?.worldToTile) return sim.map.worldToTile(wx, wz);
-  return {
-    tx: clamp(Math.floor(wx / TILE_SIZE), 0, MAP_SIZE - 1),
-    tz: clamp(Math.floor(wz / TILE_SIZE), 0, MAP_SIZE - 1),
-  };
+function tileAxis(n: number) {
+  return clamp(Math.floor(n / TILE_SIZE), 0, MAP_SIZE - 1);
+}
+
+interface MechanicsBuffers {
+  units: FactionUnitLike[];
+  buildings: FactionBuildingLike[];
+  surplus: number[];
+  degrees: Map<number, number>;
+}
+const buffers = new WeakMap<FactionMechanicsSimLike, MechanicsBuffers>();
+function scratch(sim: FactionMechanicsSimLike) {
+  let entry = buffers.get(sim);
+  if (!entry) {
+    entry = { units: [], buildings: [], surplus: [], degrees: new Map() };
+    buffers.set(sim, entry);
+  }
+  return entry;
+}
+// The simulation's spatial queries return candidates in simulation order.
+// Tiny scenario hosts have only the live rosters. Always recheck exact range.
+function nearbyUnits(sim: FactionMechanicsSimLike, x: number, z: number, r: number) {
+  return sim._querySpatialUnits?.(x, z, r, true, scratch(sim).units) ?? sim.units ?? [];
+}
+function nearbyBuildings(sim: FactionMechanicsSimLike, x: number, z: number, r: number) {
+  return sim._querySpatialBuildings?.(x, z, r, scratch(sim).buildings) ?? sim.buildings ?? [];
 }
 
 function tileToWorldSafe(sim: FactionMechanicsSimLike, tx: number, tz: number): { x: number; z: number } {
@@ -1210,6 +1232,7 @@ export function stepSlagPoolsAndBurns(sim: FactionMechanicsSimLike, dt: number):
       if (stepDt > 0) {
         const dps = pool.dps ?? C.slagDps;
         const slowMult = pool.slowMult ?? C.slagSlowMult;
+        const units = nearbyUnits(sim, pool.x, pool.z, pool.radius + 3);
         for (let ui = 0; ui < units.length; ui++) {
           const u = units[ui];
           if (!u || u.hp <= 0 || u.flying) continue;
@@ -1224,9 +1247,10 @@ export function stepSlagPoolsAndBurns(sim: FactionMechanicsSimLike, dt: number):
 
         // Scorch Vitrix roots and crystals on impacted tiles
         if (cs) {
-          const center = worldToTileSafe(sim, pool.x, pool.z);
+          const centerX = tileAxis(pool.x),
+            centerZ = tileAxis(pool.z);
           let scorched = false;
-          forEachDiscTile(sim, center.tx, center.tz, Math.ceil(pool.radius / TILE_SIZE), false, (cx, cz, idx) => {
+          forEachDiscTile(sim, centerX, centerZ, Math.ceil(pool.radius / TILE_SIZE), false, (cx, cz, idx) => {
             const w = tileToWorldSafe(sim, cx, cz);
             if (Math.hypot(w.x - pool.x, w.z - pool.z) > pool.radius) return;
             if (cs.roots[idx] > 0) {
@@ -1385,7 +1409,8 @@ export function rebuildPhotonicLattice(sim: FactionMechanicsSimLike, team: numbe
   nodes.sort((a, b) => a.id - b.id);
 
   const maxWorldDist = C.photonicLinkMaxTiles * TILE_SIZE;
-  const degree = new Map<number, number>();
+  const degree = scratch(sim).degrees;
+  degree.clear();
   const teamLinks: PhotonicLinkEntry[] = [];
 
   for (let i = 0; i < nodes.length; i++) {
@@ -1411,7 +1436,7 @@ export function rebuildPhotonicLattice(sim: FactionMechanicsSimLike, team: numbe
     }
   }
 
-  const tierById = new Map<number, number>();
+  const tierById = degree;
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     const t = clamp(degree.get(n.id) ?? 0, 0, C.photonicMaxTier);
@@ -1453,7 +1478,7 @@ export function stepOpticalCloak(
     const stationary = !u.moveGoal && Math.hypot(u.vx ?? 0, u.vz ?? 0) < 0.15;
     if (stationary) {
       const veilWorld = C.opticalVeilTiles * TILE_SIZE;
-      const buildings = sim.buildings || [];
+      const buildings = nearbyBuildings(sim, u.x, u.z, veilWorld);
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
         if (!b || b.type !== 'relay_pylon' || !isBuildingOnline(b)) continue;
@@ -1721,32 +1746,44 @@ export function stepMirageDecoys(sim: FactionMechanicsSimLike, dt: number): void
 // 3. CHITIN COVENANT
 // ============================================================================
 
-function seedRootsInRadius(sim: FactionMechanicsSimLike, cx: number, cz: number, rTiles: number, floor: number): void {
+// Cache only disc geometry. Root health, terrain and obstacles can change
+// every tick, including immediately after an explosion at a stationary base.
+const rootDiscs = new WeakMap<object, { cx: number; cz: number; rTiles: number; indices: number[] }>();
+function seedRootsInRadius(
+  owner: object,
+  sim: FactionMechanicsSimLike,
+  cx: number,
+  cz: number,
+  rTiles: number,
+  floor: number
+): void {
   const cs = sim.crystalSim;
   if (!cs) return;
   const f32Floor = Math.fround(floor) < floor ? Math.fround(floor + 1e-6) : floor;
   const walkGrid = sim.map?.walkGrid;
   const bldGrid = sim.pathfinder?.buildingGrid;
   const { roots, rootVariant } = cs;
-  const radiusSq = rTiles * rTiles;
-  let dirty = false;
-  // Most of the disk is already seeded on later ticks. Only inspect
-  // terrain and structures when a root could actually change.
-  for (let dz = -rTiles; dz <= rTiles; dz++) {
-    const z = cz + dz;
-    if (z < 0 || z >= MAP_SIZE) continue;
-    const row = z * MAP_SIZE;
-    const extent = Math.floor(Math.sqrt(radiusSq - dz * dz));
-    const end = Math.min(MAP_SIZE - 1, cx + extent);
-    for (let x = Math.max(0, cx - extent); x <= end; x++) {
-      const idx = row + x;
-      if (!(roots[idx] < f32Floor)) continue;
-      if ((walkGrid && walkGrid[idx] === 0) || (bldGrid && bldGrid[idx] !== 0)) continue;
-      if (!inBoundsSafe(sim, x, z)) continue;
-      roots[idx] = f32Floor;
-      if (rootVariant && rootVariant[idx] === 0) rootVariant[idx] = CRYSTAL_VIRIDIAN;
-      dirty = true;
+  let disc = rootDiscs.get(owner);
+  if (!disc || disc.cx !== cx || disc.cz !== cz || disc.rTiles !== rTiles) {
+    disc = { cx, cz, rTiles, indices: disc?.indices ?? [] };
+    disc.indices.length = 0;
+    for (let dz = -rTiles; dz <= rTiles; dz++) {
+      const z = cz + dz;
+      if (z < 0 || z >= MAP_SIZE) continue;
+      const extent = Math.floor(Math.sqrt(rTiles * rTiles - dz * dz));
+      const end = Math.min(MAP_SIZE - 1, cx + extent);
+      for (let x = Math.max(0, cx - extent); x <= end; x++)
+        if (inBoundsSafe(sim, x, z)) disc.indices.push(z * MAP_SIZE + x);
     }
+    rootDiscs.set(owner, disc);
+  }
+  let dirty = false;
+  for (const idx of disc.indices) {
+    if (!(roots[idx] < f32Floor)) continue;
+    if ((walkGrid && walkGrid[idx] === 0) || (bldGrid && bldGrid[idx] !== 0)) continue;
+    roots[idx] = f32Floor;
+    if (rootVariant && rootVariant[idx] === 0) rootVariant[idx] = CRYSTAL_VIRIDIAN;
+    dirty = true;
   }
   if (dirty) cs._dirty = true;
 }
@@ -1812,8 +1849,9 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
     if (b.type !== 'wonder' && (b.buildProgress ?? 1.0) >= 1.0 && b.hp < b.maxHp) {
       let onRoots = false;
       if (cs) {
-        const tile = worldToTileSafe(sim, b.x, b.z);
-        const idx = tile.tz * MAP_SIZE + tile.tx;
+        const tileX = tileAxis(b.x),
+          tileZ = tileAxis(b.z);
+        const idx = tileZ * MAP_SIZE + tileX;
         if (cs.roots[idx] >= 0.15 || cs.amount[idx] > 0) {
           onRoots = true;
         }
@@ -1826,8 +1864,9 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
     const radius = C.cultivationRadiiTiles[b.type as keyof typeof C.cultivationRadiiTiles];
     if (!radius) return;
 
-    const tile = worldToTileSafe(sim, b.x, b.z);
-    seedRootsInRadius(sim, tile.tx, tile.tz, radius, C.rootSeedFloor);
+    const tileX = tileAxis(b.x),
+      tileZ = tileAxis(b.z);
+    seedRootsInRadius(b, sim, tileX, tileZ, radius, C.rootSeedFloor);
 
     if (b.type === 'refinery' || b.type === 'relay_pylon') {
       const doc = getDoctrine(sim, b.team);
@@ -1835,7 +1874,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
       b._cultivateAccum = (b._cultivateAccum ?? 0) + dt * speedMult;
       while (b._cultivateAccum >= C.germinationIntervalSec) {
         b._cultivateAccum -= C.germinationIntervalSec;
-        germinateViridianNear(sim, tile.tx, tile.tz, radius);
+        germinateViridianNear(sim, tileX, tileZ, radius);
       }
     }
   });
@@ -1846,8 +1885,9 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
       if (u.type !== 'leviathan' || getTeamFaction(sim, u.team) !== 'chitin') return;
       const moving = Math.hypot(u.vx ?? 0, u.vz ?? 0) > 0.1 || u.moveGoal != null;
       if (!moving) return;
-      const tile = worldToTileSafe(sim, u.x, u.z);
-      seedRootsInRadius(sim, tile.tx, tile.tz, C.cultivationRadiiTiles.leviathan, C.rootSeedFloor);
+      const tileX = tileAxis(u.x),
+        tileZ = tileAxis(u.z);
+      seedRootsInRadius(u, sim, tileX, tileZ, C.cultivationRadiiTiles.leviathan, C.rootSeedFloor);
     });
   }
 }
@@ -2172,8 +2212,9 @@ export function digestChitinBiomass(
 
   const cs = sim.crystalSim;
   if (!cs) return 0;
-  const tile = worldToTileSafe(sim, victim.x, victim.z);
-  const idx = tile.tz * MAP_SIZE + tile.tx;
+  const tileX = tileAxis(victim.x),
+    tileZ = tileAxis(victim.z);
+  const idx = tileZ * MAP_SIZE + tileX;
   if ((cs.roots[idx] ?? 0) <= 0.05 && (cs.amount[idx] ?? 0) <= 0) return 0;
 
   const baseCost = UNITS[victim.type]?.cost ?? 0;
@@ -2269,7 +2310,8 @@ export function stepAureliaShieldsAndDividends(sim: FactionMechanicsSimLike, dt:
   if (!sim || dt <= 0) return;
   const C = FACTION_MECHANICS_CONSTANTS.aurelia;
   const teams = sim.teams || [];
-  const surplusRegenByTeam = new Map<number, number>();
+  const surplusRegenByTeam = scratch(sim).surplus;
+  surplusRegenByTeam.length = 0;
 
   for (let t = 0; t < teams.length; t++) {
     const ts = teams[t];
@@ -2278,49 +2320,24 @@ export function stepAureliaShieldsAndDividends(sim: FactionMechanicsSimLike, dt:
     const excess = (ts.powerProduced ?? 0) - (ts.powerConsumed ?? 0);
     if (excess >= C.heliosTier2Power) {
       ts.heliosTier = 2;
-      surplusRegenByTeam.set(t, C.heliosTier2RegenMult);
+      surplusRegenByTeam[t] = C.heliosTier2RegenMult;
       creditResources(sim, t, C.heliosTier2VtxPerSec * dt, C.heliosTier2AlloyPerSec * dt);
     } else if (excess >= C.heliosTier1Power) {
       ts.heliosTier = 1;
-      surplusRegenByTeam.set(t, C.heliosTier1RegenMult);
+      surplusRegenByTeam[t] = C.heliosTier1RegenMult;
       creditResources(sim, t, C.heliosTier1VtxPerSec * dt, 0);
     } else {
       ts.heliosTier = 0;
-      surplusRegenByTeam.set(t, 1.0);
+      surplusRegenByTeam[t] = 1.0;
     }
   }
 
-  const stepEntityShield = (e: FactionUnitLike | FactionBuildingLike): void => {
-    if (!e || e.hp <= 0 || (e.maxShieldHp ?? 0) <= 0) return;
-    if (getTeamFaction(sim, e.team) !== 'aurelia') return;
-    if ((e.shieldHitFlash ?? 0) > 0) {
-      e.shieldHitFlash = Math.max(0, e.shieldHitFlash! - dt * 3.0);
-    }
-    if ((e.empTimer ?? 0) > 0) return;
-
-    const regenMult = surplusRegenByTeam.get(e.team) ?? 1.0;
-    const doc = getDoctrine(sim, e.team);
-    const inCombatDelay = (e.shieldRegenDelay ?? 0) > 0;
-    if (inCombatDelay) {
-      e.shieldRegenDelay = Math.max(0, e.shieldRegenDelay! - dt);
-      if (doc?.combatShieldRegen && (e.shieldHp ?? 0) < e.maxShieldHp!) {
-        e.shieldHp = Math.min(
-          e.maxShieldHp!,
-          (e.shieldHp ?? 0) + C.baseShieldRegenPerSec * C.combatRegenRateFrac * regenMult * dt
-        );
-      }
-      return;
-    }
-
-    if ((e.shieldHp ?? 0) < e.maxShieldHp!) {
-      e.shieldHp = Math.min(e.maxShieldHp!, (e.shieldHp ?? 0) + C.baseShieldRegenPerSec * regenMult * dt);
-    }
-  };
+  if (!surplusRegenByTeam.length) return;
 
   const units = sim.units || [];
-  for (let i = 0; i < units.length; i++) stepEntityShield(units[i]);
+  for (let i = 0; i < units.length; i++) stepEntityShield(sim, dt, surplusRegenByTeam, units[i]);
   const buildings = sim.buildings || [];
-  for (let i = 0; i < buildings.length; i++) stepEntityShield(buildings[i]);
+  for (let i = 0; i < buildings.length; i++) stepEntityShield(sim, dt, surplusRegenByTeam, buildings[i]);
 }
 
 // ============================================================================
@@ -2411,15 +2428,11 @@ export function triggerRustbornNitroCoreBlast(
 export function stepRustbornScrapCratesAndBootlegPower(sim: FactionMechanicsSimLike, dt: number): void {
   if (!sim || dt < 0) return;
   const C = FACTION_MECHANICS_CONSTANTS.rustborn;
-  const units = sim.units || [];
   const buildings = sim.buildings || [];
 
   // 1. Scrap Crate pickups & lifetime decay
   const crates = sim.scrapCrates;
   if (Array.isArray(crates) && crates.length > 0) {
-    // Pickups can change HP and tier but never team, flight or combat
-    // category. Filter those once and preserve simulation order for ties.
-    let candidates: FactionUnitLike[] | undefined;
     for (let i = crates.length - 1; i >= 0; i--) {
       const crate = crates[i];
       if (!crate) {
@@ -2434,10 +2447,9 @@ export function stepRustbornScrapCratesAndBootlegPower(sim: FactionMechanicsSimL
 
       let picker: FactionUnitLike | null = null;
       let bestDist: number = C.scrapPickupRadius;
-      candidates ??= units.filter(
-        (u) => u && u.hp > 0 && !u.flying && getTeamFaction(sim, u.team) === 'rustborn' && isCombatUnit(u)
-      );
+      const candidates = nearbyUnits(sim, crate.x, crate.z, C.scrapPickupRadius);
       for (const u of candidates) {
+        if (!u || u.hp <= 0 || u.flying || getTeamFaction(sim, u.team) !== 'rustborn' || !isCombatUnit(u)) continue;
         const dx = u.x - crate.x,
           dz = u.z - crate.z;
         if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
@@ -2517,8 +2529,9 @@ export function stepRustbornScrapCratesAndBootlegPower(sim: FactionMechanicsSimL
     }
 
     // Enemy powered structures
-    for (let j = 0; j < buildings.length && !foundSource; j++) {
-      const other = buildings[j];
+    const sources = foundSource ? buildings : nearbyBuildings(sim, b.x, b.z, siphonWorldRadius);
+    for (let j = 0; j < sources.length && !foundSource; j++) {
+      const other = sources[j];
       if (!other || other.id === b.id || other.hp <= 0 || other.poweredOff) continue;
       if (!isEnemy(sim, b.team, other.team)) continue;
       const def = BUILDINGS[other.type];
@@ -2876,19 +2889,14 @@ export function stepRustbornCraterMines(sim: FactionMechanicsSimLike, dt: number
       sim.craterMines.splice(i, 1);
       continue;
     }
-    const filter: RadialFilter = {
-      team: mine.team,
-      relation: 'enemy',
-      groundOnly: true,
-      cx: mine.x,
-      cz: mine.z,
-      radius: mine.radius,
-    };
-    const triggered = forEachAliveUnit(sim, filter, () => true);
+    let triggered = false;
+    for (const u of nearbyUnits(sim, mine.x, mine.z, mine.radius + 3)) {
+      if (!u || u.hp <= 0 || u.flying || !isEnemy(sim, mine.team, u.team)) continue;
+      if (Math.hypot(u.x - mine.x, u.z - mine.z) > mine.radius + (u.radius ?? 0.5)) continue;
+      triggered = true;
+      dealUnitDamage(sim, u, mine.damage, { team: mine.team }, { projectile: 'mine' });
+    }
     if (triggered) {
-      forEachAliveUnit(sim, filter, (u) => {
-        dealUnitDamage(sim, u, mine.damage, { team: mine.team }, { projectile: 'mine' });
-      });
       sim.pushEffect?.({
         type: 'explosion',
         x: mine.x,
@@ -3099,13 +3107,14 @@ export function applyFactionEmpEffect(
   if (faction === 'aurelia') {
     const CA = FACTION_MECHANICS_CONSTANTS.aurelia;
     if (Array.isArray(sim.reconZones)) {
-      const tile = worldToTileSafe(sim, gx, gz);
+      const tileX = tileAxis(gx),
+        tileZ = tileAxis(gz);
       sim.reconZones.push({
         team,
         x: gx,
         z: gz,
-        tx: tile.tx,
-        tz: tile.tz,
+        tx: tileX,
+        tz: tileZ,
         radiusTiles: Math.max(4, Math.ceil(radius / TILE_SIZE)),
         life: Math.max(2.0, empDur),
         maxLife: Math.max(2.0, empDur),
@@ -3199,7 +3208,8 @@ export function applyFactionCatalystEffect(
     let seededVents = 0;
     const cs = sim.crystalSim;
     if (cs) {
-      const center = worldToTileSafe(sim, gx, gz);
+      const centerX = tileAxis(gx),
+        centerZ = tileAxis(gz);
       const offsets: ReadonlyArray<readonly [number, number]> = [
         [2, 0],
         [-2, 0],
@@ -3211,8 +3221,8 @@ export function applyFactionCatalystEffect(
         [-2, 2],
       ];
       for (let i = 0; i < offsets.length && seededVents < C.catalystVoltaicVents; i++) {
-        const tx = center.tx + offsets[i][0];
-        const tz = center.tz + offsets[i][1];
+        const tx = centerX + offsets[i][0];
+        const tz = centerZ + offsets[i][1];
         if (!inBoundsSafe(sim, tx, tz)) continue;
         const idx = tz * MAP_SIZE + tx;
         cs.roots[idx] = Math.max(cs.roots[idx], 0.85);
@@ -3285,8 +3295,9 @@ export function applyFactionCatalystEffect(
     const C = FACTION_MECHANICS_CONSTANTS.chitin;
     const cs = sim.crystalSim;
     if (cs) {
-      const center = worldToTileSafe(sim, gx, gz);
-      forEachDiscTile(sim, center.tx, center.tz, C.catalystTerraformTiles, true, (_tx, _tz, idx) => {
+      const centerX = tileAxis(gx),
+        centerZ = tileAxis(gz);
+      forEachDiscTile(sim, centerX, centerZ, C.catalystTerraformTiles, true, (_tx, _tz, idx) => {
         cs.roots[idx] = Math.max(cs.roots[idx], 0.95);
         if (cs.amount[idx] < 45) {
           cs.amount[idx] = 45;
@@ -3528,7 +3539,7 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
   stepSiegeAnchors(sim, dt);
   stepSlagPoolsAndBurns(sim, dt);
   stepMirageDecoys(sim, dt);
-  stepChitinMycelialCultivation(sim, dt);
+  if (sim.teams.some((team) => team?.faction === 'chitin')) stepChitinMycelialCultivation(sim, dt);
   stepChitinCombatPassives(sim, dt);
   stepAureliaShieldsAndDividends(sim, dt);
   stepRustbornScrapCratesAndBootlegPower(sim, dt);
@@ -3536,9 +3547,6 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
   stepRustbornHarpoons(sim, dt);
   stepRustbornCraterMines(sim, dt);
 
-  // No damage occurs during this pass. Heals can only shrink the candidate
-  // set, so keep the original unit order and recheck remaining HP per scout.
-  let damagedVehicles: FactionUnitLike[] | undefined;
   const units = sim.units || [];
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
@@ -3547,8 +3555,12 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
       if ((sim.teams[u.team]?.alloy ?? 0) <= 0) continue;
-      damagedVehicles ??= units.filter((v) => v && v.hp > 0 && v.hp < v.maxHp && isVehicleUnit(v));
-      if (damagedVehicles.length) applyCybertruckWeldAura(sim, u, dt, damagedVehicles);
+      applyCybertruckWeldAura(
+        sim,
+        u,
+        dt,
+        nearbyUnits(sim, u.x, u.z, FACTION_MECHANICS_CONSTANTS.ironbloom.weldAuraRadius)
+      );
     } else if (fac === 'glassbone') {
       stepOpticalCloak(sim, u, dt);
     }
@@ -3596,3 +3608,36 @@ export const factionMechanicsMethods = {
     stepFactionMechanics(this, dt);
   },
 };
+
+function stepEntityShield(
+  sim: FactionMechanicsSimLike,
+  dt: number,
+  surplusRegenByTeam: number[],
+  e: FactionUnitLike | FactionBuildingLike
+): void {
+  const C = FACTION_MECHANICS_CONSTANTS.aurelia;
+  if (!e || e.hp <= 0 || (e.maxShieldHp ?? 0) <= 0) return;
+  if (getTeamFaction(sim, e.team) !== 'aurelia') return;
+  if ((e.shieldHitFlash ?? 0) > 0) {
+    e.shieldHitFlash = Math.max(0, e.shieldHitFlash! - dt * 3.0);
+  }
+  if ((e.empTimer ?? 0) > 0) return;
+
+  const regenMult = surplusRegenByTeam[e.team] ?? 1.0;
+  const doc = getDoctrine(sim, e.team);
+  const inCombatDelay = (e.shieldRegenDelay ?? 0) > 0;
+  if (inCombatDelay) {
+    e.shieldRegenDelay = Math.max(0, e.shieldRegenDelay! - dt);
+    if (doc?.combatShieldRegen && (e.shieldHp ?? 0) < e.maxShieldHp!) {
+      e.shieldHp = Math.min(
+        e.maxShieldHp!,
+        (e.shieldHp ?? 0) + C.baseShieldRegenPerSec * C.combatRegenRateFrac * regenMult * dt
+      );
+    }
+    return;
+  }
+
+  if ((e.shieldHp ?? 0) < e.maxShieldHp!) {
+    e.shieldHp = Math.min(e.maxShieldHp!, (e.shieldHp ?? 0) + C.baseShieldRegenPerSec * regenMult * dt);
+  }
+}

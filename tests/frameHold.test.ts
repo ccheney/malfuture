@@ -206,8 +206,8 @@ describe('wakeOnEvents', () => {
 describe('the frame loop', () => {
   it('hands the hold what changes without an event: a track that starts late in a pause, and the relief level', () => {
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-    const from = main.indexOf('frameHold.step({');
-    const watched = main.slice(from, main.indexOf('});', from));
+    const from = main.indexOf('frameState[0]');
+    const watched = main.slice(from, main.indexOf('});', main.indexOf('frameHold.step({', from)));
     for (const value of ['musicShown?.title', 'musicShown?.mode', 'relief.level', 'camera.viewProj', 'sim?.tick']) {
       expect(watched, value).toContain(value);
     }

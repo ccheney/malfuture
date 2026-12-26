@@ -312,3 +312,22 @@ test('Drone positions stay in motion through the start and end of the firing win
     }
   }
 });
+
+test('Swarm spark density leaves both sorties and the next gameplay roll identical', () => {
+  function run(suppress: boolean) {
+    const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+    const carrier = sim.spawnUnit(0, 'swarmer', 60, 80)!;
+    const tank = sim.spawnUnit(1, 'tank', 72, 80)!;
+    const losses = [];
+    for (let i = 0; i < 2; i++) {
+      sim._fireWeapon(carrier, carrier.weapon!, tank);
+      const swarm = sim.activeSwarms[0];
+      if (!i && suppress) swarm.sparkTimer = 10;
+      for (let j = 0; j < 100 && sim.activeSwarms.length; j++) sim._updateActiveSwarms(SIM_DT);
+      assert.equal(sim.activeSwarms.length, 0);
+      losses.push(swarm.targetLost);
+    }
+    return { losses, reserve: carrier.droneReserve, hp: tank.hp, roll: sim.rng.next() };
+  }
+  assert.deepEqual(run(true), run(false));
+});

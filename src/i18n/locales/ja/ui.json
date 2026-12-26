@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "公開",
   "html.lobby.mp.privateTitle": "非公開ルーム（招待コード限定）",
   "html.lobby.mp.privateBtn": "非公開",
+  "html.lobby.mp.agentsLabel": "AIエージェントを許可",
   "html.lobby.mp.hostObserverLabel": "観戦ホスト",
   "html.lobby.mp.hostObserverTitle": "プレイヤースロットを使わず観戦者として主催",
   "html.lobby.mp.hostObserverAria": "観戦者として主催",

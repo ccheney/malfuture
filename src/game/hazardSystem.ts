@@ -246,6 +246,13 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
     this._initFeatures();
   }
 
+  private readonly nearby: UnitState[] = [];
+  private candidates(x: number, z: number, radius: number) {
+    const sim = this.sim as HazardSimLike & {
+      _querySpatialUnits?: (x: number, z: number, r: number, air: boolean, out: UnitState[]) => UnitState[];
+    };
+    return sim?._querySpatialUnits?.(x, z, radius, true, this.nearby) ?? sim?.units ?? [];
+  }
   private _forEachActiveUnitInRadius(
     x: number,
     z: number,
@@ -787,8 +794,6 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
       this.stealthParks[i].pulsePhase = (this.stealthParks[i].pulsePhase + dt) % (Math.PI * 2);
     }
 
-    const hasParks = this.stealthParks.length > 0;
-    const hasCryo = this.cryoLeaks.length > 0;
     for (let ui = 0; ui < units.length; ui++) {
       const u = units[ui];
       if (!u || u.hp <= 0) continue;
@@ -800,31 +805,30 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
       if (chillLeft > 0) {
         u.cryoChillTimer = Math.max(0, chillLeft - dt);
       }
-      if (u.flying || u.garrisonedIn) {
-        u.inStealthPark = false;
-        u.inSteamCloud = false;
-        u.inCryoLeak = false;
-        continue;
+      u.inStealthPark = false;
+      u.inSteamCloud = false;
+      u.inCryoLeak = false;
+    }
+    for (const park of this.stealthParks) {
+      for (const u of this.candidates(park.x, park.z, park.radius)) {
+        if (!u || u.hp <= 0 || u.flying || u.garrisonedIn) continue;
+        if (Math.hypot(u.x - park.x, u.z - park.z) <= park.radius) u.inStealthPark = true;
       }
-      u.inStealthPark = hasParks ? this._isInStealthParkPos(u.x, u.z) : false;
-      u.inSteamCloud = hasCryo ? this._isInSteamCloudPos(u.x, u.z) : false;
-      let inCryo = false;
-      if (hasCryo && u.movementClass !== 'hover' && !u.hover) {
-        for (let ci = 0; ci < this.cryoLeaks.length; ci++) {
-          const c = this.cryoLeaks[ci];
-          if (!c.sealed && c.steamTimer <= 0) {
-            const dx = u.x - c.x;
-            const dz = u.z - c.z;
-            if (dx * dx + dz * dz <= c.radius * c.radius) {
-              inCryo = true;
-              break;
-            }
-          }
+    }
+    for (const leak of this.cryoLeaks) {
+      if (leak.sealed) continue;
+      const steaming = leak.steamTimer > 0;
+      const radius = steaming ? leak.steamRadius || leak.radius : leak.radius;
+      for (const u of this.candidates(leak.x, leak.z, radius)) {
+        if (!u || u.hp <= 0 || u.flying || u.garrisonedIn) continue;
+        const dx = u.x - leak.x,
+          dz = u.z - leak.z;
+        if (steaming) {
+          if (Math.hypot(dx, dz) <= radius) u.inSteamCloud = true;
+        } else if (u.movementClass !== 'hover' && !u.hover && dx * dx + dz * dz <= radius * radius) {
+          u.inCryoLeak = true;
+          u.cryoChillTimer = CRYO_CHILL_LINGER;
         }
-      }
-      u.inCryoLeak = inCryo;
-      if (inCryo) {
-        u.cryoChillTimer = CRYO_CHILL_LINGER;
       }
     }
 
@@ -875,8 +879,7 @@ export class HazardSystem extends WorldSystemBase<HazardSimLike> {
         dirty = true;
       }
       if (sceneRulesOn) {
-        for (let ui = 0; ui < units.length; ui++) {
-          const u = units[ui];
+        for (const u of this.candidates(c.pumpX, c.pumpZ, 4.2)) {
           if (!u || u.hp <= 0 || !(u.isEngineer || u.type === 'engineer')) continue;
           if (sim?.gameMode === 'siege_protocol' && sim?.teams?.[u.team]?.isWaveDirector) continue;
           if (Math.hypot(u.x - c.pumpX, u.z - c.pumpZ) <= 4.2) {

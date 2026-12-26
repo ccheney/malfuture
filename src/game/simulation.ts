@@ -1,3 +1,4 @@
+import { resolveElimination } from './sim/victory.js';
 /**
  * Authoritative 20 Hz Deterministic RTS Simulation Engine for MALFUTURE.
  * Pure ES module with zero DOM/WebGL dependencies.
@@ -497,6 +498,7 @@ export interface SimActiveSwarm {
 }
 
 export interface SimProjectile {
+  hostileTeams?: number;
   type: string;
   projectile?: string;
   attackerType?: string;
@@ -872,6 +874,7 @@ export interface SimNetEvent {
   dur?: number;
   r?: number;
   tid?: number;
+  hostileTeams?: number;
   kind?: string;
   x0?: number;
   y0?: number;
@@ -1546,7 +1549,6 @@ export class Simulation {
   rng: SeededRNG;
   tick: number;
   time: number;
-  accumulator: number;
   nextEntityId: number;
   map: SimMap;
   crystalSim: SimCrystalSim;
@@ -1587,6 +1589,7 @@ export class Simulation {
   scrapFieldById: Map<number, SimScrapField>;
   _allyMatrix: Uint8Array;
   _enemyMatrix: Uint8Array;
+  _victoryAllBuildings: Int32Array;
   _victoryEssential: Int32Array;
   _victoryCoreProd: Int32Array;
   _victoryTotalUnits: Int32Array;
@@ -1806,7 +1809,6 @@ export class Simulation {
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;
-    this.accumulator = 0;
     this.nextEntityId = 1;
 
     this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
@@ -2137,6 +2139,7 @@ export class Simulation {
     this.unitRepairDroneById = new Map();
     this.scrapFieldById = new Map();
     const vLen = Math.max(8, this.teams.length);
+    this._victoryAllBuildings = new Int32Array(vLen);
     this._victoryEssential = new Int32Array(vLen);
     this._victoryCoreProd = new Int32Array(vLen);
     this._victoryTotalUnits = new Int32Array(vLen);
@@ -2729,15 +2732,6 @@ export class Simulation {
     );
   }
 
-  update(frameDt: number): void {
-    if (!Number.isFinite(frameDt) || frameDt <= 0) return;
-    this.accumulator += Math.min(frameDt, 0.25);
-    while (this.accumulator >= SIM_DT) {
-      this.step(SIM_DT);
-      this.accumulator -= SIM_DT;
-    }
-  }
-
   step(dt = SIM_DT): void {
     const stepDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : SIM_DT;
     if (this.gameOver) return;
@@ -2772,7 +2766,9 @@ export class Simulation {
     stepDronePrevAndDecay(this.unitRepairDrones, stepDt, true);
 
     this.tick++;
-    this.time += stepDt;
+    // A standard step uses the integer tick as its clock. Custom scenario
+    // steps and deliberately shifted clocks keep their explicit offset.
+    this.time = stepDt === SIM_DT && this.time === (this.tick - 1) * SIM_DT ? this.tick * SIM_DT : this.time + stepDt;
     for (let t = 0; t < this.teams.length; t++) {
       if (this.teams[t]) this.teams[t].alloyDrain = 0;
     }
@@ -2936,6 +2932,7 @@ export class Simulation {
     capable: Uint8Array;
   } {
     if (this._victoryEssential.length < teamCount) {
+      this._victoryAllBuildings = new Int32Array(teamCount);
       this._victoryEssential = new Int32Array(teamCount);
       this._victoryCoreProd = new Int32Array(teamCount);
       this._victoryTotalUnits = new Int32Array(teamCount);
@@ -2946,7 +2943,8 @@ export class Simulation {
       this._victoryAliveTeams = new Uint32Array(teamCount);
     }
     const essentialCount = this._victoryEssential;
-    const allBuildingsCount = new Int32Array(teamCount);
+    const allBuildingsCount = this._victoryAllBuildings;
+    allBuildingsCount.fill(0, 0, teamCount);
     const coreProdCount = this._victoryCoreProd;
     const totalUnits = this._victoryTotalUnits;
     const mcvCount = this._victoryMcv;
@@ -3096,74 +3094,7 @@ export class Simulation {
       }
     });
 
-    const lt = this.localTeam ?? 0;
-    let humanCount = 0;
-    let anyAlive = false;
-    let firstAlive: SimTeamState | null = null;
-    let anyAliveEnemy = false;
-    let firstAliveEnemy: SimTeamState | null = null;
-    // The match ends for an observer when every surviving team is allied with every other. Read the
-    // live stance (diplomacy between humans can ally or split teams), not the lobby alliance id.
-    let aliveCount = 0;
-    let allAliveAllied = true;
-    const aliveTeams = this._victoryAliveTeams;
-
-    for (let t = 0; t < teamCount; t++) {
-      const ts = this.teams[t];
-      if (!ts) continue;
-      if (ts.isHuman) humanCount++;
-      if (ts.defeated) continue;
-      anyAlive = true;
-      if (!firstAlive) firstAlive = ts;
-      for (let a = 0; allAliveAllied && a < aliveCount; a++) {
-        if (!this.isAllyTeam(aliveTeams[a], t)) allAliveAllied = false;
-      }
-      aliveTeams[aliveCount++] = t;
-      if (t !== lt && !this.isAllyTeam(lt, t)) {
-        anyAliveEnemy = true;
-        if (!firstAliveEnemy) firstAliveEnemy = ts;
-      }
-    }
-
-    if (!anyAlive || !firstAlive) {
-      this.gameOver = true;
-      this.winner = -1;
-      this.winningTeam = -1;
-      this.winningAlliance = -1;
-    } else if (lt < 0) {
-      if (allAliveAllied) {
-        this.gameOver = true;
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-        this.winningTeam = firstAlive.id;
-        this.winningAlliance = firstAlive.allianceTeam ?? firstAlive.id + 1;
-      }
-    } else if (allAliveAllied) {
-      this.gameOver = true;
-      const winTeam = this.isAllyTeam(lt, firstAlive.id) ? lt : firstAlive.id;
-      const winTeamObj = this.teams[winTeam] || firstAlive;
-      this.winningTeam = winTeam;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeam + 1;
-      if (this.isAllyTeam(lt, firstAlive.id)) {
-        this.winner = lt;
-      } else {
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-      }
-    } else if (humanCount <= 1 && this.teams[lt]?.defeated) {
-      this.gameOver = true;
-      const winTeamObj = firstAliveEnemy || firstAlive;
-      this.winningTeam = winTeamObj.id;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
-      if (firstAliveEnemy) {
-        this.winner = teamCount === 2 ? firstAliveEnemy.id : (firstAliveEnemy.allianceTeam ?? firstAliveEnemy.id);
-      } else {
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-      }
-    } else if (!anyAliveEnemy) {
-      this.gameOver = true;
-      this.winner = lt;
-      this.winningTeam = lt;
-      this.winningAlliance = this.teams[lt]?.allianceTeam ?? lt + 1;
-    }
+    resolveElimination(this, teamCount);
     if (this.gameOver && anyNewSuddenDeath && !this.victoryReason) {
       this.victoryReason = 'sudden_death_mcv';
     }

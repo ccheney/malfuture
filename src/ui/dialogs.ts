@@ -1241,6 +1241,7 @@ export interface LobbyState {
 }
 
 export interface MultiplayerLobbyState {
+  allowAgents?: boolean;
   role: string;
   roomCode: string;
   localTeam: number;
@@ -2921,6 +2922,7 @@ export class DialogsController {
       getPublicMode: () => Boolean(this.mpState.publicMode),
       onTogglePublicLobby: () => this.onTogglePublicLobby(),
       onToggleSpectatorHost: () => this.onToggleSpectatorHost(),
+      onToggleAgents: () => this.onMultiplayerLobbyConfigChange({ allowAgents: !this.mpState.allowAgents }),
       onToggleSdpDrawer: () => this._toggleSdpDrawer(),
       onLeaveRoom: () => this.onLeaveMultiplayer(),
       onSendChat: (text) => this.onMultiplayerChat(text, 'all'),
@@ -4723,6 +4725,8 @@ export class DialogsController {
     if (state.status !== undefined) this.mpState.status = String(state.status);
     if (state.rttMs !== undefined) this.mpState.rttMs = Math.round(Number(state.rttMs) || 0);
     if (state.peerCount !== undefined) this.mpState.peerCount = Number(state.peerCount) || 0;
+    if (lobby.allowAgents !== undefined || this.mpState.role !== prevRole)
+      this.mpState.allowAgents = lobby.allowAgents === true;
     if (state.isSpectatorHost !== undefined || lobby.isSpectatorHost !== undefined) {
       this.mpState.isSpectatorHost = Boolean(state.isSpectatorHost ?? lobby.isSpectatorHost);
     }
@@ -4943,6 +4947,7 @@ export class DialogsController {
       publicMode: Boolean(this.mpState.publicMode),
       publicListed: Boolean(this.mpState.publicListed),
       isSpectatorHost: isSpecHost,
+      allowAgents: this.mpState.allowAgents,
       slots: this.mpState.slots,
       localTeam: this.mpState.localTeam,
       gameMode: this.lobbyState?.gameMode,
@@ -7707,6 +7712,8 @@ export class DialogsController {
   }
 
   isAnyModalOpen(): boolean {
+    if (typeof document !== 'undefined' && document.getElementById?.('solo-defeat')?.hasAttribute?.('open'))
+      return true;
     return Boolean(
       (this.skirmishDialog && this.skirmishDialog.open) ||
       (this.helpDialog && this.helpDialog.open) ||

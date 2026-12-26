@@ -2,7 +2,7 @@
  * Self-repair micro-drone swarms and Repair Depot automated drone dispatch/combat.
  */
 
-import { TILE_SIZE, clamp, lerp } from '../../engine/math.js';
+import { TILE_SIZE, clamp, lerp, SeededRNG } from '../../engine/math.js';
 import { REPAIR_CONFIG, BUILDINGS, UNITS, getUnitSelfRepairDroneCount } from '../config.js';
 import type {
   InfluenceSource,
@@ -184,12 +184,14 @@ export const repairDronesMethods = {
           s.count = Math.max(1, s.maxCount - s.lostSoFar);
           if (s.sparkTimer <= 0) {
             s.sparkTimer = 0.11;
+            // A cosmetic sample must never advance the stream used by the next sortie.
+            const sparks = new SeededRNG(this.seed ^ Math.imul(s.id, 0x9e3779b1) ^ wantedLost);
             this.pushEffect({
               type: 'impact',
               blastProfile: 'cyber_droid',
-              x: s.x + (this.rng.next() - 0.5) * 0.9,
+              x: s.x + (sparks.next() - 0.5) * 0.9,
               y: s.y,
-              z: s.z + (this.rng.next() - 0.5) * 0.9,
+              z: s.z + (sparks.next() - 0.5) * 0.9,
               radius: 0.65,
               life: 0.22,
               maxLife: 0.22,

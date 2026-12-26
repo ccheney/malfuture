@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "PUBLIC",
   "html.lobby.mp.privateTitle": "Private room (invite code only)",
   "html.lobby.mp.privateBtn": "PRIVATE",
+  "html.lobby.mp.agentsLabel": "ALLOW AI AGENTS",
   "html.lobby.mp.hostObserverLabel": "HOST AS OBSERVER",
   "html.lobby.mp.hostObserverTitle": "Host without occupying a player slot",
   "html.lobby.mp.hostObserverAria": "Host as observer",
