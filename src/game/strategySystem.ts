@@ -22,6 +22,7 @@ import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import {
+  FACTION_MECHANICS_CONSTANTS,
   BUILDINGS,
   FACTIONS,
   REPAIR_CONFIG,
@@ -1111,7 +1112,7 @@ export class StrategySystem {
     let bastionFireRateMult = 1.0;
     let bastionArmorMult = 1.0;
     let wallBastionBonus = false;
-    const furnaceStacks = Math.min(2, furnacePowerNeighbors);
+    const furnaceStacks = Math.min(FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceMaxStacks, furnacePowerNeighbors);
 
     if (building.type === 'power' && hubNeighbors > 0) {
       const capped = Math.min(3, hubNeighbors);
@@ -1136,11 +1137,17 @@ export class StrategySystem {
     }
     if (furnaceStacks > 0) {
       if (POWER_ADJACENCY_TARGETS.has(building.type)) {
-        const furnaceProdMult = furnaceStacks >= 2 ? 1.35 : 1.2;
+        const furnaceProdMult =
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2ProductionMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1ProductionMult;
         prodSpeedMult = Math.max(prodSpeedMult, furnaceProdMult);
       }
       if (TURRET_TYPES.has(building.type)) {
-        bastionFireRateMult *= furnaceStacks >= 2 ? 1.25 : 1.15;
+        bastionFireRateMult *=
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2RateMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1RateMult;
       }
       tags.push('furnace_overpressure');
     }

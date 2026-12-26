@@ -8,9 +8,8 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { UNITS, resolveUnitDef } from '../config.js';
+import { COMBAT_RULES, FACTION_MECHANICS_CONSTANTS, UNITS, resolveUnitDef } from '../config.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
-import { FACTION_MECHANICS_CONSTANTS } from '../sim/factionMechanics.js';
 import type { FactionVisibleEnemy } from './factionPowers.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import type {
@@ -436,7 +435,7 @@ function runIronbloomTactics(
 
   // Only deploy for a target the spotters can still see. A remembered
   // building outside current vision can otherwise pin a siege unit forever.
-  const optics = teamState.research?.has('upg_sat_optics') ? 1.2 : 1;
+  const optics = teamState.research?.has('upg_sat_optics') ? COMBAT_RULES.research.opticsRangeMult : 1;
   const reach = (UNITS.siege.weapon?.range ?? 21) * FACTION_MECHANICS_CONSTANTS.ironbloom.siegeAnchorRangeMult * optics;
   const siegeTargets: Array<{ x: number; z: number }> = [
     ...visibleUnits.filter((e) => !e.flying && !e.isDecoy),

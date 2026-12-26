@@ -9,6 +9,8 @@ import { beginBreakup, beginUnitBreakup } from './structuralDebris.js';
 import { spillCargo } from './cargoSpill.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
+  COMBAT_RULES,
+  FACTION_MECHANICS_CONSTANTS,
   REPAIR_CONFIG,
   BUILDINGS,
   STRUCTURE_BREACHER_MULT,
@@ -227,7 +229,9 @@ export const combatDamageMethods = {
       weaponInfo && 'corrosiveStacks' in weaponInfo && weaponInfo.corrosiveStacks ? weaponInfo.corrosiveStacks : 0;
     const burnDps = weaponInfo && 'burnDps' in weaponInfo && weaponInfo.burnDps ? weaponInfo.burnDps : 0;
     const burnDuration =
-      weaponInfo && 'burnDuration' in weaponInfo && weaponInfo.burnDuration ? weaponInfo.burnDuration : 4.0;
+      weaponInfo && 'burnDuration' in weaponInfo && weaponInfo.burnDuration
+        ? weaponInfo.burnDuration
+        : COMBAT_RULES.status.defaultBurnSec;
     const hitMeta: DamageMeta = {
       projectile: proj,
       attackerType,
@@ -275,7 +279,7 @@ export const combatDamageMethods = {
         const dz = u.z - wz;
         if (dx * dx + dz * dz <= lim * lim) {
           const d = Math.sqrt(dx * dx + dz * dz);
-          const falloff = 1.0 - 0.5 * clamp(d / lim, 0, 1);
+          const falloff = 1.0 - COMBAT_RULES.splash.unitFalloff * clamp(d / lim, 0, 1);
           this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
         }
       }
@@ -311,7 +315,7 @@ export const combatDamageMethods = {
         if (!allowsImpact(this, weaponInfo, source, dr.team)) continue;
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.45)) {
-          const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
+          const falloff = 1.0 - COMBAT_RULES.splash.unitFalloff * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
           this._applyWeaponDamage(dr, splashDmg * falloff * (canHitAir ? 1 : fragments), weaponInfo, attacker);
         }
       }
@@ -323,7 +327,7 @@ export const combatDamageMethods = {
         if (!allowsImpact(this, weaponInfo, attackerTeam, dr.team)) continue;
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.22)) {
-          const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.22)), 0, 1);
+          const falloff = 1.0 - COMBAT_RULES.splash.unitFalloff * clamp(d / (radius + (dr.radius || 0.22)), 0, 1);
           this._applyWeaponDamage(dr, splashDmg * falloff, weaponInfo, attacker);
         }
       }
@@ -334,7 +338,7 @@ export const combatDamageMethods = {
       wx,
       wz,
       radius + 0.6,
-      splashDmg * 0.9,
+      splashDmg * COMBAT_RULES.splash.propMult,
       attacker,
       resolveProjectileKind(weaponInfo, attacker)
     );
@@ -360,7 +364,7 @@ export const combatDamageMethods = {
               : 1.0;
           this.worldMechanics.damageGarrison(
             g.id,
-            splashDmg * garMult * (1.0 - 0.4 * clamp(d / (radius + 2.2), 0, 1)),
+            splashDmg * garMult * (1.0 - COMBAT_RULES.splash.garrisonFalloff * clamp(d / (radius + 2.2), 0, 1)),
             attacker,
             weaponInfo
           );
@@ -371,7 +375,12 @@ export const combatDamageMethods = {
         if (!b || b.state === 'destroyed') continue;
         const d = Math.hypot(b.x - wx, b.z - wz);
         if (d <= radius + 3.2) {
-          this.worldMechanics.damageBridge(b.id, splashDmg * 0.55, weaponInfo, attacker?.team);
+          this.worldMechanics.damageBridge(
+            b.id,
+            splashDmg * COMBAT_RULES.splash.bridgeMult,
+            weaponInfo,
+            attacker?.team
+          );
         }
       }
       for (let i = 0; i < this.worldMechanics.collapsibleChokes.length; i++) {
@@ -381,7 +390,7 @@ export const combatDamageMethods = {
         if (d <= radius + 2.8) {
           this.worldMechanics.damageChoke(
             c.id,
-            splashDmg * 0.85,
+            splashDmg * COMBAT_RULES.splash.chokeMult,
             attacker,
             resolveProjectileKind(weaponInfo, attacker)
           );
@@ -420,7 +429,10 @@ export const combatDamageMethods = {
     const behindWall = !meta.isRadiation && this.isUnitBehindFriendlyWall(unit);
     if (behindWall) {
       // Ironbloom Tier-3 Citadel walls grant -40% cover (0.6x); standard walls grant -30% (0.7x).
-      const wallMult = unitFaction === 'ironbloom' && this.getWallTier(unit.team) >= 3 ? 0.6 : 0.7;
+      const wallMult =
+        unitFaction === 'ironbloom' && this.getWallTier(unit.team) >= 3
+          ? FACTION_MECHANICS_CONSTANTS.ironbloom.citadelWallCoverMult
+          : COMBAT_RULES.wall.coverMult;
       finalAmount *= wallMult;
     }
     if (!meta.isRadiation) {
@@ -428,7 +440,7 @@ export const combatDamageMethods = {
       const fieldMult = getCoverDamageMultiplier(this, unit);
       if (fieldMult < 1) {
         if (behindWall && unitFaction === 'ironbloom' && this.getWallTier(unit.team) >= 3) {
-          finalAmount *= Math.min(1, fieldMult / 0.6);
+          finalAmount *= Math.min(1, fieldMult / FACTION_MECHANICS_CONSTANTS.ironbloom.citadelWallCoverMult);
         } else {
           finalAmount *= coverFieldMultiplierAfterWall(fieldMult, behindWall);
         }
@@ -451,8 +463,11 @@ export const combatDamageMethods = {
         const tx = clamp(Math.floor(unit.x / TILE_SIZE), 0, MAP_SIZE - 1);
         const tz = clamp(Math.floor(unit.z / TILE_SIZE), 0, MAP_SIZE - 1);
         const cIdx = tz * MAP_SIZE + tx;
-        if (this.crystalSim.roots[cIdx] > 0.15 || this.crystalSim.amount[cIdx] > 0) {
-          finalAmount *= 0.85;
+        if (
+          this.crystalSim.roots[cIdx] > FACTION_MECHANICS_CONSTANTS.chitin.carapaceRootThreshold ||
+          this.crystalSim.amount[cIdx] > 0
+        ) {
+          finalAmount *= FACTION_MECHANICS_CONSTANTS.chitin.carapaceDamageMult;
         }
       }
       // Corrosive Bile (+12%/stack) and Ironbloom Thermal Recon (+15%) vulnerability multipliers
@@ -558,7 +573,7 @@ export const combatDamageMethods = {
       }
       unit._microDronesReturning = true;
       if (nearestDrone) {
-        this.damageUnitRepairDrone(nearestDrone, finalAmount * 0.45, attacker);
+        this.damageUnitRepairDrone(nearestDrone, finalAmount * COMBAT_RULES.attack.droneCollateralMult, attacker);
       }
     }
     if (!meta.isRadiation) {
@@ -614,12 +629,13 @@ export const combatDamageMethods = {
         proj === 'emp' ||
         proj === 'emp_pulse' ||
         attackerType === 'skimmer';
-      const armorMult = isSiegeHit ? 1.25 : isLightHit ? 0.25 : 0.55;
+      const wall = COMBAT_RULES.wall;
+      const armorMult = isSiegeHit ? wall.siegeMult : isLightHit ? wall.lightMult : wall.directMult;
       const tier = building.wallTier || 1;
-      const tierMult = tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0;
+      const tierMult = tier >= 3 ? wall.tier3Mult : tier === 2 ? wall.tier2Mult : 1.0;
       finalAmount *= armorMult * tierMult;
       if ((building.armorFractureTimer ?? 0) > 0) {
-        finalAmount *= 1.4;
+        finalAmount *= wall.fracturedMult;
       }
     } else if (!meta?.bypassArmor) {
       const isTrueSiege =
@@ -649,7 +665,7 @@ export const combatDamageMethods = {
     }
     finalAmount *= getCorrosionDamageTakenMult(building) * getThermalVulnerabilityMult(building);
     if (this.strategy?.isBuildingLockedDown?.(building)) {
-      finalAmount *= 0.4;
+      finalAmount *= COMBAT_RULES.structure.lockdownMult;
     }
     const bastionArmor = this.strategy?.getAdjacencyBonus?.(building)?.bastionArmorMult ?? 1.0;
     if (bastionArmor > 1.0) {
@@ -1025,7 +1041,7 @@ export const combatDamageMethods = {
     }
 
     this.createCrater(wx, wz, 3.4, 0.95);
-    this._damageNearbyProps(wx, wz, radius, blastDamage * 1.4, null);
+    this._damageNearbyProps(wx, wz, radius, blastDamage * COMBAT_RULES.splash.crystalPropMult, null);
     this._damageGroundTrafficInRadius(wx, wz, radius + 1.0, blastDamage);
     this._alertCivilians(wx, wz, 18);
 

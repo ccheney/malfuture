@@ -20,7 +20,15 @@ import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { spendRepairAlloy } from './repairCost.js';
 import type { BridgeSpan } from '../map/bridgeGeometry.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, CRYSTAL_CONFIG, FACTIONS, REPAIR_CONFIG, UNITS, resolveUnitDef } from '../config.js';
+import {
+  FACTION_MECHANICS_CONSTANTS,
+  BUILDINGS,
+  CRYSTAL_CONFIG,
+  FACTIONS,
+  REPAIR_CONFIG,
+  UNITS,
+  resolveUnitDef,
+} from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
 import {
@@ -33,159 +41,7 @@ import {
 // Constants
 // ============================================================================
 
-export const FACTION_MECHANICS_CONSTANTS = Object.freeze({
-  ironbloom: Object.freeze({
-    furnaceMaxTileGap: 3,
-    furnaceMaxStacks: 2,
-    slagBreachDamage: 130,
-    slagBreachRadius: 4.5,
-    slagBreachDuration: 6.0,
-    slagDps: 14,
-    slagSlowMult: 0.75, // -25% enemy ground speed
-    slagRootScorchRate: 0.35,
-    slagCrystalScorchRate: 6.0,
-    maxSlagPools: 32,
-    frontArmorDotThreshold: 0.5, // front 120 deg (±60 deg)
-    frontArmorMult: 0.75,
-    rearArmorDotThreshold: -0.707, // rear 90 deg (±45 deg from behind)
-    rearArmorMult: 1.15,
-    heavyHullTypes: Object.freeze(['tank', 'flamer', 'railgun', 'leviathan'] as const),
-    siegeAnchorTransitionSec: 1.5,
-    siegeAnchorRangeMult: 1.35,
-    siegeAnchorSplashBonus: 1.4,
-    siegeAnchorSlagDuration: 3.5,
-    siegeAnchorSlagRadius: 3.5,
-    weldAuraRadius: 4.0,
-    weldAuraHealPerSec: 6.0,
-    sabotPerpRadius: 1.1,
-    sabotSecondaryMult: 0.75,
-    thermalMarkDamageMult: 1.15,
-    magneticSlowDuration: 6.0,
-    magneticSlowMult: 0.5,
-    catalystDamage: 960,
-    catalystArmorFractureReduction: 0.4,
-    catalystArmorFractureDuration: 12.0,
-    catalystVoltaicVents: 4,
-  }),
-  glassbone: Object.freeze({
-    photonicLinkMaxTiles: 16,
-    photonicMaxTier: 3,
-    photonicNodeTypes: Object.freeze(['yard', 'power', 'relay_pylon', 'obelisk'] as const),
-    opticalVeilTiles: 10,
-    cloakDelaySec: 4.0,
-    fastCloakDelaySec: 1.8,
-    cloakBurstMult: 1.35,
-    fastCloakBurstMult: 1.5,
-    stealthUnitTypes: Object.freeze(['droid', 'scout', 'tank', 'gunship'] as const),
-    prismFeederMaxCount: 2,
-    prismFeederRadiusTiles: 11,
-    prismFeederBonusPerNode: 0.25,
-    prismFeederObeliskCooldown: 0.8,
-    prismBaseSplitCount: 2,
-    prismBonusSplitCount: 1,
-    prismSplitRadiusTiles: 6.5,
-    prismSplitDamageMult: 0.45,
-    mirageDecoyHpThreshold: 0.4,
-    mirageDecoyDuration: 6.0,
-    mirageDecoyCooldown: 30.0,
-    mirageDecoyHpFrac: 0.35,
-    mirageDecoyDamageMult: 0.2,
-    orbitalMirrorDmgMult: 1.2,
-    orbitalMirrorRangeMult: 1.15,
-    empSightJamMult: 0.45,
-    catalystVectorTiles: 11,
-    catalystVectorHalfWidth: 2.6,
-  }),
-  chitin: Object.freeze({
-    cultivationRadiiTiles: Object.freeze({
-      yard: 12,
-      refinery: 10,
-      relay_pylon: 9,
-      sleeper: 8,
-      leviathan: 8,
-    }),
-    rootSeedFloor: 0.35,
-    germinationIntervalSec: 2.5,
-    germinationSeedAmount: 8,
-    germinationGrowAmount: 6,
-    structureRegenBase: 6.0,
-    structureRegenOnRoots: 12.0,
-    corrosionMaxStacks: 3,
-    corrosionDuration: 5.0,
-    corrosionDamageTakenPerStack: 0.12,
-    corrosionDpsPerStack: 6.0,
-    pounceLungeTiles: 6.0,
-    pounceRangeTiles: 7.0,
-    pounceCooldownSec: 8.0,
-    morphDurationSec: 4.5,
-    morphCocoonArmorMult: 1.5,
-    sporelingRadius: 3.8,
-    sporelingDamage: 34,
-    sporelingCorrosionStacks: 1,
-    sporelingNativeTypes: Object.freeze(['tank', 'swarmer', 'sleeper'] as const),
-    biomassDigestFraction: 0.2,
-    preyChaseSpeedMult: 1.2,
-    empBioHealAmount: 65,
-    empCorrosionStacks: 2,
-    catalystTerraformTiles: 4,
-    catalystBroodlingBursts: 6,
-  }),
-  aurelia: Object.freeze({
-    baseShieldCapFrac: 0.35,
-    doctrineShieldCapFrac: 0.5,
-    empShieldDamageMult: 2.5,
-    empShieldRegenDelay: 8.0,
-    standardShieldRegenDelay: 5.0,
-    baseShieldRegenPerSec: 18.0,
-    combatRegenRateFrac: 0.3,
-    heliosTier1Power: 50,
-    heliosTier2Power: 150,
-    heliosTier1RegenMult: 1.2,
-    heliosTier2RegenMult: 1.35,
-    heliosTier1VtxPerSec: 4.0,
-    heliosTier2VtxPerSec: 8.0,
-    heliosTier2AlloyPerSec: 0.8,
-    regulatoryFreezeQueueMult: 0.75,
-    catalystLanceCount: 3,
-    catalystLanceDamage: 400,
-    catalystLanceShieldMult: 1.5,
-  }),
-  rustborn: Object.freeze({
-    maxScrapCrates: 48,
-    scrapCrateLifeSec: 60.0,
-    scrapPickupRadius: 3.2,
-    scrapHealFrac: 0.25,
-    scrapTier1HpMult: 1.15,
-    scrapTier1RofMult: 1.15,
-    scrapTier2HpMult: 1.3,
-    scrapTier2DmgMult: 1.25,
-    scrapTier2NitroBlastDmg: 85,
-    scrapTier2NitroBlastRadius: 4.0,
-    bootlegSiphonRadiusTiles: 5,
-    bootlegSiphonPower: 45,
-    baseRaidBountyFrac: 0.2,
-    doubleRaidBountyFrac: 0.4,
-    facilityPackSec: 3.5,
-    fastFacilityPackSec: 1.75,
-    packableFacilityTypes: Object.freeze(['factory', 'droidbay'] as const),
-    harpoonRange: 7.5,
-    harpoonCooldownSec: 14.0,
-    harpoonDurationSec: 4.5,
-    harpoonSlowMult: 0.4, // -60% speed
-    harpoonPullSpeed: 1.8,
-    bountyMarkVtx: 50,
-    bountyMarkAlloy: 20,
-    empMagneticPullTiles: 2.5,
-    catalystShellCount: 14,
-    catalystShellDamage: 100,
-    catalystShellRadius: 3.2,
-    catalystMineCount: 6,
-    catalystMineDamage: 75,
-    catalystMineRadius: 2.5,
-    catalystMineLifeSec: 45.0,
-    maxCraterMines: 32,
-  }),
-});
+export { FACTION_MECHANICS_CONSTANTS };
 
 const IRONBLOOM_HEAVY_HULLS: ReadonlySet<string> = new Set(FACTION_MECHANICS_CONSTANTS.ironbloom.heavyHullTypes);
 const PHOTONIC_NODE_TYPES: ReadonlySet<string> = new Set(FACTION_MECHANICS_CONSTANTS.glassbone.photonicNodeTypes);
@@ -1870,7 +1726,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
 
     if (b.type === 'refinery' || b.type === 'relay_pylon') {
       const doc = getDoctrine(sim, b.team);
-      const speedMult = doc?.voltaicImmune ? 2.0 : 1.0;
+      const speedMult = doc?.voltaicImmune ? FACTION_MECHANICS_CONSTANTS.chitin.voltaicCultivationSpeedMult : 1.0;
       b._cultivateAccum = (b._cultivateAccum ?? 0) + dt * speedMult;
       while (b._cultivateAccum >= C.germinationIntervalSec) {
         b._cultivateAccum -= C.germinationIntervalSec;
