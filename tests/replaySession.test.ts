@@ -262,9 +262,10 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     mainSrc.indexOf('pb.play();', mainSrc.indexOf('.seekToTickAsync(targetTick'))
   );
   assert.ok(settle.length > 0, 'the seek handler exists');
+  assert.match(settle, /if \(token\.cancelled\) return;\s*finishReplaySeek\(\);/);
   assert.match(
-    settle,
-    /if \(token\.cancelled\) return;[\s\S]*discardPendingSimEvents\(\);[\s\S]*audio\.clearAnnouncements\?\.\(/
+    mainSrc,
+    /const finishReplaySeek = \(\) => \{[^}]*discardPendingSimEvents\(\);[\s\S]*audio\.clearAnnouncements\?\.\(/
   );
   assert.match(
     mainSrc,
@@ -285,7 +286,7 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     assert.match(
       mainSrc,
       new RegExp(
-        `${cb}: \\(\\) => \\{\\s*if \\(!sim \\|\\| replayManager\\.playback \\|\\| isObserving\\(\\)\\) return;`
+        `${cb}: \\(\\) => \\{\\s*if \\(!live\\.sim \\|\\| replayManager\\.playback \\|\\| isObserving\\(\\)\\) return;`
       ),
       `${cb} refuses playback and viewers`
     );

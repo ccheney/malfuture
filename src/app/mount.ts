@@ -1684,6 +1684,15 @@ async function mountGame(app: GameApp) {
     keybinds: patch.keybinds ? normalizeKeybindMap(patch.keybinds) : prev.keybinds,
   });
 
+  const campaignVolumeSettings = () => ({
+    master: live.settings.masterVol,
+    music: live.settings.musicVol,
+    sfx: live.settings.sfxVol,
+    voice: live.settings.voicesDisabled ? 0 : live.settings.sfxVol,
+    muted: uiState.muted,
+    musicMuted: uiState.musicMuted,
+  });
+
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(live.settings.voiceCmdEnabled);
     const prevVoicesDisabled = live.settings.voicesDisabled;
@@ -1709,14 +1718,7 @@ async function mountGame(app: GameApp) {
     music.setMuted(uiState.musicMuted);
     music.setSuppressed(Boolean(live.campaignSession?.isActive()));
     syncAudioSleep();
-    live.campaignSession?.syncAudioSettings({
-      master: live.settings.masterVol,
-      music: live.settings.musicVol,
-      sfx: live.settings.sfxVol,
-      voice: live.settings.voicesDisabled ? 0 : live.settings.sfxVol,
-      muted: uiState.muted,
-      musicMuted: uiState.musicMuted,
-    });
+    live.campaignSession?.syncAudioSettings(campaignVolumeSettings());
     live.renderer?.setGraphicsOptions({
       quality: live.settings.quality,
       outlines: live.settings.outlines,
@@ -1906,6 +1908,7 @@ async function mountGame(app: GameApp) {
   const campaignFilm = globalThis.__MALFUTURE_NO_CAMPAIGN__
     ? null
     : installCampaignFilm(live.renderer, gameCanvas, loadCampaignModels);
+  if (campaignFilm) app.own(() => campaignFilm.dispose());
   applySettings();
 
   let ensureFrameLoop: () => void = () => {};
@@ -2769,6 +2772,14 @@ async function mountGame(app: GameApp) {
     syncWakeLockWanted();
   };
 
+  const finishReplaySeek = () => {
+    live.activeSeekToken = null;
+    setRenderFxSeeking(live.renderer, false, live.sim as unknown as RenderSimulationLike);
+    // Announcements and toasts queued while fast-forwarding belong to skipped time.
+    discardPendingSimEvents();
+    audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
+    live.consumeSelectionSwaps();
+  };
   live.observerHud = new ObserverHud(undefined, undefined, {
     onTogglePause: () => togglePause(),
     onSetSpeed: (speed: number) => {
@@ -2797,12 +2808,7 @@ async function mountGame(app: GameApp) {
         })
         .then(() => {
           if (token.cancelled) return;
-          live.activeSeekToken = null;
-          setRenderFxSeeking(live.renderer, false, live.sim as unknown as RenderSimulationLike);
-          // Announcements and toasts queued while fast-forwarding belong to skipped time.
-          discardPendingSimEvents();
-          audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
-          live.consumeSelectionSwaps();
+          finishReplaySeek();
           if (live.replayPovMode !== 'observer') {
             applyReplayPov(live.replayPovMode);
           }
@@ -2826,11 +2832,7 @@ async function mountGame(app: GameApp) {
       const pb = replayManager.playback;
       if (!live.activeSeekToken || !pb || !live.sim) return;
       live.activeSeekToken.cancelled = true;
-      live.activeSeekToken = null;
-      setRenderFxSeeking(live.renderer, false, live.sim as unknown as RenderSimulationLike);
-      discardPendingSimEvents();
-      audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.05 });
-      live.consumeSelectionSwaps();
+      finishReplaySeek();
       live.minimap?.invalidateTerrain();
       pb.pause();
       setPaused(true);
@@ -2970,15 +2972,6 @@ async function mountGame(app: GameApp) {
     harvCycleIdx = 0;
     salvCycleIdx = 0;
   };
-
-  const campaignVolumeSettings = () => ({
-    master: live.settings.masterVol,
-    music: live.settings.musicVol,
-    sfx: live.settings.sfxVol,
-    voice: live.settings.voicesDisabled ? 0 : live.settings.sfxVol,
-    muted: uiState.muted,
-    musicMuted: uiState.musicMuted,
-  });
 
   const startSkirmish = (opts: MatchOpts = {}): void => startSkirmishWith(bindings, opts);
 
@@ -5786,7 +5779,7 @@ async function mountGame(app: GameApp) {
   }
 
   let loopStarted = false;
-  wakeOnEvents(frameHold, gameCanvas, () => Boolean(live.dialogsRef?.isAnyModalOpen?.()));
+  wakeOnEvents(frameHold, gameCanvas, () => Boolean(live.dialogsRef?.isAnyModalOpen?.()), app.signal);
 
   // Browser navigation guard & lifecycle auto-save hooks
   window.addEventListener(
@@ -5884,8 +5877,8 @@ async function mountGame(app: GameApp) {
     legendHud.dispose();
     live.minimap.dispose();
     live.observerHud.exit();
-    (live.hudRef as { dispose?: () => void } | null)?.dispose?.();
-    (live.dialogsRef as { dispose?: () => void } | null)?.dispose?.();
+    live.hudRef?.dispose();
+    live.dialogsRef?.dispose();
 
     delete window.__MALFUTURE__;
     hostBgTicker.destroy();

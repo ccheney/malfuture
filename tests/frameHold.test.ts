@@ -1,3 +1,4 @@
+import { GameApp } from '../src/app/gameApp.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -177,7 +178,14 @@ describe('wakeOnEvents', () => {
     try {
       const { hold, frame, hush } = rig();
       let modal = false;
-      wakeOnEvents(hold, canvas as unknown as HTMLCanvasElement, () => modal);
+      const app = new GameApp();
+      let disconnects = 0;
+      app.watch({
+        disconnect() {
+          disconnects++;
+        },
+      });
+      wakeOnEvents(hold, canvas as unknown as HTMLCanvasElement, () => modal, app.signal);
       const wakes = (target: EventTarget, type: string) => {
         hush();
         expect(frame()).toBe(false);
@@ -197,6 +205,14 @@ describe('wakeOnEvents', () => {
       modal = true;
       expect(wakes(win, 'pointermove')).toBe(false);
       expect(wakes(win, 'pointerdown')).toBe(true);
+      app.dispose();
+      app.dispose();
+      expect(disconnects).toBe(1);
+      expect(wakes(win, 'pointerdown')).toBe(false);
+      expect(wakes(doc, 'visibilitychange')).toBe(false);
+      expect(wakes(canvas, 'paint')).toBe(false);
+      app.own(() => disconnects++);
+      expect(disconnects).toBe(2);
     } finally {
       Object.assign(globalThis, saved);
     }

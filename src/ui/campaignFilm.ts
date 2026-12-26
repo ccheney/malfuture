@@ -36,13 +36,14 @@ export function installCampaignFilm(
   let loading: Promise<void> | undefined;
   let current: Request | undefined;
   let failed = false;
+  const lifetime = new AbortController();
   function warm() {
     return (loading ??= Promise.all([
       keepTrying(() => import('../engine/render/story/production.js')),
       loadCampaignModels(),
     ])
       .then(([{ Production }]) => {
-        production = new Production(renderer);
+        if (!lifetime.signal.aborted) production = new Production(renderer);
       })
       .catch((error: unknown) => {
         failed = true;
@@ -56,14 +57,27 @@ export function installCampaignFilm(
     }
     production?.release();
   }
-  canvas.addEventListener('webglcontextrestored', () => {
-    production?.dispose();
-    production = undefined;
-    loading = undefined;
-    failed = false;
-    if (current) void warm();
-  });
+  canvas.addEventListener(
+    'webglcontextrestored',
+    () => {
+      production?.dispose();
+      production = undefined;
+      loading = undefined;
+      failed = false;
+      if (current) void warm();
+    },
+    { signal: lifetime.signal }
+  );
   const host = {
+    dispose() {
+      if (lifetime.signal.aborted) return;
+      lifetime.abort();
+      current = undefined;
+      leave();
+      production?.dispose();
+      production = undefined;
+      if (screenHost === host) screenHost = undefined;
+    },
     get available() {
       return !failed;
     },

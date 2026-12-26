@@ -4,6 +4,9 @@ export class GameApp {
   private readonly lifetime = new AbortController();
   private readonly teardown = new Set<() => void>();
   private frameId: number | undefined;
+  get signal() {
+    return this.lifetime.signal;
+  }
   get disposed() {
     return this.lifetime.signal.aborted;
   }

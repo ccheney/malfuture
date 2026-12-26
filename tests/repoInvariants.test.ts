@@ -710,3 +710,23 @@ test('model vertex arrays use the shared layout and leave GL entry points intact
     'A new vertex array: call bindMeshVertices if it reads a model, or list it here if it has its own data'
   );
 });
+
+test('public entry points keep their domain modules and size limits', () => {
+  const limits = [
+    ['src/main.ts', 80, ['./app/gameApp.js', './app/mount.js']],
+    ['src/ui/hud.ts', 80, ['./hud/controller.js']],
+    ['src/ui/dialogs.ts', 80, ['./dialogs/controller.js']],
+    ['src/game/input.ts', 80, ['./input/controller.js']],
+    ['src/game/simulation.ts', 1000, ['./sim/setup.js', './sim/outcomes.js', './sim/stateTypes.js']],
+    ['src/engine/audio.ts', 3000, ['./audio/synth.js', './audio/vocoder.js']],
+  ] as const;
+  for (const [entry, limit, modules] of limits) {
+    const contents = readFileSync(join(ROOT, entry), 'utf8').trimEnd();
+    const lines = contents.split('\n').length;
+    assert.ok(lines <= limit, `${entry} has ${lines} lines. Keep domain logic in its modules (limit ${limit}).`);
+    for (const module of modules)
+      assert.ok(contents.includes(`from '${module}'`), `${entry} must delegate to ${module}`);
+    if (limit === 80 && entry !== 'src/main.ts')
+      assert.doesNotMatch(contents, /^(?:export )?(?:async )?(?:function|class|const|let)\s/m, entry);
+  }
+});
