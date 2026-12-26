@@ -13,7 +13,7 @@
 import { operationLosses } from './operationLosses.js';
 import { sideJobStory } from './sideJobStories.js';
 import { operationGoals } from '../../sim/operations/index.js';
-import { WATCHES, isDelivery } from './fieldRules.js';
+import { WATCHES, isDelivery, objectiveCoordVisitedFlag } from './fieldRules.js';
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
 import { CAMPAIGN_CATALOG, getCampaignHomeVisit } from '../catalog.js';
@@ -56,9 +56,7 @@ export function objectiveDoneFlag(objectiveId: string): string {
   return `obj:${objectiveId}:done`;
 }
 
-export function objectiveCoordVisitedFlag(objectiveId: string, coord: SurveyGridCoord): string {
-  return `obj:${objectiveId}:coord:${coord}`;
-}
+export { objectiveCoordVisitedFlag };
 
 export function isCampaignHomeVisitId(scenarioId: string): boolean {
   return scenarioId.includes(':home:') || /-visit-\d+$/.test(scenarioId);
