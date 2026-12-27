@@ -346,9 +346,13 @@ test('main.ts: no input path ends the intro or moves the camera during the openi
   assert.ok(mainSrc.includes('installMatchIntroInputGuard(window'), 'the input-only guard is installed');
   assert.ok(!mainSrc.includes('installMatchIntroSkipGuard('), 'the skipping guard is not installed');
 
-  // skipMatchIntro is called from the forced cancel (a loaded save) and the test hook only
+  // skipMatchIntro is called from the forced cancel (a loaded save), a surrender and the test hook only
   const calls = mainSrc.match(/skipMatchIntro\(\)/g) || [];
-  assert.equal(calls.length, 2, 'two callers of skipMatchIntro');
+  assert.equal(calls.length, 3, 'three callers of skipMatchIntro');
+  assert.ok(
+    mainSrc.includes('if (!netSession.isOnline()) skipMatchIntro();'),
+    'an offline surrender ends the match, so the intro too'
+  );
   assert.ok(mainSrc.includes('if (force) skipMatchIntro();'), 'cancelCameraGlide ends the intro only when forced');
   assert.ok(mainSrc.includes('skipIntro: () => skipMatchIntro()'), 'the test hook still ends it');
 

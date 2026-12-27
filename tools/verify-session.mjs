@@ -7,6 +7,7 @@ import {
   getFreePort,
   launchChromeCdp,
   openGame,
+  pressKey,
   startViteDevServer,
   waitFor,
 } from "./cdp-browser.mjs";
@@ -126,6 +127,61 @@ async function verifySoloDefeat(cdp) {
     console.log("Solo defeat", option);
   }
 }
+async function click(cdp, selector) {
+  await waitFor(cdp, `document.querySelector('${selector}')?.checkVisibility()`, 5000, selector);
+  const at = await cdp.eval(
+    `(r=>({x:r.x+r.width/2,y:r.y+r.height/2}))(document.querySelector('${selector}').getBoundingClientRect())`,
+  );
+  for (const type of ["mousePressed", "mouseReleased"])
+    await cdp.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+}
+// Esc must not close the result of a match: nothing would be left on screen to restart or exit with.
+async function verifyResultStays(cdp, result) {
+  const open = "[...document.querySelectorAll('dialog[open]')].map(d=>d.id)";
+  assert.deepEqual(await cdp.eval(open), [result]);
+  for (let i = 0; i < 3; i++) await pressKey(cdp, "Escape", "Escape", 27);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.deepEqual(await cdp.eval(open), [result]);
+}
+// Leave during the opening with the keys and buttons a player has.
+async function verifySurrenderFromIntro(cdp) {
+  for (const [rivals, result] of [
+    [1, "endgame-dialog"],
+    [2, "solo-defeat"],
+  ]) {
+    const slots = ["ironbloom", "glassbone", "chitin"].slice(0, rivals + 1).map((faction, i) => ({
+      isHuman: i === 0,
+      faction,
+      allianceTeam: i + 1,
+      difficulty: "normal",
+    }));
+    const setup = { slots, mapId: "helios_commons", seed: 1337, enableAI: true, matchIntroMode: "always" };
+    await cdp.eval(`window.__MALFUTURE__.startSkirmish(${JSON.stringify(setup)})`);
+    await waitFor(cdp, `window.__MALFUTURE__.getIntroState().elapsed>1`, 20000, "intro");
+    await pressKey(cdp, "Escape", "Escape", 27);
+    await click(cdp, "#btn-surrender");
+    await click(cdp, "#btn-surrender");
+    await waitFor(cdp, `document.getElementById('${result}')?.open`, 10000, result);
+    assert.equal(await cdp.eval("window.__MALFUTURE__.getIntroState().active"), false);
+    await verifyResultStays(cdp, result);
+    console.log("Surrender from intro", result);
+  }
+}
+// The base falls with the player's hands still on the keys: T opens the tech tree while the signal is lost.
+async function verifyLostBase(cdp) {
+  await cdp.eval(
+    "window.__MALFUTURE__.startSkirmish({mapId:'rustbasin',enableAI:true,seed:433});window.__MALFUTURE__.skipIntro()",
+  );
+  await cdp.eval(
+    "(()=>{const s=window.__MALFUTURE__.getSim();for(const e of [...s.buildings,...s.units])if(e.team===s.localTeam)e.hp=0})()",
+  );
+  await waitFor(cdp, "window.__MALFUTURE__.getSim().gameOver", 5000, "lost base");
+  await pressKey(cdp, "t", "KeyT", 84);
+  await waitFor(cdp, "document.getElementById('tech-dialog')?.open", 2000, "tech tree");
+  await waitFor(cdp, "document.getElementById('endgame-dialog')?.open", 10000, "debrief");
+  await verifyResultStays(cdp, "endgame-dialog");
+  console.log("Lost base endgame-dialog");
+}
 const url = process.argv[2];
 if (url) assert.ok(/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(url));
 let tab, server;
@@ -158,6 +214,8 @@ try {
     false,
   );
   await verifySoloDefeat(cdp);
+  await verifySurrenderFromIntro(cdp);
+  await verifyLostBase(cdp);
   const before = await cdp.eval("observerCount()");
   assert.ok(before > 0);
   if (!url) {

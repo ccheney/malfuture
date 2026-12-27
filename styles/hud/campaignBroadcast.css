@@ -31,6 +31,7 @@
   grid-template-rows: 44px minmax(0, 1fr) clamp(78px, 13vh, 132px) auto;
   gap: 10px;
   padding: clamp(16px, 2.4vh, 28px) clamp(20px, 3vw, 48px);
+  padding-top: calc(clamp(16px, 2.4vh, 28px) + var(--safe-top));
   background: var(--void, #05080d);
   color: var(--chalk, #e3ebf5);
   overflow: hidden;

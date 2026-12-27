@@ -42,7 +42,7 @@
 }
 
 .mp-veil {
-  position: absolute;
+  position: fixed;
   inset: 0;
   pointer-events: none;
   background:

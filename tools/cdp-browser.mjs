@@ -227,7 +227,7 @@ export async function waitFor(cdp, expression, timeoutMs, label) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-async function pressKey(cdp, key, code, keyCode) {
+export async function pressKey(cdp, key, code, keyCode) {
   for (const type of ['keyDown', 'keyUp']) {
     await cdp.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: keyCode });
   }

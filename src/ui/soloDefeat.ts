@@ -27,6 +27,8 @@ export class SoloDefeatDialog {
     dialog.id = 'solo-defeat';
     dialog.className = 'comic-dialog pl dialog-plate';
     dialog.setAttribute('aria-labelledby', 'solo-defeat-heading');
+    // Browsers let a second Esc past a prevented `cancel`; this attribute stops every one.
+    dialog.setAttribute('closedby', 'none');
     const shell = document.createElement('div');
     shell.className = 'dialog-chrome';
     const heading = document.createElement('h1');

@@ -795,6 +795,8 @@ export function frame(bindings: GameBindings, now: number): void {
         victory: isVictory,
       });
       if (signoff) audio.playAnnouncement?.(signoff, localFaction);
+      // A menu opened while the signal was being lost would be left behind the debrief.
+      if (live.dialogs.isAnyModalOpen()) live.dialogs.closeAll();
       live.dialogs.openEndgame(endgamePayload);
       if (live.dialogs.btnEndgameNewSeed?.hidden === false && !currentFront()) {
         newSeedRematch.prepare({ ...live.currentMatchOpts, ...live.dialogs.getSkirmishOptions() });

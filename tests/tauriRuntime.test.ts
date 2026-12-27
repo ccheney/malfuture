@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  getTauriTopInset,
   PUBLIC_WEB_ORIGIN,
   TAURI_UPDATE_PROGRESS_EVENT,
   TAURI_WINDOW_REFOCUS_EVENT,
@@ -143,6 +144,14 @@ test('createTauriApiFetch proxies allowlisted API requests (including binary rep
   const staticResp = await apiFetch('./assets/music/test.mp3');
   assert.equal(await staticResp.text(), 'asset-ok');
   assert.deepEqual(fallbackCalls, ['./assets/music/test.mp3']);
+});
+
+test('The camera housing inset is asked of the Mac app and is 0 everywhere else', async () => {
+  const scope = (inset: unknown) => ({ __TAURI_INTERNALS__: { invoke: async () => inset } });
+  assert.equal(await getTauriTopInset(scope(32)), 32);
+  assert.equal(await getTauriTopInset(scope(0)), 0);
+  assert.equal(await getTauriTopInset(scope(null)), 0);
+  assert.equal(await getTauriTopInset({}), 0);
 });
 
 test('Tauri fullscreen and external URL commands invoke expected Rust handlers', async () => {

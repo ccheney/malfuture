@@ -4613,6 +4613,15 @@ export class DialogsController {
   _installClosedByFallback(): void {
     if ('closedBy' in HTMLDialogElement.prototype) return;
 
+    // `cancel` does not bubble: capture it here for every dialog, whenever it is mounted.
+    document.addEventListener(
+      'cancel',
+      (e) => {
+        if (e.target instanceof HTMLDialogElement && e.target.getAttribute('closedby') === 'none') e.preventDefault();
+      },
+      listenerOptions(this, true)
+    );
+
     const isOutside = (e: PointerEvent, dialog: HTMLDialogElement): boolean => {
       const r = dialog.getBoundingClientRect();
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;

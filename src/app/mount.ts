@@ -138,6 +138,7 @@ import {
   getApiFetch,
   installTauriExternalLinkHandler,
   isTauriRuntime,
+  getTauriTopInset,
   listenTauriWindowRefocus,
 } from '../net/tauriRuntime.js';
 import {
@@ -231,9 +232,20 @@ import type { GameApp } from './gameApp.js';
 
 export let activeUserHudScale = 1;
 
+let topInset = 0;
+
 export function syncViewportUiScale(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
-  applyUiScaleToDocument(document, window.innerWidth, window.innerHeight, activeUserHudScale);
+  // The interface is laid out in what is left below the camera housing; see --safe-top in tokens.css
+  applyUiScaleToDocument(document, window.innerWidth, window.innerHeight - topInset, activeUserHudScale);
+}
+
+async function syncTopInset(): Promise<void> {
+  const inset = await getTauriTopInset().catch(() => 0);
+  if (inset === topInset) return;
+  topInset = inset;
+  document.documentElement.style.setProperty('--safe-top', `${inset}px`);
+  syncViewportUiScale();
 }
 
 export interface ProceduralOpts {
@@ -660,6 +672,7 @@ async function mountGame(app: GameApp) {
   if (isTauriRuntime()) {
     document.documentElement?.classList?.add('is-tauri');
     document.body?.classList?.add('is-tauri');
+    void syncTopInset();
   }
   app.own(installTauriExternalLinkHandler());
   installHardwareRtsCursors();
@@ -793,6 +806,7 @@ async function mountGame(app: GameApp) {
         live.inputRef?.resetInputState?.();
       }
       if (reason !== 'blurred') {
+        void syncTopInset();
         scheduleHardwareCursorRefresh();
       }
     }).then((unlisten) => app.own(unlisten));
@@ -1482,7 +1496,7 @@ async function mountGame(app: GameApp) {
     document.body?.classList?.remove('intro-active');
   };
 
-  /** Ends the intro at once. Only a forced path calls it (a loaded save, the test hook); no input does (#152). */
+  /** Ends the intro at once. Only what ends or replaces the match calls it (a surrender, a loaded save, the test hook); no other input does (#152). */
   const skipMatchIntro = (): boolean => finishMatchIntro(true);
 
   /**
@@ -3636,6 +3650,8 @@ async function mountGame(app: GameApp) {
   const handleSurrender = () => {
     if (!live.sim || !observerGate.canSurrender(Boolean(live.sim.gameOver))) return;
     const localTeam = getLocalTeam();
+    // The opening has no base left to play to, and its held clock would stop a spectator's match.
+    if (!netSession.isOnline()) skipMatchIntro();
     if (!dispatchCommand('surrender', {})) {
       live.sim.surrenderTeam?.(localTeam);
       syncDefeatedObserverMode();
@@ -5201,12 +5217,18 @@ async function mountGame(app: GameApp) {
       if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || live.dialogs.isAnyModalOpen()) return;
       const onBootSplash = Boolean(document.body?.classList?.contains('is-booting'));
       const onLobby = Boolean(document.body?.classList?.contains('in-lobby'));
-      const onLockedIntro = isMatchIntroInputLocked() || Boolean(live.sim?.isCinematicLocked?.());
+      const onIntro = isMatchIntroInputLocked();
+      const onLockedIntro = onIntro || Boolean(live.sim?.isCinematicLocked?.());
       const onBriefing = Boolean(live.observerHud?.briefingEl && !live.observerHud.briefingEl.hidden);
       if (onBootSplash || onLobby || onLockedIntro || onBriefing) {
         e.preventDefault();
         e.stopPropagation();
-        live.dialogs.openCommandMenu({ menuOnly: true });
+        // A solo player can leave the match from its first second. An online start waits for every player.
+        if (onIntro && !onLobby && !live.loadingScreenHoldsIntro && !netSession.isOnline()) {
+          live.hudRef?.cb.onOpenMenu?.();
+        } else {
+          live.dialogs.openCommandMenu({ menuOnly: true });
+        }
       }
     },
     app.events(true)

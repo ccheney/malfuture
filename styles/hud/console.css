@@ -4,12 +4,14 @@
   zoom: var(--ui-viewport-scale, 1);
   --ui-vw: var(--menu-vw, 100vw);
   --ui-vh: var(--menu-vh, 100vh);
+  --ui-top: calc(var(--safe-top) / var(--ui-viewport-scale, 1));
   overflow: hidden;
 }
 #settings-dialog,
 #command-menu-dialog {
   zoom: var(--ui-viewport-scale, 1);
-  max-height: calc(100vh / var(--ui-viewport-scale, 1) - 28px);
+  --ui-top: calc(var(--safe-top) / var(--ui-viewport-scale, 1));
+  max-height: calc((100vh - var(--safe-top)) / var(--ui-viewport-scale, 1) - 28px);
   overflow: hidden;
 }
 #settings-dialog .dialog-chrome,

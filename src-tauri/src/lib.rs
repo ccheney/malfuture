@@ -14,6 +14,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
 
+mod fullscreen;
 mod graphics;
 mod pqc;
 #[cfg(target_os = "macos")]
@@ -443,15 +444,19 @@ async fn install_update(
 
 #[tauri::command]
 fn toggle_fullscreen(window: WebviewWindow) -> Result<bool, String> {
-    let current = window.is_fullscreen().map_err(|e| e.to_string())?;
-    let next = !current;
-    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    let next = !fullscreen::is_on(&window).map_err(|e| e.to_string())?;
+    fullscreen::set(&window, next).map_err(|e| e.to_string())?;
     Ok(next)
 }
 
 #[tauri::command]
 fn is_fullscreen(window: WebviewWindow) -> Result<bool, String> {
-    window.is_fullscreen().map_err(|e| e.to_string())
+    fullscreen::is_on(&window).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn top_inset(window: WebviewWindow) -> f64 {
+    fullscreen::top_inset(&window)
 }
 
 #[tauri::command]
@@ -563,8 +568,19 @@ pub fn run() {
 
     let mut context = tauri::generate_context!();
     graphics::prefer_fast_chip(context.config_mut());
+    #[cfg(target_os = "macos")]
+    fullscreen::own_the_start(context.config_mut());
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(fullscreen::menu).on_menu_event(|app, event| {
+        if event.id() == fullscreen::MENU_ITEM {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = toggle_fullscreen(win);
+            }
+        }
+    });
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -574,8 +590,8 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 let locale = detect_system_locale();
                 let _ = win.set_title(localized_window_title(locale));
-                if !win.is_fullscreen().unwrap_or(false) {
-                    let _ = win.set_fullscreen(true);
+                if !fullscreen::is_on(&win).unwrap_or(false) {
+                    let _ = fullscreen::set(&win, true);
                 }
                 let _ = win.set_focus();
             }
@@ -592,6 +608,10 @@ pub fn run() {
             tauri::WindowEvent::Resized(_)
             | tauri::WindowEvent::Moved(_)
             | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                #[cfg(target_os = "macos")]
+                if let Some(win) = window.get_webview_window(window.label()) {
+                    let _ = fullscreen::refit(&win);
+                }
                 let _ = window.emit(WINDOW_REFOCUS_EVENT, "resized");
             }
             _ => {}
@@ -602,6 +622,7 @@ pub fn run() {
             install_update,
             toggle_fullscreen,
             is_fullscreen,
+            top_inset,
             get_system_locale,
             set_window_title,
             open_external_url,

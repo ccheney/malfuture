@@ -114,6 +114,9 @@
   --hud-scale: 1;
   --ui-vw: 100vw;
   --ui-vh: 100vh;
+  /* Height of the camera housing, and the same in the zoomed pixels of the HUD. */
+  --safe-top: 0px;
+  --ui-top: calc(var(--safe-top) / var(--hud-scale));
 }
 
 /* Locale-specific script stacks (OS-native CJK sans + Cyrillic system/geometric fallback) */
@@ -328,6 +331,60 @@ html.is-tauri #front-multiplayer,
 html.is-tauri #front-maps,
 html.is-tauri dialog {
   cursor: var(--rts-cursor-normal, default);
+}
+
+/* The Mac app covers the whole screen, camera housing included. Whatever hangs from the top edge starts
+   below the housing; the battlefield and full-screen backdrops run on beneath it. */
+#tactical-strip,
+.hud-status-chips,
+.top-left-hud,
+.hud-intel-column,
+#app > .expansion-hud-dock,
+#app > #ascendance-banner,
+.doomsday-stack,
+.hudv2-diplomacy-drawer,
+.holo-comms-panel,
+#command-sidebar,
+.build-tabs,
+body.observer-mode #alert-stack,
+.obs-scoreboard-toolbar,
+.obs-scoreboard-bar,
+.obs-caster-dock,
+.chud-rail,
+.chud-book-drawer,
+.campaign-archive-drawer {
+  margin-top: var(--ui-top);
+}
+
+.cataclysm-cinema-banner,
+.chud-arrival-banner,
+.chud-finale-bar,
+.chud-home-panel {
+  margin-top: var(--safe-top);
+}
+
+.boot-splash {
+  padding-top: var(--safe-top);
+}
+
+dialog:modal {
+  top: var(--ui-top);
+}
+
+/* The lobby starts below the housing too, but its top bars (and the fixed veils) reach the screen's edge. */
+.fs-tb::before,
+.maps-tb::before,
+.mp-topbar::before {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: var(--ui-top);
+  background: #05080d;
+}
+
+#match-setup .fs-tb::before {
+  background: #101d2c;
 }
 
 /* Native desktop app launches fullscreen with OS window controls; hide web fullscreen toggles. */

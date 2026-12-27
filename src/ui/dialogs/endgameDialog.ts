@@ -413,6 +413,9 @@ function renderEndgameStats(
     }
   }
 
+  // A finished match has nothing behind its debrief, so only the debrief's buttons close it. A replay can
+  // still be watched again from its own controls.
+  this.endgameDialog.setAttribute('closedby', isReplayPlayback ? 'closerequest' : 'none');
   this._markDialogOpened?.(this.endgameDialog);
   this.endgameDialog.showModal();
   // A previous debrief may still be scrolled down to its replay tools.
