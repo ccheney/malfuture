@@ -12,6 +12,6 @@ Movement now evaluates the squared components and square root in a fixed order, 
 
 ## Additional checks
 
-- Run `node tools/verify-session.mjs` to exercise guarded browser draws, all three solo defeat choices, lifecycle cleanup and lazy agent loading. Pass a loopback preview URL to check the production bundle without the development render guard.
+- Run `node tools/verify-session.mjs` to exercise guarded browser draws, all three solo defeat choices, lost and surrendered matches, lifecycle cleanup and lazy agent loading. `bun run verify:session` runs the same session on the production bundle in `dist`, without the development render guard. Always run it there too: shipped builds replace some modules, so a match can end well in development and freeze in production.
 - Run `bun tools/bench/ai-commands.mjs --check` and `bun tools/bench/path-requests.mjs --check` separately on an idle machine to check the AI and movement budgets.
 - See [multiplayer trust boundaries](multiplayer-trust.md) and [weapon selection measurements](selection-performance.md) for networking limits and tested hardware.

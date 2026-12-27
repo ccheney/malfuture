@@ -639,9 +639,10 @@ export function frame(bindings: GameBindings, now: number): void {
       (!netSession.isOnline() || netSession.isHost())
     );
     const front = currentFront();
-    const nextDistrict = nextOrbitalMap(endgameMapId);
+    // Builds without the campaign have no next district: asking for one there throws, so ask behind the front only
+    const nextDistrict = front && nextOrbitalMap(endgameMapId);
     const endgamePayload = {
-      ...(front
+      ...(front && nextDistrict
         ? {
             orbitalFront: {
               nextMapName: getLocalizedMapName(nextDistrict, MAPS[nextDistrict]?.name ?? nextDistrict),

@@ -19,13 +19,14 @@
     "verify:release": "node --test tools/release/desktop.test.mjs tools/release/small-update.test.mjs",
     "verify:shaders": "bun tools/verify-shaders.mjs",
     "verify:build": "vp build",
+    "verify:session": "node tools/verify-session.mjs --built",
     "cpd": "jscpd --summary",
     "balance": "bun tools/mirror-balance.mjs",
     "tauri": "bunx --bun tauri",
     "tauri:dev": "bunx --bun tauri dev",
     "tauri:build": "bunx --bun tauri build",
     "tauri:build:locale": "bun tools/build-tauri-locale.mjs",
-    "verify:all": "bun run check && bun run verify:release && bun run verify:shaders && bun run cpd && bun run test && bun run build"
+    "verify:all": "bun run check && bun run verify:release && bun run verify:shaders && bun run cpd && bun run test && bun run build && bun run verify:session"
   },
   "devDependencies": {
     "@moreplease/glslang": "^16.6.0-1",

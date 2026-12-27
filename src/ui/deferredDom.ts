@@ -49,13 +49,15 @@ export function uiQueryAll<T extends Element>(selector: string): T[] {
   return result;
 }
 
-export function mountView(key: string): void {
-  if (typeof document === 'undefined') return;
+/** True on the first visit: translating the view has then reset any live text written into it before. */
+export function mountView(key: string): boolean {
+  if (typeof document === 'undefined') return false;
   const views = templates();
   const template = views.get(key);
-  if (!template) return;
+  if (!template) return false;
   views.delete(key);
   const view = template.content.firstElementChild;
   template.replaceWith(template.content);
   if (view) applyDomTranslations(view);
+  return true;
 }

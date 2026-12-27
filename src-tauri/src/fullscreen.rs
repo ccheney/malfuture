@@ -19,7 +19,9 @@ pub fn set(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
     if !window.is_fullscreen()?
         && (mac::covers_screen(window) || on && mac::housing_height(window) > 0.0)
     {
-        return window.set_simple_fullscreen(on);
+        window.set_simple_fullscreen(on)?;
+        // The shadow comes with a light rim, which would run along the edges of the screen
+        return window.set_shadow(!on);
     }
     window.set_fullscreen(on)
 }

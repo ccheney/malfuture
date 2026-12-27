@@ -372,7 +372,7 @@
 }
 
 #match-setup .fs-tb {
-  padding: 0 24px;
+  padding: var(--bar-top) 24px 0;
   gap: 16px;
   background: linear-gradient(180deg, #101d2c, #070f1b);
 }
@@ -389,13 +389,13 @@
   flex: 1;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin: 0;
+  margin: calc(-1 * var(--bar-top)) 0 0;
   align-items: stretch;
   gap: 1px;
   min-width: 0;
 }
 #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
-  padding: 0 5px;
+  padding: var(--bar-top) 5px 0;
   flex-direction: row;
   align-items: center;
   justify-content: center;

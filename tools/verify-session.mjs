@@ -1,7 +1,11 @@
-// Exercise the actual clock and graphics pipeline. With a local preview URL,
-// validate the optimized bundle. Without one, also intercept development draws.
+// Exercise the actual clock and graphics pipeline. With --built (serves dist) or a local preview URL,
+// validate the optimized bundle. Without either, also intercept development draws.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
 import {
+  ROOT,
   cleanupSessionResources,
   findChromeBinary,
   getFreePort,
@@ -135,6 +139,18 @@ async function click(cdp, selector) {
   for (const type of ["mousePressed", "mouseReleased"])
     await cdp.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
 }
+// The setup screen is first shown here, with the choices of the match before it already filled in.
+async function verifyRememberedSetup(cdp) {
+  await click(cdp, "#btn-front-match-setup");
+  await waitFor(cdp, "document.getElementById('match-setup')?.checkVisibility()", 5000, "setup");
+  const shown = await cdp.eval(
+    "['lobby-preview-name','lobby-preview-badge','lobby-summary-pill'].map(id=>document.getElementById(id).textContent)",
+  );
+  assert.equal(shown[0], "Helios Commons");
+  assert.match(shown[1], /^6P/);
+  assert.match(shown[2], /Helios Commons/);
+  console.log("Remembered setup", shown[2]);
+}
 // Esc must not close the result of a match: nothing would be left on screen to restart or exit with.
 async function verifyResultStays(cdp, result) {
   const open = "[...document.querySelectorAll('dialog[open]')].map(d=>d.id)";
@@ -182,11 +198,32 @@ async function verifyLostBase(cdp) {
   await verifyResultStays(cdp, "endgame-dialog");
   console.log("Lost base endgame-dialog");
 }
-const url = process.argv[2];
-if (url) assert.ok(/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(url));
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", wasm: "application/wasm" };
+async function serveDist() {
+  const dist = path.join(ROOT, "dist");
+  const built = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, "http://localhost");
+    const file = path.join(dist, pathname === "/" ? "index.html" : decodeURIComponent(pathname));
+    try {
+      const body = await readFile(file);
+      response.setHeader("content-type", TYPES[path.extname(file).slice(1)] ?? "application/octet-stream");
+      response.end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  // Leaves with this process
+  built.unref();
+  await new Promise((resolve) => built.listen(0, "127.0.0.1", resolve));
+  return `http://127.0.0.1:${built.address().port}`;
+}
+let url = process.argv[2];
+const serveBuilt = url === "--built";
+if (url && !serveBuilt) assert.ok(/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(url));
 let tab, server;
 try {
   if (!url) server = await startViteDevServer(await getFreePort());
+  if (serveBuilt) url = await serveDist();
   tab = await launchChromeCdp(findChromeBinary(), 1440, 900);
   const { cdp } = tab;
   const errors = [];
@@ -214,6 +251,7 @@ try {
     false,
   );
   await verifySoloDefeat(cdp);
+  await verifyRememberedSetup(cdp);
   await verifySurrenderFromIntro(cdp);
   await verifyLostBase(cdp);
   const before = await cdp.eval("observerCount()");

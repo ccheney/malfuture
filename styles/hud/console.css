@@ -5,6 +5,8 @@
   --ui-vw: var(--menu-vw, 100vw);
   --ui-vh: var(--menu-vh, 100vh);
   --ui-top: calc(var(--safe-top) / var(--ui-viewport-scale, 1));
+  /* The bars leave 8px above their buttons: that much of the housing needs no extra room */
+  --bar-top: max(0px, var(--ui-top) - 8px);
   overflow: hidden;
 }
 #settings-dialog,

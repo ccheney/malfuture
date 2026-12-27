@@ -114,9 +114,11 @@
   --hud-scale: 1;
   --ui-vw: 100vw;
   --ui-vh: 100vh;
-  /* Height of the camera housing, and the same in the zoomed pixels of the HUD. */
+  /* Height of the camera housing, and the same in the zoomed pixels of the HUD. Nothing in the HUD sits
+     closer than 10px to the top, so it moves down by 8px less and still clears the housing. */
   --safe-top: 0px;
   --ui-top: calc(var(--safe-top) / var(--hud-scale));
+  --hud-top: max(0px, var(--ui-top) - 8px);
 }
 
 /* Locale-specific script stacks (OS-native CJK sans + Cyrillic system/geometric fallback) */
@@ -353,7 +355,7 @@ body.observer-mode #alert-stack,
 .chud-rail,
 .chud-book-drawer,
 .campaign-archive-drawer {
-  margin-top: var(--ui-top);
+  margin-top: var(--hud-top);
 }
 
 .cataclysm-cinema-banner,
@@ -371,20 +373,16 @@ dialog:modal {
   top: var(--ui-top);
 }
 
-/* The lobby starts below the housing too, but its top bars (and the fixed veils) reach the screen's edge. */
-.fs-tb::before,
-.maps-tb::before,
-.mp-topbar::before {
-  content: '';
-  position: fixed;
-  z-index: -1;
-  inset: 0 0 auto;
-  height: var(--ui-top);
-  background: #05080d;
+/* The lobby covers the housing's strip as well. Its top bars run up to the screen's edge and keep their
+   contents below the housing (--bar-top); what the menu hangs from the top starts lower. */
+#skirmish-dialog[data-front-view]:modal {
+  top: 0;
+  height: calc(var(--ui-vh) + var(--ui-top));
+  max-height: none;
 }
 
-#match-setup .fs-tb::before {
-  background: #101d2c;
+#front-menu :is(.fm-wm, .fm-tr, .fm-ml, .fm-brief) {
+  margin-top: var(--ui-top);
 }
 
 /* Native desktop app launches fullscreen with OS window controls; hide web fullscreen toggles. */

@@ -1571,7 +1571,9 @@ export class DialogsController {
     if (view === 'maps' && prev !== 'maps') {
       this._captureMapBrowserSnapshot();
     }
+    const firstVisit = mountView(view);
     const next = this.frontViewHost ? this.frontViewHost.showView(view) : view;
+    if (firstVisit) this._renderLobbyAll();
     if (prev === 'maps' && next !== 'maps') {
       this._cancelCardQueue();
     }
