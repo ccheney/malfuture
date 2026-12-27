@@ -1,9 +1,9 @@
-//! Small Mac updates: rebuild the next signed package from the app that is already here.
+//! Small updates: rebuild the next signed package from the app that is already here.
 //!
 //! `tools/release/small-update.mjs` writes one file per release. It describes the new
 //! package as runs of old data, each found by the length and CRC-32 of one piece inside
 //! it, and carries only the data that the release before it lacks. The runs are looked up
-//! in this app's own bundle, so its version does not matter as long as all are found.
+//! in this app's own files, so its version does not matter as long as all are found.
 //!
 //! Nothing in that file is trusted. The rebuilt package goes through the updater's own
 //! `install`, which checks it against the public key in the app before it touches
@@ -11,8 +11,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Write};
-use std::os::unix::fs::FileExt;
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -29,7 +28,7 @@ const COPY: u32 = 1 << 31;
 const BUFFER: usize = 1024 * 1024;
 const MAX_SMALL_UPDATE: usize = 64 * 1024 * 1024;
 const MAX_RECIPE: u64 = 16 * 1024 * 1024;
-const PACKAGE_SUFFIX: &str = ".app.tar.gz";
+const PACKAGE_SUFFIXES: [&str; 3] = [".app.tar.gz", "-setup.exe", ".AppImage"];
 const SMALL_SUFFIX: &str = ".small-update";
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -37,8 +36,8 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 pub enum Failure {
     /// Nothing changed on disk. Download the full package.
     UseFullPackage(BoxError),
-    /// The player refused the administrator prompt, or the old app could not be put back.
-    /// Another download would not help.
+    /// The player refused the administrator prompt, the folder of the app cannot be written,
+    /// or the old app could not be put back. Another download would not help.
     Stop(tauri_plugin_updater::Error),
 }
 
@@ -161,12 +160,17 @@ struct Installed {
 }
 
 impl Installed {
-    fn read(contents: &Path) -> io::Result<Self> {
+    /// Read a file, or all files in a folder.
+    fn read(app: &Path) -> io::Result<Self> {
         let mut installed = Self {
             files: Vec::new(),
             pieces: HashMap::new(),
         };
-        let mut dirs = vec![contents.to_path_buf()];
+        if app.is_file() {
+            installed.add(File::open(app)?)?;
+            return Ok(installed);
+        }
+        let mut dirs = vec![app.to_path_buf()];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(dir)? {
                 let entry = entry?;
@@ -223,16 +227,18 @@ impl Installed {
             .copied()
             .flatten()
             .ok_or_else(missing)?;
-        let mut at = at.checked_sub(u64::from(back)).ok_or_else(missing)?;
+        let mut file = &self.files[file];
+        file.seek(SeekFrom::Start(
+            at.checked_sub(u64::from(back)).ok_or_else(missing)?,
+        ))?;
         let mut left = len as usize;
         let mut found = crc32fast::Hasher::new();
         while left > 0 {
             let part = left.min(buffer.len());
             let part = &mut buffer[..part];
-            self.files[file].read_exact_at(part, at)?;
+            file.read_exact(part)?;
             found.update(part);
             out(part)?;
-            at += part.len() as u64;
             left -= part.len();
         }
         if found.finalize() == crc {
@@ -261,7 +267,6 @@ impl Installed {
 
     fn rebuild(&self, recipe: &Recipe, fresh: &[u8], out: &mut impl Write) -> io::Result<()> {
         let mut fresh = brotli_decompressor::Decompressor::new(fresh, 64 * 1024);
-        let mut package = StoredGzip::new(out, recipe.size)?;
         let mut buffer = vec![0; BUFFER];
         for step in &recipe.steps {
             match *step {
@@ -271,16 +276,14 @@ impl Installed {
                     back,
                     crc,
                 } => {
-                    self.copy((len, piece, back, crc), &mut buffer, |part| {
-                        package.write(part)
-                    })?;
+                    self.copy((len, piece, back, crc), &mut buffer, |part| out.write_all(part))?;
                 }
                 Step::Fresh { len } => {
                     let mut left = len as usize;
                     while left > 0 {
                         let part = left.min(BUFFER);
                         fresh.read_exact(&mut buffer[..part])?;
-                        package.write(&buffer[..part])?;
+                        out.write_all(&buffer[..part])?;
                         left -= part;
                     }
                 }
@@ -289,7 +292,18 @@ impl Installed {
         if fresh.read(&mut buffer[..1])? != 0 {
             return Err(invalid("more data than the recipe uses"));
         }
-        package.finish()
+        out.flush()
+    }
+
+    /// Rebuild the package in the form that the release signed.
+    fn package(&self, recipe: &Recipe, fresh: &[u8], out: &mut impl Write) -> io::Result<()> {
+        if cfg!(target_os = "macos") {
+            let mut archive = StoredGzip::new(out, recipe.size)?;
+            self.rebuild(recipe, fresh, &mut archive)?;
+            archive.finish()
+        } else {
+            self.rebuild(recipe, fresh, out)
+        }
     }
 }
 
@@ -317,25 +331,6 @@ impl<'a, W: Write> StoredGzip<'a, W> {
         })
     }
 
-    fn write(&mut self, mut data: &[u8]) -> io::Result<()> {
-        self.crc.update(data);
-        while !data.is_empty() {
-            let (now, later) = data.split_at(data.len().min(Self::BLOCK - self.block.len()));
-            self.block.extend_from_slice(now);
-            data = later;
-            self.left -= now.len() as u32;
-            if self.block.len() == Self::BLOCK || self.left == 0 {
-                let len = self.block.len() as u16;
-                self.out.write_all(&[u8::from(self.left == 0)])?;
-                self.out.write_all(&len.to_le_bytes())?;
-                self.out.write_all(&(!len).to_le_bytes())?;
-                self.out.write_all(&self.block)?;
-                self.block.clear();
-            }
-        }
-        Ok(())
-    }
-
     fn finish(self) -> io::Result<()> {
         self.out.write_all(&self.crc.finalize().to_le_bytes())?;
         self.out.write_all(&self.size.to_le_bytes())?;
@@ -343,22 +338,58 @@ impl<'a, W: Write> StoredGzip<'a, W> {
     }
 }
 
+impl<W: Write> Write for StoredGzip<'_, W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let data = &data[..data.len().min(Self::BLOCK - self.block.len())];
+        self.crc.update(data);
+        self.block.extend_from_slice(data);
+        self.left -= data.len() as u32;
+        if self.block.len() == Self::BLOCK || self.left == 0 {
+            let len = self.block.len() as u16;
+            self.out.write_all(&[u8::from(self.left == 0)])?;
+            self.out.write_all(&len.to_le_bytes())?;
+            self.out.write_all(&(!len).to_le_bytes())?;
+            self.out.write_all(&self.block)?;
+            self.block.clear();
+        }
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+}
+
 /// `…/MALFUTURE-macos-arm64.app.tar.gz` has its small update beside it.
 fn small_update_url(package: &Url) -> Option<Url> {
-    let path = package.path().strip_suffix(PACKAGE_SUFFIX)?;
+    let path = PACKAGE_SUFFIXES
+        .iter()
+        .find_map(|suffix| package.path().strip_suffix(suffix))?;
     let mut url = package.clone();
     url.set_path(&format!("{path}{SMALL_SUFFIX}"));
     Some(url)
 }
 
-fn installed_contents() -> io::Result<PathBuf> {
-    let executable = std::env::current_exe()?;
-    executable
+/// What the release compares: the contents of the app on a Mac, the program on Windows,
+/// and on Linux the AppImage, the one file that the player has.
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn installed_app(app: &AppHandle) -> io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    return tauri::Manager::env(app)
+        .appimage
+        .map(PathBuf::from)
+        .ok_or_else(|| invalid("not running from an AppImage"));
+
+    #[cfg(windows)]
+    return std::env::current_exe();
+
+    #[cfg(target_os = "macos")]
+    return std::env::current_exe()?
         .ancestors()
         .nth(2)
         .filter(|dir| dir.ends_with("Contents"))
         .map(Path::to_path_buf)
-        .ok_or_else(|| invalid("not running from an app bundle"))
+        .ok_or_else(|| invalid("not running from an app bundle"));
 }
 
 struct Download<'a, P: FnMut(usize, Option<u64>)> {
@@ -392,6 +423,7 @@ pub async fn install<P: FnMut(usize, Option<u64>)>(
     mut on_chunk: P,
     on_download_finish: impl FnOnce(),
 ) -> Result<(), Failure> {
+    let path = installed_app(app)?;
     let url = small_update_url(&update.download_url)
         .ok_or_else(|| invalid("the package has another name"))?;
     let response = reqwest::Client::builder()
@@ -421,7 +453,7 @@ pub async fn install<P: FnMut(usize, Option<u64>)>(
 
     // Look for the runs before downloading the rest, which may be of no use here.
     let (installed, recipe) = tauri::async_runtime::spawn_blocking(move || {
-        let installed = Installed::read(&installed_contents()?)?;
+        let installed = Installed::read(&path)?;
         installed.check(&recipe)?;
         Ok::<_, io::Error>((installed, recipe))
     })
@@ -437,10 +469,10 @@ pub async fn install<P: FnMut(usize, Option<u64>)>(
         .ok_or_else(|| invalid("the release is no longer an update"))?;
     rebuilt.signature = recipe.signature.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        // The file has no name, so nothing else can open it and it cannot be left behind.
+        // Nothing else can open this file, and the system removes it with its last user.
         let mut file = tempfile::tempfile()?;
         let mut out = BufWriter::with_capacity(1024 * 1024, &mut file);
-        installed.rebuild(&recipe, &data[head_end..], &mut out)?;
+        installed.package(&recipe, &data[head_end..], &mut out)?;
         drop(out);
         drop((installed, data));
         // SAFETY: only this function can reach the file, and it does not write to it again.
@@ -452,9 +484,9 @@ pub async fn install<P: FnMut(usize, Option<u64>)>(
 }
 
 fn after_install(error: tauri_plugin_updater::Error) -> Failure {
-    use tauri_plugin_updater::Error::{Io, PreviousAppNotRestored};
+    use tauri_plugin_updater::Error::{Io, PreviousAppNotRestored, TempDirNotOnSameMountPoint};
     match error {
-        PreviousAppNotRestored(_) => Failure::Stop(error),
+        PreviousAppNotRestored(_) | TempDirNotOnSameMountPoint => Failure::Stop(error),
         Io(ref io) if io.kind() == io::ErrorKind::PermissionDenied => Failure::Stop(error),
         _ => Failure::UseFullPackage(error.into()),
     }
@@ -482,6 +514,7 @@ mod tests {
             std::fs::create_dir(&sub).unwrap();
             std::fs::write(sub.join("file"), data).unwrap();
         }
+        #[cfg(unix)]
         std::os::unix::fs::symlink("/", dir.path().join("link")).unwrap();
         Installed::read(dir.path()).unwrap()
     }
@@ -495,8 +528,13 @@ mod tests {
         Ok(out)
     }
 
-    fn digest(data: &[u8]) -> String {
-        Sha256::digest(data)
+    /// The digest of the package in the form that a Mac installs.
+    fn digest(package: &[u8]) -> String {
+        let mut archive = Vec::new();
+        let mut out = StoredGzip::new(&mut archive, package.len() as u32).unwrap();
+        out.write_all(package).unwrap();
+        out.finish().unwrap();
+        Sha256::digest(archive)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect()
@@ -526,6 +564,25 @@ mod tests {
             digest(&rebuild(&installed(&[mixed]), FIXTURE).unwrap()),
             DIGEST
         );
+    }
+
+    #[test]
+    fn one_file_is_enough_and_the_package_has_the_form_of_this_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game");
+        let mut data = noise(0..12_000);
+        data.extend(noise(20_000..21_000));
+        std::fs::write(&path, data).unwrap();
+        let app = Installed::read(&path).unwrap();
+        let plain = rebuild(&app, FIXTURE).unwrap();
+        assert_eq!(digest(&plain), DIGEST);
+        let (recipe, fresh) = fixture();
+        let mut package = Vec::new();
+        app.package(&recipe, fresh, &mut package).unwrap();
+        let archive = package.starts_with(&[0x1f, 0x8b]);
+        assert_eq!(archive, cfg!(target_os = "macos"));
+        assert_eq!(package == plain, !archive);
+        assert!(Installed::read(&dir.path().join("none")).is_err());
     }
 
     #[test]
@@ -610,6 +667,14 @@ mod tests {
             url("https://example.com/v2/MALFUTURE-macos-arm64.app.tar.gz").as_deref(),
             Some("https://example.com/v2/MALFUTURE-macos-arm64.small-update")
         );
+        assert_eq!(
+            url("https://example.com/MALFUTURE-windows-x64-setup.exe").as_deref(),
+            Some("https://example.com/MALFUTURE-windows-x64.small-update")
+        );
+        assert_eq!(
+            url("https://example.com/MALFUTURE-linux-x64.AppImage").as_deref(),
+            Some("https://example.com/MALFUTURE-linux-x64.small-update")
+        );
         assert_eq!(url("https://example.com/MALFUTURE.dmg"), None);
     }
 
@@ -618,6 +683,7 @@ mod tests {
         use tauri_plugin_updater::Error;
         let stops = |error| matches!(after_install(error), Failure::Stop(_));
         assert!(stops(Error::PreviousAppNotRestored(PathBuf::new())));
+        assert!(stops(Error::TempDirNotOnSameMountPoint));
         assert!(stops(Error::Io(io::ErrorKind::PermissionDenied.into())));
         assert!(!stops(Error::Io(io::ErrorKind::StorageFull.into())));
         assert!(!stops(Error::MissingSignedVersion));

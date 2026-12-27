@@ -1,8 +1,8 @@
-// A small update rebuilds a signed Mac package from files the player already has.
+// A small update rebuilds a signed package from files the player already has.
 // Media keeps its bytes between releases but moves inside the executable, because the
 // linker orders it anew each time. So the file describes the new package as runs of old
 // data, each found by the length and CRC-32 of one piece inside it, and carries only the
-// data that the previous release lacks. The app looks the runs up in its own bundle,
+// data that the previous release lacks. The app looks the runs up in its own files,
 // whatever version it is, and checks the result against the updater key.
 // src-tauri/src/small_update.rs reads this format. Both cut data at the same places.
 import { execFileSync } from 'node:child_process';
@@ -11,7 +11,8 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'no
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync, constants, crc32, gunzipSync } from 'node:zlib';
-import { verifyBundleSignature } from './signed-bundle.mjs';
+import { programs } from './appimage.mjs';
+import { signPackage, verifyBundleSignature } from './signed-bundle.mjs';
 
 const MAGIC = 'MFSMALL1';
 const MIN_PIECE = 64;
@@ -25,6 +26,8 @@ const COPY = 0x80000000;
 const END_MARGIN = 16;
 const OPEN_MARGIN = 256;
 export const MAX_SMALL_UPDATE = 64 * 1024 * 1024;
+// Compressing takes minutes per 100 MB, and scripts and media hardly shrink.
+const MAX_FRESH = 2 * MAX_SMALL_UPDATE;
 
 const GEAR = Uint32Array.from({ length: 256 }, (_, byte) =>
   createHash('sha256').update(Uint8Array.of(byte)).digest().readUInt32LE(0)
@@ -106,38 +109,62 @@ const BOUNDARIES = [
   '/version.json',
   "'sha256-",
 ];
+const SCRIPT = /\.(?:js|css|html|json)$/;
 
-/** The parts of a package that hold one embedded file each, from its name to the next name. */
-function embeddedFiles(tar) {
-  const starts = [];
+/**
+ * Tauri embeds each file as a brotli stream, which marks its own end. The Linux linker keeps
+ * names of 16 or 32 bytes elsewhere, so a file can follow another one without a name.
+ */
+function* streams(target, { name, data: start, end }) {
+  let data = start;
+  try {
+    while (name && data < end) {
+      const { buffer, engine } = brotliDecompressSync(target.subarray(data, end), { info: true });
+      const size = engine.bytesWritten;
+      yield { data, end: data + size, script: data === start ? SCRIPT.test(name) : size < buffer.length * 0.9 };
+      data += size;
+    }
+  } catch {
+    // Other data, up to the next name.
+  }
+  if (data < end) yield { data, end, script: data === start && SCRIPT.test(name) };
+}
+
+/**
+ * The parts of a package that hold one embedded file each, without its name. An AppImage has
+ * system libraries behind the game, which do not belong to its last file.
+ */
+function embeddedFiles(target) {
+  const starts = programs(target).flatMap(({ start, end }) => [start, end]);
   for (const text of BOUNDARIES) {
-    for (let at = tar.indexOf(text); at >= 0; at = tar.indexOf(text, at + 1)) starts.push(at);
+    for (let at = target.indexOf(text); at >= 0; at = target.indexOf(text, at + 1)) starts.push(at);
   }
   starts.sort((a, b) => a - b);
-  return [0, ...starts].map((start, i) => {
-    const end = starts[i] ?? tar.length;
-    const name = /^\/[\w@./-]+\.[a-z0-9]+/.exec(tar.toString('latin1', start, Math.min(start + 256, end)))?.[0] ?? '';
-    return { name, data: start + name.length, end };
+  return [0, ...starts].flatMap((start, i) => {
+    const end = starts[i] ?? target.length;
+    const name = /^\/[\w@./-]+\.[a-z0-9]+/.exec(target.toString('latin1', start, Math.min(start + 256, end)))?.[0] ?? '';
+    return [...streams(target, { name, data: start + name.length, end })];
   });
 }
 
 /**
  * Media stays the same for many releases, code for one or two at best. A run of code would
  * save little and would shut out every app older than the previous release. Scripts are
- * embedded compressed and show by their name, machine code by the fact that it compresses.
+ * embedded compressed and show by their name, or without one by how much they shrank.
+ * Machine code shows by the fact that it still compresses.
  */
-const isMedia = (name, run) =>
-  !/\.(?:js|css|html|json)$/.test(name) &&
+const isMedia = ({ script }, run) =>
+  !script &&
   brotliCompressSync(run, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }).length > run.length * 0.98;
 
 /** Runs of equal bytes, each inside one embedded file and grown from a piece that both releases have. */
-function findRuns(oldFiles, tar) {
+function findRuns(oldFiles, target) {
   const index = indexPieces(oldFiles);
-  const files = embeddedFiles(tar);
+  const files = embeddedFiles(target);
   const runs = [];
   let at = 0;
   let current = 0;
-  for (const piece of pieces(tar)) {
+  for (const piece of pieces(target)) {
     const pieceEnd = at + piece.length;
     while (files[current].end <= at) current++;
     const file = files[current];
@@ -149,7 +176,7 @@ function findRuns(oldFiles, tar) {
       if (old.file === last.old && old.at - at === last.shift) last.marks.push({ piece, at });
     } else if (old && piece.equals(old.file.subarray(old.at, old.at + piece.length))) {
       const shift = old.at - at;
-      const same = (i) => tar[i] === old.file[i + shift];
+      const same = (i) => target[i] === old.file[i + shift];
       const floor = Math.max(file.data, last?.end ?? 0, -shift);
       const limit = Math.min(file.end, old.file.length - shift);
       let start = at;
@@ -161,7 +188,7 @@ function findRuns(oldFiles, tar) {
     at = pieceEnd;
   }
   return runs.flatMap(({ file, start, end, marks }) => {
-    if (!isMedia(file.name, tar.subarray(start, end))) return [];
+    if (!isMedia(file, target.subarray(start, end))) return [];
     if (start !== file.data) start += OPEN_MARGIN;
     end -= end === file.end ? END_MARGIN : OPEN_MARGIN;
     const inside = marks.filter((mark) => mark.at >= start && mark.at + mark.piece.length <= end);
@@ -171,23 +198,25 @@ function findRuns(oldFiles, tar) {
   });
 }
 
-export function encodeSmallUpdate(oldFiles, tar, signature) {
-  const recipe = [u32(Buffer.byteLength(signature)), Buffer.from(signature), u32(tar.length)];
+export function encodeSmallUpdate(oldFiles, target, signature) {
+  const recipe = [u32(Buffer.byteLength(signature)), Buffer.from(signature), u32(target.length)];
   const fresh = [];
   let done = 0;
   const carry = (end) => {
     if (end === done) return;
-    fresh.push(tar.subarray(done, end));
+    fresh.push(target.subarray(done, end));
     recipe.push(u32(end - done));
   };
-  for (const { piece, at, start, end } of findRuns(oldFiles, tar)) {
+  for (const { piece, at, start, end } of findRuns(oldFiles, target)) {
     carry(start);
     recipe.push(
-      u32(COPY | (end - start), piece.length, crc32(piece), at - start, crc32(tar.subarray(start, end)))
+      u32(COPY | (end - start), piece.length, crc32(piece), at - start, crc32(target.subarray(start, end)))
     );
     done = end;
   }
-  carry(tar.length);
+  carry(target.length);
+  const amount = fresh.reduce((sum, data) => sum + data.length, 0);
+  if (amount > MAX_FRESH) throw new Error('Too much changed: ' + amount + ' bytes');
   const pack = (data) =>
     brotliCompressSync(data, {
       params: { [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: data.length },
@@ -196,7 +225,7 @@ export function encodeSmallUpdate(oldFiles, tar, signature) {
   return Buffer.concat([Buffer.from(MAGIC), u32(head.length), head, pack(Buffer.concat(fresh))]);
 }
 
-/** Rebuild the tar the way the app does. The release checks its own work with this before uploading. */
+/** Rebuild the package the way the app does. The release checks its own work with this before uploading. */
 export function applySmallUpdate(oldFiles, update) {
   if (update.toString('latin1', 0, 8) !== MAGIC) throw new Error('Not a small update');
   const headEnd = 12 + update.readUInt32LE(8);
@@ -224,9 +253,9 @@ export function applySmallUpdate(oldFiles, update) {
       used += length;
     }
   }
-  const tar = Buffer.concat(parts);
-  if (tar.length !== size || used !== fresh.length) throw new Error('The rebuilt package has the wrong size');
-  return { signature, tar };
+  const target = Buffer.concat(parts);
+  if (target.length !== size || used !== fresh.length) throw new Error('The rebuilt package has the wrong size');
+  return { signature, target };
 }
 
 /** The app refuses a rebuilt package whose signature does not name the announced version. */
@@ -235,21 +264,42 @@ function signedVersion(signature) {
   return /(?:^trusted comment: |\t)version:(\S+)/.exec(comment)?.[1];
 }
 
-/** Sign the rebuilt form of a package and write the small update, or throw and write nothing. */
-export async function makeSmallUpdate({ oldPackage, newPackage, output, publicKey, version, sign }) {
-  const work = mkdtempSync(join(dirname(resolve(output)), '.small-update-'));
-  try {
+/** The program that a Windows installer puts on the player's computer. The installer itself is not kept. */
+function unpackSetup(path, folder) {
+  execFileSync('7z', ['e', '-y', '-o' + folder, path, 'malfuture.exe'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  return readFileSync(join(folder, 'malfuture.exe'));
+}
+
+/**
+ * What the app finds on the player's computer, what it rebuilds from that, and the signature
+ * of the result. On Windows and Linux the result is the published package. A Mac package is
+ * compressed, which the app cannot repeat exactly, so its uncompressed form is signed apart.
+ */
+async function readPackages({ oldPackage, newPackage, work, publicKey, sign, unpack }) {
+  if (newPackage.endsWith('.app.tar.gz')) {
     const tar = gunzipSync(readFileSync(newPackage));
     const stored = join(work, basename(newPackage));
     writeFileSync(stored, storedGzip(tar));
     const signature = sign(stored);
     await verifyBundleSignature(stored, signature, publicKey);
+    return { oldFiles: [...tarFiles(gunzipSync(readFileSync(oldPackage)))], target: tar, signature };
+  }
+  const signature = readFileSync(newPackage + '.sig', 'utf8').trim();
+  await verifyBundleSignature(newPackage, signature, publicKey);
+  const old = newPackage.endsWith('-setup.exe') ? unpack(oldPackage, work) : readFileSync(oldPackage);
+  return { oldFiles: [old], target: readFileSync(newPackage), signature };
+}
+
+/** Write the small update from one package to the next, or throw and write nothing. */
+export async function makeSmallUpdate({ output, version, unpack = unpackSetup, ...packages }) {
+  const work = mkdtempSync(join(dirname(resolve(output)), '.small-update-'));
+  try {
+    const { oldFiles, target, signature } = await readPackages({ ...packages, work, unpack });
     if (signedVersion(signature) !== version) throw new Error('The signature does not name version ' + version);
-    const oldFiles = [...tarFiles(gunzipSync(readFileSync(oldPackage)))];
-    const update = encodeSmallUpdate(oldFiles, tar, signature);
+    const update = encodeSmallUpdate(oldFiles, target, signature);
     if (update.length > MAX_SMALL_UPDATE) throw new Error('Too much changed: ' + update.length + ' bytes');
     const rebuilt = applySmallUpdate(oldFiles, update);
-    if (rebuilt.signature !== signature || !rebuilt.tar.equals(tar)) throw new Error('The small update is wrong');
+    if (rebuilt.signature !== signature || !rebuilt.target.equals(target)) throw new Error('The small update is wrong');
     const done = join(work, 'done');
     writeFileSync(done, update);
     renameSync(done, output);
@@ -262,18 +312,13 @@ export async function makeSmallUpdate({ oldPackage, newPackage, output, publicKe
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const [oldPackage, newPackage, output] = process.argv.slice(2);
   const { version, plugins } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
-  const sign = (path) => {
-    // The key comes from the environment, as it does for `tauri bundle`.
-    execFileSync('bunx', ['--bun', 'tauri', 'signer', 'sign', '--app-version', version, path], { stdio: 'inherit' });
-    return readFileSync(path + '.sig', 'utf8').trim();
-  };
   const size = await makeSmallUpdate({
     oldPackage,
     newPackage,
     output,
     publicKey: plugins.updater.pubkey,
     version,
-    sign,
+    sign: signPackage,
   });
   console.log('Small update: ' + size + ' bytes');
 }

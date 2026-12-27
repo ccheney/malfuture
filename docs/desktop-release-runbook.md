@@ -14,7 +14,7 @@ Pushing a `v*` tag starts [Release (Web + Desktop)](../.github/workflows/desktop
 
 Windows and Linux start alongside the Studio. Only the Studio compiles Mac executables. It runs Tauri with `--no-bundle` and sends a single lossless Zstandard archive. A 1 GiB window lets adjacent executables share identical embedded media. The two Mac jobs extract only their files, check the SHA-256 hashes and architectures, then run `tauri bundle`. Apple Developer ID signing, app and DMG notarization, stapling, Gatekeeper checks and updater signing stay on hosted runners. The release workflow passes no signing keys to the Studio.
 
-Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets, plus the small Mac updates that exist, before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
+Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets, plus the small updates that exist, before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
 
 The schedule and release checks live in [desktop.mjs](../tools/release/desktop.mjs). Use `bun run verify:release` to test the worker allocation, job guard, manifests, checksums and failure cases locally. Run `actionlint` from the repository root with ShellCheck installed to validate both workflows.
 
@@ -68,21 +68,31 @@ The shared updater endpoint is `https://github.com/ccheney/malfuture/releases/la
 3. Whenever the window regains focus or returns to a non-gameplay screen (rate-limited to once every 30 seconds).
 4. Never during an active match or replay playback.
 
-When `latest.json` advertises a version newer than the running binary and the Ed25519 signature matches `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, the app surfaces the `UPDATE vX.Y.Z READY` chip. Clicking `UPDATE` downloads the signed archive (on a Mac, first [a small update](#small-mac-updates)), verifies the signature, swaps the bundle, and restarts the app.
+When `latest.json` advertises a version newer than the running binary and the Ed25519 signature matches `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, the app surfaces the `UPDATE vX.Y.Z READY` chip. Clicking `UPDATE` downloads the signed package (first [a small update](#small-updates)), verifies the signature, installs it, and restarts the app.
 
-### Small Mac updates
+### Small updates
 
-Nearly all of a package is media that the previous release already had. Each Mac packaging job therefore also makes `MALFUTURE-macos-<arch>.small-update` with [small-update.mjs](../tools/release/small-update.mjs), about 10 MB instead of 490 MB. It downloads the package of the latest public release, finds the media that both packages contain, and stores the rest: code, scripts, new media and the Apple signature.
+Nearly all of a package is media that the previous release already had. Each packaging job therefore also makes `MALFUTURE-<platform>.small-update` with [small-update.mjs](../tools/release/small-update.mjs), about 10 MB instead of 500 to 600 MB. It downloads the package of the latest public release, finds the media that both packages contain, and stores the rest: code, scripts, new media and signatures.
 
-The app ([small_update.rs](../src-tauri/src/small_update.rs)) looks for that file beside the package named in `latest.json`. It finds the unchanged media in its own bundle by content, so an app that is several releases behind can use the same file while it has all of that media. It rebuilds the package as gzip without compression, because compressed output differs between gzip libraries. The job signs that exact form with the updater key and the version. The app hands the rebuilt package to `tauri-plugin-updater`, which checks the signature with the public key in the app before it replaces anything.
+The app ([small_update.rs](../src-tauri/src/small_update.rs)) looks for that file beside the package named in `latest.json`. It finds the unchanged media in its own files by content, so an app that is several releases behind can use the same file while it has all of that media. It hands the rebuilt package to `tauri-plugin-updater`, which checks the signature with the public key in the app before it replaces anything.
+
+The app can only rebuild data that is stored as it is, because compressed output differs between libraries. Each system gets there in its own way:
+
+| System | Old data comes from | The app rebuilds | Signature |
+| --- | --- | --- | --- |
+| macOS | the files in the app bundle | the `.app.tar.gz` as gzip without compression | The job signs that form with the updater key and the version. |
+| Windows | the installed `malfuture.exe` | the published `-setup.exe` | the published `.sig` |
+| Linux | the AppImage | the published `.AppImage` | the published `.sig` |
+
+For this the Windows setup is not compressed (`bundle.windows.nsis.compression` in [tauri.release.conf.json](../src-tauri/tauri.release.conf.json)), and [appimage.mjs](../tools/release/appimage.mjs) packs the AppImage again with the game program uncompressed and signs it. Both packages are 2 to 3% larger for it, as the media inside is compressed already. The `.msi`, `.deb` and `.rpm` files are not affected. A game installed from the `.msi` also uses the small update, but its setup first asks to remove the old installation. A game installed from the `.deb` or `.rpm` cannot update itself: `latest.json` offers it the AppImage, which the updater refuses.
 
 The small update is optional on both sides:
 
 - The packaging step may fail. The release is then published without the file. It makes no file either when the file would be larger than 64 MB.
 - The publisher removes a small update from the draft when it is damaged or left over from an earlier attempt.
-- The app downloads the full package when the file is missing, damaged or cut off, when its own bundle lacks some of the media, when the disk is full, or when the signature does not match. It writes the reason to standard error.
+- The app downloads the full package when the file is missing, damaged or cut off, when its own files lack some of the media, when the disk is full, or when the signature does not match. It writes the reason to standard error.
 
-`latest.json` does not mention the small update, so older apps are not affected. Windows and Linux always download the full package.
+`latest.json` does not mention the small update, so older apps are not affected. Macs use small updates since v1.9.10, Windows and Linux since v1.10.0.
 
 ## TL;DR happy path
 

@@ -15,9 +15,7 @@ export const platforms = {
 };
 
 // Made after the packages, from the release before. A release is complete without them.
-export const smallUpdates = Object.keys(platforms)
-  .filter((platform) => platform.startsWith('macos-'))
-  .map((platform) => 'MALFUTURE-' + platform + '.small-update');
+export const smallUpdates = Object.keys(platforms).map((platform) => 'MALFUTURE-' + platform + '.small-update');
 
 export function schedule() {
   const targets = Object.keys(platforms).map((platform) => ({ platform }));

@@ -104,7 +104,9 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   }
 
   // Small updates are optional: good ones are published, others are taken out of the draft.
-  const [arm, intel] = smallUpdates;
+  const [arm, intel, windows, linux] = smallUpdates;
+  assert.equal(windows, 'MALFUTURE-windows-x64.small-update');
+  assert.equal(linux, 'MALFUTURE-linux-x64.small-update');
   const small = (name, digest = sha(name), state = 'uploaded') => ({ name, state, size: 9, digest: 'sha256:' + digest });
   const withSmall = (receipts, uploads) => {
     writeFileSync(receipt, [...data, ...receipts.map((name) => sha(name) + '  ' + name)].join('\n'));
@@ -119,9 +121,11 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   assert.deepEqual(withSmall([arm], [small(arm)]), [[arm], []]);
   assert.deepEqual(withSmall([arm, intel], [small(arm)]), [[arm], []]);
   assert.deepEqual(withSmall([], [small(arm)]), [[], [arm]]);
+  assert.deepEqual(withSmall(smallUpdates, smallUpdates.map((name) => small(name))), [smallUpdates, []]);
+  assert.deepEqual(withSmall([windows, linux], [small(windows), small(linux, 'bad')]), [[windows], [linux]]);
   assert.deepEqual(withSmall([arm, intel], [small(arm, 'bad'), small(intel)]), [[intel], [arm]]);
   assert.deepEqual(withSmall([arm], [small(arm, sha(arm), 'starter')]), [[], [arm]]);
-  assert.throws(() => withSmall(['MALFUTURE-linux-x64.small-update'], []), /Bad or duplicate/);
+  assert.throws(() => withSmall(['MALFUTURE-linux-arm64.small-update'], []), /Bad or duplicate/);
   assert.throws(() => withSmall([arm, arm], []), /Bad or duplicate/);
   writeFileSync(receipt, data.join('\n'));
 

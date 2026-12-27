@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gunzipSync, gzipSync } from 'node:zlib';
-import { applySmallUpdate, encodeSmallUpdate, makeSmallUpdate, pieces, storedGzip } from './small-update.mjs';
+import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
+import { programs, repackAppImage } from './appimage.mjs';
+import {
+  applySmallUpdate,
+  encodeSmallUpdate,
+  makeSmallUpdate,
+  MAX_SMALL_UPDATE,
+  pieces,
+  storedGzip,
+} from './small-update.mjs';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -33,21 +50,21 @@ const tarOf = (files) => {
 
 test('the app and the release agree on the format', () => {
   const fixture = readFileSync('src-tauri/tests/small-update.bin');
-  const { signature, tar } = applySmallUpdate(installed(), fixture);
+  const { signature, target } = applySmallUpdate(installed(), fixture);
   assert.equal(signature, 'test signature');
-  assert.ok(tar.equals(next()));
+  assert.ok(target.equals(next()));
   // The same digest is in the Rust test.
-  assert.equal(sha256(storedGzip(tar)), 'eb69e26b4171bde8b36646e101a10a8062beb431ff1cdbd31a539bc453167598');
+  assert.equal(sha256(storedGzip(target)), 'eb69e26b4171bde8b36646e101a10a8062beb431ff1cdbd31a539bc453167598');
 });
 
 test('only changes are carried, and pieces do not depend on their offset', () => {
   const update = encodeSmallUpdate(installed(), next(), 'test signature');
   assert.ok(update.length < 6_000);
-  assert.ok(applySmallUpdate(installed(), update).tar.equals(next()));
+  assert.ok(applySmallUpdate(installed(), update).target.equals(next()));
   for (const data of [Buffer.alloc(1), Buffer.alloc(600_000), next()]) {
     assert.ok(Buffer.concat([...pieces(data)]).equals(data));
     assert.ok(gunzipSync(storedGzip(data)).equals(data));
-    assert.ok(applySmallUpdate([data], encodeSmallUpdate([data], data, '')).tar.equals(data));
+    assert.ok(applySmallUpdate([data], encodeSmallUpdate([data], data, '')).target.equals(data));
   }
   assert.throws(() => applySmallUpdate(installed().slice(1), update), /missing/);
 });
@@ -63,17 +80,97 @@ test('an app older than the previous release can use the small update too', () =
   const none = Buffer.alloc(0);
   const oldest = release(1, [3, 1, 4, 2, 5, 6], none);
   const old = release(2, [1, 5, 2, 6, 3, 4], script);
-  const tar = release(3, [2, 6, 1, 3, 5, 4], script);
-  const update = encodeSmallUpdate([old], tar, '');
-  assert.ok(update.length < tar.length / 3);
-  assert.ok(applySmallUpdate([old], update).tar.equals(tar));
-  assert.ok(applySmallUpdate([oldest], update).tar.equals(tar));
+  const target = release(3, [2, 6, 1, 3, 5, 4], script);
+  const update = encodeSmallUpdate([old], target, '');
+  assert.ok(update.length < target.length / 3);
+  assert.ok(applySmallUpdate([old], update).target.equals(target));
+  assert.ok(applySmallUpdate([oldest], update).target.equals(target));
   assert.throws(() => applySmallUpdate([release(1, [3, 1, 4, 2, 5], none)], update), /missing/);
 });
 
-test('a small update is written only when its signature and contents are right', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'malfuture-small-'));
+test('files that follow another one without a name are told apart', () => {
+  const embed = (name, data) => Buffer.concat([Buffer.from(name), brotliCompressSync(data)]);
+  const script = (version) => embed('', Buffer.from(Array.from({ length: 9_000 }, (_, i) => version * i).join()));
+  const music = embed('', noise(0, 3_000));
+  const picture = embed('/assets/a.webp', noise(4_000, 5_000));
+  const worker = (version) => embed('/assets/b.js', noise(version * 10_000, version * 10_000 + 500));
+  const code = (version) => Buffer.from(('call ' + version + ' ').repeat(2_000));
+  const oldest = Buffer.concat([code(1), worker(1), picture, script(1), music, code(1)]);
+  const old = Buffer.concat([code(2), picture, script(3), worker(3), music, code(2)]);
+  const target = Buffer.concat([code(3), worker(3), music, picture, script(3), code(3)]);
+  const update = encodeSmallUpdate([old], target, '');
+  // Both scripts are carried, the picture and the music are not, whatever stands before them.
+  assert.ok(applySmallUpdate([oldest], update).target.equals(target));
+  assert.ok(update.length < worker(3).length + script(3).length + 3_000);
+});
+
+/** A 64-bit Linux program: its header points to a section table at the end. */
+const program = (body) => {
+  const head = Buffer.alloc(64);
+  head.write('\x7fELF\x02\x01\x01', 'latin1');
+  head.writeBigUInt64LE(BigInt(64 + body.length), 40);
+  head.writeUInt16LE(64, 58);
+  head.writeUInt16LE(2, 60);
+  return Buffer.concat([head, body, Buffer.alloc(128, 'section ')]);
+};
+
+test('the libraries behind the game in an AppImage are reused, but not the scripts inside it', () => {
+  const mounter = program(Buffer.from('mount '.repeat(100)));
+  const appImage = (version) => {
+    const game = [`call ${version} `.repeat(2_000), '/assets/a.webp', noise(0, 3_000), '/assets/b.js', noise(4_000, 5_000)];
+    const libraries = noise(6_000, 9_000);
+    return Buffer.concat([mounter, program(Buffer.concat(game.map((part) => Buffer.from(part)))), libraries]);
+  };
+  const [first, game, ...others] = programs(appImage(1));
+  assert.deepEqual([first, others], [{ start: 0, end: mounter.length }, []]);
+  assert.equal(game.start, mounter.length);
+  assert.equal(game.end, appImage(1).length - 3_000 * 32);
+  assert.deepEqual(programs(Buffer.concat([noise(0, 10), mounter.subarray(0, 300)])), []);
+
+  const update = encodeSmallUpdate([appImage(1)], appImage(22), '');
+  assert.ok(applySmallUpdate([appImage(1)], update).target.equals(appImage(22)));
+  // The script is carried, as older apps lack it. The media and the libraries are not.
+  assert.ok(update.length > 1_000 * 32 && update.length < 1_500 * 32);
+});
+
+test('too many changes are noticed before the slow compression', () => {
+  const start = Date.now();
+  assert.throws(() => encodeSmallUpdate([noise(0, 10)], Buffer.alloc(2 * MAX_SMALL_UPDATE + 1), ''), /Too much changed/);
+  assert.ok(Date.now() - start < 20_000);
+});
+
+test('an AppImage is packed again behind the same program, or left alone', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malfuture-appimage-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'game.AppImage');
+  const mounter = program(noise(0, 100));
+  writeFileSync(path, Buffer.concat([mounter, Buffer.from('compressed')]));
+  const calls = [];
+  repackAppImage(path, (command, args) => {
+    calls.push([command, args]);
+    if (command === 'mksquashfs') writeFileSync(args[1], 'not compressed');
+  });
+  const [[unpack, unpackArgs], [pack, packArgs]] = calls;
+  assert.deepEqual([unpack, pack, calls.length], ['unsquashfs', 'mksquashfs', 2]);
+  assert.equal(unpackArgs[unpackArgs.indexOf('-offset') + 1], String(mounter.length));
+  assert.equal(unpackArgs[unpackArgs.indexOf('-dest') + 1], packArgs[0]);
+  assert.ok(packArgs.includes('uncompressed@name(malfuture)'));
+  const packed = Buffer.concat([mounter, Buffer.from('not compressed')]);
+  assert.ok(readFileSync(path).equals(packed));
+  if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o777, 0o755);
+
+  const fail = () => {
+    throw new Error('disk full');
+  };
+  assert.throws(() => repackAppImage(path, fail), /disk full/);
+  assert.ok(readFileSync(path).equals(packed));
+  assert.deepEqual(readdirSync(dir), ['game.AppImage']);
+  writeFileSync(path, 'something else');
+  assert.throws(() => repackAppImage(path, fail), /Not an AppImage/);
+});
+
+/** A key pair and a function that signs files as Tauri does. */
+function testSigner() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const encoded = (data) => Buffer.from(data).toString('base64');
   const id = Buffer.from('test-key');
@@ -88,6 +185,13 @@ test('a small update is written only when its signature and contents are right',
       const packet = encoded(Buffer.concat([Buffer.from('ED'), id, signature]));
       return encoded(['untrusted comment: test', packet, 'trusted comment: ' + comment, encoded(seal)].join('\n'));
     };
+  return { pub, signer };
+}
+
+test('a small update is written only when its signature and contents are right', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malfuture-small-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { pub, signer } = testSigner();
   mkdirSync(join(dir, 'out'));
   const oldPackage = join(dir, 'old.app.tar.gz');
   const newPackage = join(dir, 'new.app.tar.gz');
@@ -110,11 +214,49 @@ test('a small update is written only when its signature and contents are right',
   assert.deepEqual(readdirSync(join(dir, 'out')), []);
 
   assert.equal(await make(signer('file:game\tversion:1.2.3')), readFileSync(output).length);
-  assert.ok(applySmallUpdate(installed(), readFileSync(output)).tar.equals(tar));
+  assert.ok(applySmallUpdate(installed(), readFileSync(output)).target.equals(tar));
   assert.deepEqual(readdirSync(join(dir, 'out')), ['game.small-update']);
 
   rmSync(output);
   writeFileSync(oldPackage, readFileSync(oldPackage).subarray(0, 100));
   await assert.rejects(make(signer('version:1.2.3')));
   assert.ok(!existsSync(output));
+});
+
+test('on Windows and Linux the small update gives the published package and its own signature', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malfuture-small-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { pub, signer } = testSigner();
+  const old = Buffer.concat(installed());
+  for (const suffix of ['-setup.exe', '.AppImage']) {
+    const [oldPackage, newPackage, output] = ['old' + suffix, 'new' + suffix, 'game.small-update'].map((name) =>
+      join(dir, name)
+    );
+    const setup = suffix === '-setup.exe';
+    // Players keep the program that the setup installs, not the setup.
+    writeFileSync(oldPackage, setup ? 'compressed setup' : old);
+    writeFileSync(newPackage, next());
+    const unpack = (path) => {
+      assert.ok(setup);
+      assert.equal(path, oldPackage);
+      return old;
+    };
+    const sign = () => assert.fail('signed again');
+    const make = () => makeSmallUpdate({ oldPackage, newPackage, output, publicKey: pub, version: '1.2.3', sign, unpack });
+
+    await assert.rejects(make(), /ENOENT/);
+    writeFileSync(newPackage + '.sig', signer('version:1.2.2')(newPackage));
+    await assert.rejects(make(), /version/);
+    writeFileSync(newPackage + '.sig', signer('version:1.2.3', () => 'other')(newPackage));
+    await assert.rejects(make(), /does not match/);
+    assert.ok(!existsSync(output));
+
+    const signature = signer('timestamp:1\tfile:game\tversion:1.2.3')(newPackage);
+    writeFileSync(newPackage + '.sig', signature + '\n');
+    assert.ok((await make()) < 6_000);
+    const rebuilt = applySmallUpdate([old], readFileSync(output));
+    assert.equal(rebuilt.signature, signature);
+    assert.ok(rebuilt.target.equals(next()));
+    rmSync(output);
+  }
 });

@@ -17,7 +17,6 @@ use url::Url;
 mod fullscreen;
 mod graphics;
 mod pqc;
-#[cfg(target_os = "macos")]
 mod small_update;
 
 const DEFAULT_API_BASE: &str = "https://malfuture.com";
@@ -418,17 +417,14 @@ async fn install_update(
         }
     };
 
-    #[cfg(target_os = "macos")]
-    {
-        let (on_chunk, on_finish) = report_progress(&window);
-        match small_update::install(&app, &update, on_chunk, on_finish).await {
-            Ok(()) => app.restart(),
-            Err(small_update::Failure::Stop(err)) => {
-                return Err(format!("Update install failed: {err}"))
-            }
-            Err(small_update::Failure::UseFullPackage(err)) => {
-                eprintln!("Small update not used, downloading the full package: {err}")
-            }
+    let (on_chunk, on_finish) = report_progress(&window);
+    match small_update::install(&app, &update, on_chunk, on_finish).await {
+        Ok(()) => app.restart(),
+        Err(small_update::Failure::Stop(err)) => {
+            return Err(format!("Update install failed: {err}"))
+        }
+        Err(small_update::Failure::UseFullPackage(err)) => {
+            eprintln!("Small update not used, downloading the full package: {err}")
         }
     }
 
