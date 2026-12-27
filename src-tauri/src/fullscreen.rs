@@ -2,9 +2,17 @@
 //!
 //! macOS lays a native fullscreen window out below the housing and leaves the strip beside it black.
 //! On a display that has one, the game covers the whole screen with a borderless window instead, and
-//! the page keeps its controls below `top_inset`.
+//! the page lays its bars out around the `housing`.
 
+use serde::Serialize;
 use tauri::WebviewWindow;
+
+/// The camera housing over the middle of the page's top edge, in CSS pixels.
+#[derive(Clone, Copy, Serialize)]
+pub struct Housing {
+    width: f64,
+    height: f64,
+}
 
 pub fn is_on(window: &WebviewWindow) -> tauri::Result<bool> {
     #[cfg(target_os = "macos")]
@@ -17,23 +25,26 @@ pub fn is_on(window: &WebviewWindow) -> tauri::Result<bool> {
 pub fn set(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     if !window.is_fullscreen()?
-        && (mac::covers_screen(window) || on && mac::housing_height(window) > 0.0)
+        && (mac::covers_screen(window) || on && mac::housing(window).is_some())
     {
         window.set_simple_fullscreen(on)?;
+        if on {
+            mac::hide_menu_bar();
+        }
         // The shadow comes with a light rim, which would run along the edges of the screen
         return window.set_shadow(!on);
     }
     window.set_fullscreen(on)
 }
 
-/// How far the camera housing reaches into the page, in CSS pixels.
-pub fn top_inset(window: &WebviewWindow) -> f64 {
+/// `None` unless the page reaches beside it.
+pub fn housing(window: &WebviewWindow) -> Option<Housing> {
     #[cfg(target_os = "macos")]
     if mac::covers_screen(window) {
-        return mac::housing_height(window);
+        return mac::housing(window);
     }
     let _ = window;
-    0.0
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -43,9 +54,13 @@ pub use mac::{menu, own_the_start, refit, MENU_ITEM};
 mod mac {
     use objc2::runtime::NSObjectProtocol;
     use objc2::sel;
-    use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+    use objc2_app_kit::{
+        NSApplication, NSApplicationPresentationOptions, NSWindow, NSWindowStyleMask,
+    };
     use tauri::menu::{Menu, MenuItem};
     use tauri::{AppHandle, Config, WebviewWindow, Wry};
+
+    use super::Housing;
 
     pub const MENU_ITEM: &str = "fullscreen";
 
@@ -61,20 +76,38 @@ mod mac {
         ns_window(window).is_some_and(|w| !w.styleMask().contains(NSWindowStyleMask::Titled))
     }
 
-    pub fn housing_height(window: &WebviewWindow) -> f64 {
-        // For working on this without such a display: MALFUTURE_TOP_INSET=32
+    pub fn housing(window: &WebviewWindow) -> Option<Housing> {
+        // For working on this without such a display: MALFUTURE_HOUSING=185x32
         #[cfg(debug_assertions)]
-        if let Some(height) = std::env::var("MALFUTURE_TOP_INSET")
+        if let Some((width, height)) = std::env::var("MALFUTURE_HOUSING")
             .ok()
-            .and_then(|v| v.parse().ok())
+            .as_deref()
+            .and_then(|v| v.split_once('x'))
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         {
-            return height;
+            return Some(Housing { width, height });
         }
-        ns_window(window)
-            .and_then(|w| w.screen())
-            // New in macOS 12. No Mac on an older system has a housing.
-            .filter(|screen| screen.respondsToSelector(sel!(safeAreaInsets)))
-            .map_or(0.0, |screen| screen.safeAreaInsets().top)
+        let screen = ns_window(window)?.screen()?;
+        // New in macOS 12. No Mac on an older system has a housing.
+        if !screen.respondsToSelector(sel!(safeAreaInsets)) {
+            return None;
+        }
+        let height = screen.safeAreaInsets().top;
+        let (left, right) = (screen.auxiliaryTopLeftArea(), screen.auxiliaryTopRightArea());
+        let width = right.origin.x - left.origin.x - left.size.width;
+        (height > 0.0 && width > 0.0).then_some(Housing { width, height })
+    }
+
+    /// Tao lets the menu bar drop down whenever the pointer meets the top edge, where a player scrolls the
+    /// map and reaches for the buttons of the game's own bar. Its shortcuts work without it, and Tao puts
+    /// the old options back when the window leaves fullscreen.
+    pub fn hide_menu_bar() {
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            NSApplication::sharedApplication(mtm).setPresentationOptions(
+                NSApplicationPresentationOptions::HideDock
+                    | NSApplicationPresentationOptions::HideMenuBar,
+            );
+        }
     }
 
     /// Call before the app is built: a window that starts in native fullscreen cannot be changed over.

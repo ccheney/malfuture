@@ -1,8 +1,11 @@
 import { listenerOptions, disposeDom } from './lifetime.js';
 /**
  * Native Popover API, Interest Invokers (`interestfor`), CSS Anchor Positioning
- * feature detection, Safari `popover="hint"` guard, WCAG 1.4.13 / 3.2.1 ARIA
- * wiring, and cross-browser positioning/sweep fallbacks.
+ * feature detection, WCAG 1.4.13 / 3.2.1 ARIA wiring, and cross-browser
+ * positioning/sweep fallbacks.
+ *
+ * Safari reads `popover="hint"` as `manual`. Leave it so: an `auto` tooltip would close the
+ * panel the player has just opened, and the hover controller closes tooltips itself.
  */
 
 export type PopoverKind = 'tooltip' | 'hint' | 'auto' | 'dialog' | 'toggletip' | 'menu';
@@ -49,7 +52,6 @@ interface HoverController {
 }
 
 let _popoverUid = 0;
-const _guardedRoots = new WeakSet<Document | HTMLElement>();
 const _anchoredStylesDocs = new WeakSet<Document>();
 const _popoverAriaStates = new WeakMap<HTMLElement, SharedPopoverAriaState>();
 const _hoverControllers = new WeakMap<HTMLElement, HoverController>();
@@ -187,21 +189,6 @@ export function supportsNativePopover(el: HTMLElement | null = null): boolean {
 }
 
 /**
- * Probes whether the runtime natively recognizes `popover="hint"`.
- * Safari currently falls back to `manual` for unrecognized popover values.
- */
-export function supportsHintPopover(doc: Document | null = typeof document !== 'undefined' ? document : null): boolean {
-  if (!doc || typeof doc.createElement !== 'function') return false;
-  try {
-    const probe = doc.createElement('div');
-    probe.popover = 'hint';
-    return probe.popover === 'hint';
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Checks whether CSS Anchor Positioning (`position-area` + `anchor-name`) is supported.
  */
 export function supportsAnchorPositioning(): boolean {
@@ -291,52 +278,6 @@ export function togglePopover(popoverEl: HTMLElement | null, triggerEl: HTMLElem
   }
   openPopover(popoverEl, triggerEl);
   return true;
-}
-
-/**
- * Mandatory Safari `popover="hint"` guard.
- * When `popover="hint"` is unsupported (coerced to `manual` by Safari), installs a capturing
- * `beforetoggle` listener on `root` that upgrades `popover="hint"` elements to `popover="auto"`
- * before opening so light-dismiss and Escape never get stuck in `manual` mode.
- */
-export function installSafariHintGuard(
-  root: Document | HTMLElement | null = typeof document !== 'undefined' ? document : null
-): () => void {
-  if (!root || typeof root.addEventListener !== 'function') {
-    return () => {};
-  }
-  const doc: Document | null = ('createElement' in root ? root : root.ownerDocument) || null;
-  installAnchoredContainerQueries(doc);
-  if (_guardedRoots.has(root)) {
-    return () => {};
-  }
-
-  if (supportsHintPopover(doc)) {
-    return () => {};
-  }
-
-  const onBeforeToggle = (event: Event) => {
-    const toggleEvt = event as ToggleEvent;
-    if (toggleEvt.newState !== 'open') return;
-    const target = event.target as HTMLElement | null;
-    if (!target || typeof target.getAttribute !== 'function') return;
-    const attr = target.getAttribute('popover');
-    if (attr === 'hint' || target.dataset?.popoverOrig === 'hint') {
-      if (target.dataset) {
-        target.dataset.popoverOrig = 'hint';
-        target.dataset.safariHintCoerced = '1';
-      }
-      target.setAttribute('popover', 'auto');
-    }
-  };
-
-  root.addEventListener('beforetoggle', onBeforeToggle, { capture: true });
-  _guardedRoots.add(root);
-
-  return () => {
-    root.removeEventListener('beforetoggle', onBeforeToggle, { capture: true });
-    _guardedRoots.delete(root);
-  };
 }
 
 function getSharedPopoverAriaState(popoverEl: HTMLElement): SharedPopoverAriaState {
@@ -819,6 +760,17 @@ export function attachFallbackTooltip(
         },
         listenerOptions(ctrl)
       );
+      // A press takes the tooltip away and stops one that is due, so it never covers what the press opens. In
+      // fullscreen the game's own cursor sends only a click, and there the tooltip leaves for controls that open
+      // something.
+      const dismissOnPress = (event: Event) => {
+        if (ctrl.activeIsNative || !(ctrl.showTimer || ctrl.isOpen)) return;
+        const pressed = event.target as Partial<Element> | null;
+        if (event.type === 'click' && !pressed?.closest?.('[popovertarget], [aria-haspopup]')) return;
+        hideNow();
+      };
+      document.addEventListener('pointerdown', dismissOnPress, listenerOptions(ctrl, { capture: true }));
+      document.addEventListener('click', dismissOnPress, listenerOptions(ctrl, { capture: true }));
     }
 
     popoverEl.addEventListener(
@@ -919,7 +871,7 @@ export function attachFallbackTooltip(
 
 /**
  * Wires a dedicated toggletip button (`interestfor` + `popovertarget="show"` + click fallback)
- * with Safari `popover="hint"` coercion guard and WCAG `aria-expanded` synchronization.
+ * with WCAG `aria-expanded` synchronization.
  */
 export function wireToggletipButton(
   triggerEl: HTMLElement | null,
@@ -930,9 +882,6 @@ export function wireToggletipButton(
   if (!triggerEl || !popoverEl) {
     return () => {};
   }
-
-  const doc = triggerEl.ownerDocument || (typeof document !== 'undefined' ? document : null);
-  installSafariHintGuard(doc);
 
   const detachTooltip = attachFallbackTooltip(triggerEl, popoverEl, contentUpdater, {
     ...options,

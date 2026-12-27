@@ -52,7 +52,6 @@ import {
   attachFallbackTooltip,
   closePopover,
   installAnchoredContainerQueries,
-  installSafariHintGuard,
   isPopoverOpen,
   openPopover,
   positionAnchoredFallback,
@@ -1579,7 +1578,6 @@ export class HudV2 extends CachedDomController {
 
   _ensureInfoCard(host: HTMLElement | null): void {
     if (typeof document === 'undefined') return;
-    ownCleanup(this, installSafariHintGuard(document));
     installAnchoredContainerQueries(document);
     this.infoCardEl ??= hudInfoCard(host);
   }

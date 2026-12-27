@@ -120,7 +120,7 @@ import { GraphicsNotice } from '../ui/graphicsNotice.js';
 import { UpdateNoticeController } from '../ui/updateNotice.js';
 import { recordMatchResult } from '../ui/matchHistory.js';
 import { createMatchIntroOverlay, installMatchIntroInputGuard } from '../ui/matchIntro.js';
-import { installSafariHintGuard, installAnchoredContainerQueries } from '../ui/popoverHelpers.js';
+import { installAnchoredContainerQueries } from '../ui/popoverHelpers.js';
 import {
   NetSession,
   type ChatScope,
@@ -138,7 +138,8 @@ import {
   getApiFetch,
   installTauriExternalLinkHandler,
   isTauriRuntime,
-  getTauriTopInset,
+  getTauriHousing,
+  type TauriHousing,
   listenTauriWindowRefocus,
 } from '../net/tauriRuntime.js';
 import {
@@ -203,7 +204,7 @@ import {
   type IntroCameraPose,
 } from '../ui/introSettings.js';
 import { DEFAULT_SETTINGS, loadStoredSettings, saveStoredSettings, type MainSettings } from '../ui/settingsStore.js';
-import { applyUiScaleToDocument, UI_USER_SCALE_MIN, UI_USER_SCALE_MAX } from '../ui/uiScale.js';
+import { applyUiScaleToDocument, housingRoom, UI_USER_SCALE_MIN, UI_USER_SCALE_MAX } from '../ui/uiScale.js';
 import {
   captureSkirmishSetup,
   carryRelaunchChoices,
@@ -232,19 +233,28 @@ import type { GameApp } from './gameApp.js';
 
 export let activeUserHudScale = 1;
 
-let topInset = 0;
+let housing: TauriHousing | null = null;
 
 export function syncViewportUiScale(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
-  // The interface is laid out in what is left below the camera housing; see --safe-top in tokens.css
-  applyUiScaleToDocument(document, window.innerWidth, window.innerHeight - topInset, activeUserHudScale);
+  const { effectiveScale } = applyUiScaleToDocument(
+    document,
+    window.innerWidth,
+    window.innerHeight,
+    activeUserHudScale
+  );
+  if (housing) {
+    document.documentElement.dataset.housing = housingRoom(window.innerWidth, housing.width, effectiveScale);
+  }
 }
 
-async function syncTopInset(): Promise<void> {
-  const inset = await getTauriTopInset().catch(() => 0);
-  if (inset === topInset) return;
-  topInset = inset;
-  document.documentElement.style.setProperty('--safe-top', `${inset}px`);
+/** Lay the bars at the top out around a MacBook's camera housing; see cameraHousing.css. */
+async function syncHousing(): Promise<void> {
+  housing = await getTauriHousing().catch(() => null);
+  const root = document.documentElement;
+  root.style.setProperty('--safe-top', `${housing?.height ?? 0}px`);
+  root.style.setProperty('--housing-width', `${housing?.width ?? 0}px`);
+  if (!housing) delete root.dataset.housing;
   syncViewportUiScale();
 }
 
@@ -667,12 +677,11 @@ async function mountGame(app: GameApp) {
 
   await texts;
   if (app.disposed) return;
-  app.own(installSafariHintGuard());
   installAnchoredContainerQueries();
   if (isTauriRuntime()) {
     document.documentElement?.classList?.add('is-tauri');
     document.body?.classList?.add('is-tauri');
-    void syncTopInset();
+    void syncHousing();
   }
   app.own(installTauriExternalLinkHandler());
   installHardwareRtsCursors();
@@ -806,7 +815,7 @@ async function mountGame(app: GameApp) {
         live.inputRef?.resetInputState?.();
       }
       if (reason !== 'blurred') {
-        void syncTopInset();
+        void syncHousing();
         scheduleHardwareCursorRefresh();
       }
     }).then((unlisten) => app.own(unlisten));

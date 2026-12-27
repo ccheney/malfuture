@@ -904,7 +904,7 @@ button.field-place:hover {color:#fff;}
   top: calc(402px * var(--hud-scale));
   right: calc(12px * var(--hud-scale));
   width: min(356px, 100vw - 24px);
-  max-height: calc(100vh - var(--safe-top) - 414px * var(--hud-scale));
+  max-height: calc(100vh - 414px * var(--hud-scale));
   display: flex;
   flex-direction: column;
   padding: 13px 15px;
@@ -1101,7 +1101,7 @@ button.field-place:hover {color:#fff;}
 @media (max-width: 1200px) {
   .chud-home-panel {
     top: calc(398px * var(--hud-scale));
-    max-height: calc(100vh - var(--safe-top) - 500px * var(--hud-scale));
+    max-height: calc(100vh - 500px * var(--hud-scale));
   }
 }
 

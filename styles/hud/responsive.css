@@ -102,13 +102,13 @@
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
   :where(:root[data-ui-compact-w='true']) #match-setup .fs-tb {
-    padding-inline: 16px;
+    padding: 0 16px;
     gap: 8px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
   :where(:root[data-ui-compact-w='true']) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
-    padding-inline: 10px;
+    padding: 0 10px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup #setup-mp-bar-slot .mp-rb,
@@ -154,7 +154,7 @@
 
   :where(:root:not([data-ui-auto-scale])) #front-maps .maps-tb,
   :where(:root[data-ui-compact-w='true']) #front-maps .maps-tb {
-    padding-inline: 18px;
+    padding: 0 18px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #front-maps .maps-body,
@@ -177,7 +177,7 @@
 
   :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-topbar,
   :where(:root[data-ui-compact-w='true']) #front-multiplayer .mp-topbar {
-    padding-inline: 18px;
+    padding: 0 18px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-body,
@@ -291,7 +291,7 @@
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
   :where(:root[data-ui-compact-h='true']) #match-setup .fs-tb {
-    height: calc(52px + var(--bar-top));
+    height: 52px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup #setup-mp-bar-slot .mp-rb,
@@ -438,7 +438,7 @@
 
   :where(:root:not([data-ui-auto-scale])) #front-maps .maps-tb,
   :where(:root[data-ui-compact-h='true']) #front-maps .maps-tb {
-    height: calc(54px + var(--bar-top));
+    height: 54px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #front-maps .maps-body,
@@ -466,7 +466,7 @@
 
   :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-topbar,
   :where(:root[data-ui-compact-h='true']) #front-multiplayer .mp-topbar {
-    height: calc(54px + var(--bar-top));
+    height: 54px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #front-multiplayer .mp-body,
@@ -606,12 +606,12 @@
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
   :where(:root[data-ui-narrow-w='true']) #match-setup .fs-tb {
-    padding-inline: 12px;
+    padding: 0 12px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab,
   :where(:root[data-ui-narrow-w='true']) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
-    padding-inline: 8px;
+    padding: 0 8px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab small,

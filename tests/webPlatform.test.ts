@@ -67,8 +67,6 @@ import { InputController, NATIVE_RTS_LOCK_KEYS } from '../src/game/input.js';
 import { PerfGovernor, PERF_RELIEF_LEVELS, type PressureObserverConstructorLike } from '../src/engine/perfGovernor.js';
 import { WakeLockManager } from '../src/engine/wakeLock.js';
 import {
-  supportsHintPopover,
-  installSafariHintGuard,
   installAnchoredContainerQueries,
   wirePopoverAria,
   positionAnchoredFallback,
@@ -1912,35 +1910,7 @@ class MockInterestButtonElement {
   }
 }
 
-test('popoverHelpers coerces popover="hint" in Safari guard, wires WCAG ARIA, clamps fallback placement, and performs instant hover sweep', () => {
-  // Mock doc where popover="hint" is NOT supported (simulating Safari coercing to manual)
-  const docListeners = createEventTargetMock();
-  const mockDoc = {
-    ...docListeners,
-    createElement() {
-      return {
-        _popover: '',
-        set popover(val: string) {
-          this._popover = val === 'hint' ? 'manual' : val;
-        },
-        get popover(): string {
-          return this._popover;
-        },
-      };
-    },
-    getElementById: () => null,
-  };
-  assert.equal(supportsHintPopover(mockDoc as unknown as Document), false);
-
-  const cleanupGuard = installSafariHintGuard(mockDoc as unknown as Document);
-  const hintTarget = createDomElementMock('div', { id: 'tip-1' });
-  hintTarget.setAttribute('popover', 'hint');
-  mockDoc.dispatchEvent({ type: 'beforetoggle', newState: 'open', target: hintTarget });
-  assert.equal(hintTarget.getAttribute('popover'), 'auto');
-  assert.equal(hintTarget.dataset.popoverOrig, 'hint');
-  assert.equal(hintTarget.dataset.safariHintCoerced, '1');
-  cleanupGuard();
-
+test('popoverHelpers wires WCAG ARIA, clamps fallback placement, and performs instant hover sweep', () => {
   // wirePopoverAria for tooltip & dialog kinds
   const triggerBtn = createDomElementMock('button');
   const tooltipPop = createDomElementMock('div', { id: 'hud-tip' });
@@ -2089,6 +2059,52 @@ test('popoverHelpers coerces popover="hint" in Safari guard, wires WCAG ARIA, cl
     offNonBtn();
   } finally {
     restoreBtn();
+  }
+});
+
+test('a press takes the tooltip away before it can close or cover the panel the press opens', async () => {
+  const doc = createEventTargetMock();
+  const restore = overrideGlobals({ document: doc as unknown as Document });
+  const rect = { left: 200, top: 0, right: 260, bottom: 40, width: 60, height: 40 };
+  const tip = createDomElementMock('div', { id: 'press-tip' });
+  const opener = createDomElementMock('button', { rect });
+  const card = createDomElementMock('button', { rect });
+  opener.closest = (sel: string) => (sel.includes('[popovertarget]') ? (opener as unknown as FakeElement) : null);
+  card.closest = () => null;
+  const asEl = (el: unknown) => el as HTMLElement;
+  const shown = () => tip.classList.contains('is-open');
+  const due = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const offs = [opener, card].map((el) =>
+    attachFallbackTooltip(asEl(el), asEl(tip), null, { startDelayMs: 10, sweepWindowMs: -1 })
+  );
+  try {
+    // Safari has no hint popovers. The attribute stays, so the browser never treats the tooltip as a panel.
+    assert.equal(tip.getAttribute('popover'), 'hint');
+
+    opener.dispatchEvent({ type: 'pointerenter' });
+    await due();
+    assert.equal(shown(), true, 'a rest on the button shows the tooltip');
+    doc.dispatchEvent({ type: 'pointerdown', target: opener });
+    assert.equal(shown(), false, 'the press takes it away');
+
+    opener.dispatchEvent({ type: 'pointerenter' });
+    doc.dispatchEvent({ type: 'pointerdown', target: opener });
+    await due();
+    assert.equal(shown(), false, 'a press right after reaching the button stops the tooltip that was due');
+
+    // The game's own cursor in fullscreen sends a click without a pointerdown.
+    opener.dispatchEvent({ type: 'pointerenter' });
+    doc.dispatchEvent({ type: 'click', target: opener });
+    await due();
+    assert.equal(shown(), false, 'so does its click on a button that opens a panel');
+    card.dispatchEvent({ type: 'pointerenter' });
+    await due();
+    doc.dispatchEvent({ type: 'click', target: card });
+    assert.equal(shown(), true, 'a build card keeps its costs in view while the player queues more');
+    assert.equal(tip.getAttribute('popover'), 'hint');
+  } finally {
+    for (const off of offs) off();
+    restore();
   }
 });
 

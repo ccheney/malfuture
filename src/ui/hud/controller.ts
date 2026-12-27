@@ -1,4 +1,4 @@
-import { uiById } from '../deferredDom.js';
+import { uiById, uiQueryAll } from '../deferredDom.js';
 import { hudInfoCard, presenting, presentInfoCard } from './infoCard.js';
 import { disposeDom, listenerOptions, ownCleanup, ownObserver } from '../lifetime.js';
 import { getActiveUiScale } from '../uiScale.js';
@@ -45,7 +45,6 @@ import { reserveButtonLabels, writeText } from '../domUtils.js';
 import {
   attachFallbackTooltip,
   closePopover,
-  installSafariHintGuard,
   isPopoverOpen,
   openPopover,
   positionAnchoredFallback,
@@ -201,7 +200,7 @@ export class HUDController {
   buildTabsEl!: HTMLElement | null;
   sidebarFooterEl!: HTMLElement | null;
   powersBarEl: HTMLElement | null = uiById('powers-bar');
-  ribbonResourcesEl: HTMLElement | null;
+  ribbonResourcesEls: HTMLElement[];
   _gauntletObjPool: Array<{
     btn: HTMLButtonElement;
     pri: HTMLSpanElement;
@@ -451,8 +450,7 @@ export class HUDController {
     this.envPillEl = document.getElementById('env-status-pill');
     this.envIconEl = document.getElementById('env-status-icon');
     this._cacheModePills();
-    this.ribbonResourcesEl =
-      typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.ribbon-resources') : null;
+    this.ribbonResourcesEls = uiQueryAll<HTMLElement>('.ribbon-resources');
     this._gauntletObjPool = [];
     this._gauntletCheckpointPool = [];
     this._gauntletSquadPool = [];
@@ -673,7 +671,6 @@ export class HUDController {
       },
     });
     if (typeof document !== 'undefined') {
-      ownCleanup(this, installSafariHintGuard(document));
       this.expansionHud.mount({});
       this.hudV2.mount({});
     }
@@ -2475,7 +2472,7 @@ export class HUDController {
     if (this.btnHome) this.btnHome.hidden = isGauntlet;
     if (this.btnHarv) this.btnHarv.hidden = isGauntlet;
     if (this.btnSalv) this.btnSalv.hidden = isGauntlet;
-    if (this.ribbonResourcesEl) this.ribbonResourcesEl.hidden = isGauntlet;
+    for (const el of this.ribbonResourcesEls) el.hidden = isGauntlet;
     if (this.gauntletSquadPanelEl) this.gauntletSquadPanelEl.hidden = !isGauntlet;
     if (this.gauntletObjPillEl) this.gauntletObjPillEl.hidden = !isGauntlet;
   }

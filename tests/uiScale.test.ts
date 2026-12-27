@@ -7,6 +7,7 @@ import { positionAnchoredFallback } from '../src/ui/popoverHelpers.js';
 import {
   applyUiScaleToDocument,
   computeUiScale,
+  housingRoom,
   getActiveUiScale,
   UI_AUTO_SCALE_MAX,
   UI_AUTO_SCALE_MIN,
@@ -151,4 +152,20 @@ test('Mobile desktop-redirect gate hides #lobby-stage, stacks above it, and susp
 
   const dialogsSrc = uiSources('dialogs');
   assert.match(dialogsSrc, /dialog\.dataset\?\.gateSuspended === 'true'/);
+});
+
+test('the bar beside a camera housing drops the track title, then the icons, as the HUD grows', () => {
+  const room = (width: number, height: number, userScale: number) =>
+    housingRoom(width, 185, computeUiScale(width, height, userScale).effectiveScale);
+  // The default size on every MacBook with a housing keeps the icons
+  for (const [w, h] of [
+    [1470, 956],
+    [1512, 982],
+    [1710, 1112],
+    [1728, 1117],
+  ]) {
+    assert.equal(room(w, h, 1), 'snug', `${w}x${h}`);
+  }
+  assert.equal(room(1728, 1117, 0.75), 'wide');
+  assert.equal(room(1728, 1117, 1.15), 'tight');
 });

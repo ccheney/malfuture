@@ -114,11 +114,10 @@
   --hud-scale: 1;
   --ui-vw: 100vw;
   --ui-vh: 100vh;
-  /* Height of the camera housing, and the same in the zoomed pixels of the HUD. Nothing in the HUD sits
-     closer than 10px to the top, so it moves down by 8px less and still clears the housing. */
+  /* The camera housing at the top of newer MacBooks in the pixels of the page; see cameraHousing.css */
   --safe-top: 0px;
+  --housing-width: 0px;
   --ui-top: calc(var(--safe-top) / var(--hud-scale));
-  --hud-top: max(0px, var(--ui-top) - 8px);
 }
 
 /* Locale-specific script stacks (OS-native CJK sans + Cyrillic system/geometric fallback) */
@@ -333,56 +332,6 @@ html.is-tauri #front-multiplayer,
 html.is-tauri #front-maps,
 html.is-tauri dialog {
   cursor: var(--rts-cursor-normal, default);
-}
-
-/* The Mac app covers the whole screen, camera housing included. Whatever hangs from the top edge starts
-   below the housing; the battlefield and full-screen backdrops run on beneath it. */
-#tactical-strip,
-.hud-status-chips,
-.top-left-hud,
-.hud-intel-column,
-#app > .expansion-hud-dock,
-#app > #ascendance-banner,
-.doomsday-stack,
-.hudv2-diplomacy-drawer,
-.holo-comms-panel,
-#command-sidebar,
-.build-tabs,
-body.observer-mode #alert-stack,
-.obs-scoreboard-toolbar,
-.obs-scoreboard-bar,
-.obs-caster-dock,
-.chud-rail,
-.chud-book-drawer,
-.campaign-archive-drawer {
-  margin-top: var(--hud-top);
-}
-
-.cataclysm-cinema-banner,
-.chud-arrival-banner,
-.chud-finale-bar,
-.chud-home-panel {
-  margin-top: var(--safe-top);
-}
-
-.boot-splash {
-  padding-top: var(--safe-top);
-}
-
-dialog:modal {
-  top: var(--ui-top);
-}
-
-/* The lobby covers the housing's strip as well. Its top bars run up to the screen's edge and keep their
-   contents below the housing (--bar-top); what the menu hangs from the top starts lower. */
-#skirmish-dialog[data-front-view]:modal {
-  top: 0;
-  height: calc(var(--ui-vh) + var(--ui-top));
-  max-height: none;
-}
-
-#front-menu :is(.fm-wm, .fm-tr, .fm-ml, .fm-brief) {
-  margin-top: var(--ui-top);
 }
 
 /* Native desktop app launches fullscreen with OS window controls; hide web fullscreen toggles. */

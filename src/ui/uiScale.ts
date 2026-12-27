@@ -122,3 +122,9 @@ export function getActiveUiScale(
   const parsed = raw ? Number.parseFloat(raw) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }
+
+/** Room for the HUD bar on either side of a camera housing: the track title needs 'wide', the icons 'snug'. */
+export function housingRoom(viewportWidth: number, housingWidth: number, scale: number): 'wide' | 'snug' | 'tight' {
+  const side = (viewportWidth - housingWidth) / 2 / scale;
+  return side >= 800 ? 'wide' : side >= 620 ? 'snug' : 'tight';
+}

@@ -1063,7 +1063,7 @@
 }
 
 .maps-veil {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   background:
@@ -1076,11 +1076,11 @@
   z-index: 3;
   flex: none;
   width: 100%;
-  height: calc(64px + var(--bar-top));
+  height: 64px;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: var(--bar-top) 24px 0;
+  padding: 0 24px;
   background: linear-gradient(180deg, rgba(5, 8, 13, 0.97), rgba(5, 8, 13, 0.9));
   border-bottom: 1px solid rgba(132, 190, 228, 0.28);
 }

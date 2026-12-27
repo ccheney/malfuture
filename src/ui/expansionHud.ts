@@ -21,7 +21,6 @@ import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import {
   attachFallbackTooltip,
   closePopover,
-  installSafariHintGuard,
   isPopoverOpen,
   openPopover,
   positionAnchoredFallback,
@@ -735,7 +734,6 @@ export class ExpansionHud extends CachedDomController {
 
       this.vaultPopoverEl.setAttribute('popover', 'auto');
       this.vaultPopoverEl.removeAttribute('hidden');
-      ownCleanup(this, installSafariHintGuard(document));
 
       if (firstBinding(this, this.vaultPopoverEl, 'bound')) {
         this.vaultEl.removeAttribute('aria-expanded');

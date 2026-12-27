@@ -455,8 +455,8 @@ fn is_fullscreen(window: WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn top_inset(window: WebviewWindow) -> f64 {
-    fullscreen::top_inset(&window)
+fn camera_housing(window: WebviewWindow) -> Option<fullscreen::Housing> {
+    fullscreen::housing(&window)
 }
 
 #[tauri::command]
@@ -622,7 +622,7 @@ pub fn run() {
             install_update,
             toggle_fullscreen,
             is_fullscreen,
-            top_inset,
+            camera_housing,
             get_system_locale,
             set_window_title,
             open_external_url,

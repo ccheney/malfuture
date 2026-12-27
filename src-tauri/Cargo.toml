@@ -37,7 +37,7 @@ brotli-decompressor = "6"
 crc32fast = "1"
 memmap2 = "0.9"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSResponder", "NSScreen", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder", "NSScreen", "NSWindow"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]

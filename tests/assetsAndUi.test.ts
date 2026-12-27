@@ -5054,7 +5054,7 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     '#btn-tech',
     '#production-grid',
     '#command-sidebar .sidebar-footer',
-    '#tactical-strip > :not(#hud-system-bar)',
+    '#tactical-strip > .ribbon-wing > :not(#hud-system-bar)',
     '#replay-playback-bar',
     '#btn-surrender',
     '#inspector-actions',
@@ -5069,10 +5069,15 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
   const sidebar = html.slice(html.indexOf('<aside id="command-sidebar"'), html.indexOf('id="observer-hud-root"'));
   const shell = sidebar.slice(sidebar.indexOf('class="sidebar-shell'));
   const shellChildren = [...shell.matchAll(/^ {8}<[a-z]+\b([^>]*)>/gm)].map((m) => m[1]);
-  assert.equal(shellChildren.length, 4, 'the sidebar shell holds the minimap, tech button, cards and footer');
+  // In the flow of the shell the squad roster starts below the minimap and its lens buttons.
+  assert.equal(
+    shellChildren.length,
+    5,
+    'the sidebar shell holds the minimap, tech button, cards, squad roster and footer'
+  );
   for (const attrs of shellChildren) {
     const kept = /class="minimap-frame"/.test(attrs);
-    const covered = /id="btn-tech"|id="production-grid"|class="sidebar-footer"/.test(attrs);
+    const covered = /id="btn-tech"|id="production-grid"|id="gauntlet-squad-panel"|class="sidebar-footer"/.test(attrs);
     assert.ok(kept !== covered, `sidebar part ${attrs.trim()} is either the minimap or hidden`);
   }
   // The minimap and the system buttons stay: their containers are trimmed, never hidden whole.

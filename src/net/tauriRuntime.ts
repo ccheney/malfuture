@@ -261,11 +261,16 @@ export async function getTauriFullscreenState(scope: unknown = globalThis): Prom
   return await invokeTauriCommand<boolean>('is_fullscreen', undefined, scope);
 }
 
-/** Height of the camera housing over the top of the page in CSS pixels; 0 when nothing covers it. */
-export async function getTauriTopInset(scope: unknown = globalThis): Promise<number> {
-  if (!isTauriRuntime(scope)) return 0;
-  const inset = Number(await invokeTauriCommand<number>('top_inset', undefined, scope));
-  return inset > 0 ? inset : 0;
+/** Size in CSS pixels of the camera housing over the middle of the page's top edge. */
+export interface TauriHousing {
+  width: number;
+  height: number;
+}
+
+/** Null when nothing covers the page. */
+export async function getTauriHousing(scope: unknown = globalThis): Promise<TauriHousing | null> {
+  if (!isTauriRuntime(scope)) return null;
+  return (await invokeTauriCommand<TauriHousing | null>('camera_housing', undefined, scope)) ?? null;
 }
 
 /** Exit the native Tauri desktop application cleanly; returns false when not in Tauri. */

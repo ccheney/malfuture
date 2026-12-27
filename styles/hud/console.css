@@ -4,9 +4,6 @@
   zoom: var(--ui-viewport-scale, 1);
   --ui-vw: var(--menu-vw, 100vw);
   --ui-vh: var(--menu-vh, 100vh);
-  --ui-top: calc(var(--safe-top) / var(--ui-viewport-scale, 1));
-  /* The bars leave 8px above their buttons: that much of the housing needs no extra room */
-  --bar-top: max(0px, var(--ui-top) - 8px);
   overflow: hidden;
 }
 #settings-dialog,
@@ -321,14 +318,24 @@
   color: white;
 }
 #tactical-strip .ribbon-resources {
-  gap: clamp(8px, calc(var(--ui-vw) * 0.008), 18px);
-  container-type: inline-size;
+  --res-gap: clamp(8px, calc(var(--ui-vw) * 0.008), 18px);
+  gap: var(--res-gap);
+  /* As wide as its two readouts, and shrinking as much as they would in one group of four */
+  flex: 1 0.99 calc(344px + var(--res-gap));
+  justify-content: flex-end;
+  container: stores / inline-size;
+}
+#tactical-strip .ribbon-wing + .ribbon-wing .ribbon-resources {
+  flex: 1 0.962 calc(288px + var(--res-gap));
+  justify-content: flex-start;
+  margin-inline-start: calc(var(--res-gap) - 10px);
+  container-name: grid;
 }
 #tactical-strip .res-module {
   --tone: var(--chalk);
   position: relative;
   gap: 3px;
-  padding-left: 28px;
+  padding-left: var(--icon-room, 28px);
   flex-basis: 176px;
   padding-block: 2px;
 }
@@ -353,6 +360,7 @@
   --tone: var(--vermilion);
 }
 #tactical-strip .res-module .resource-icon {
+  display: var(--icon-display, block);
   position: absolute;
   left: 1px;
   top: 50%;
@@ -366,7 +374,7 @@
   fill: color-mix(in srgb, var(--tone) 15%, transparent);
 }
 #tactical-strip .res-module .res-head {
-  gap: 5px;
+  gap: var(--head-gap, 5px);
   align-items: center;
 }
 #tactical-strip .res-module .res-lbl {
@@ -374,7 +382,7 @@
   letter-spacing: 0.095em;
 }
 #tactical-strip .res-module .res-val {
-  font-size: 15px;
+  font-size: var(--value-size, 15px);
   letter-spacing: -0.025em;
 }
 #tactical-strip .res-module .bar {
@@ -387,18 +395,21 @@
 #tactical-strip .res-module .res-raw.is-empty {
   opacity: 0.69;
 }
-@container (width<625px) {
-  #tactical-strip .res-module {
-    padding-left: 0;
+/* Both halves drop their icons together, once the four readouts have less than 625px */
+@container stores (width < 328px) {
+  .res-module {
+    --icon-room: 0px;
+    --icon-display: none;
+    --head-gap: 4px;
+    --value-size: 14px;
   }
-  #tactical-strip .res-module .resource-icon {
-    display: none;
-  }
-  #tactical-strip .res-module .res-head {
-    gap: 4px;
-  }
-  #tactical-strip .res-module .res-val {
-    font-size: 14px;
+}
+@container grid (width < 277px) {
+  .res-module {
+    --icon-room: 0px;
+    --icon-display: none;
+    --head-gap: 4px;
+    --value-size: 14px;
   }
 }
 :root[data-ui-compact-w='true'] #tactical-strip .strip-brand {

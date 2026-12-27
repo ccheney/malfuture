@@ -95,6 +95,11 @@
   flex: none;
 }
 
+/* The bar's two halves: one row, unless a camera housing parts them (cameraHousing.css) */
+.ribbon-wing {
+  display: contents;
+}
+
 .ribbon-resources {
   flex: 1;
   min-width: 0;
@@ -853,6 +858,11 @@
 .music-picker-btn svg {
   color: var(--voltaic);
   flex: none;
+}
+
+/* Stands for the track title where there is no room for it (cameraHousing.css) */
+.music-list-icon {
+  display: none;
 }
 
 .music-picker-btn:hover .music-track-title {

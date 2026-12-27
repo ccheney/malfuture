@@ -1,0 +1,235 @@
+/* ============================================================================
+   MacBook camera housing. The Mac app covers the whole display, so the housing
+   sits over the middle of the top edge (--safe-top high, --housing-width wide).
+   Bars along that edge keep their place and part around it.
+   ============================================================================ */
+
+/* In a match the bar meets the edges of the screen, and all that hangs below it moves up with it. */
+html[data-housing] #tactical-strip.pl {
+  --c: 0px;
+  --bar-foot: #142534;
+  margin: -12px -12px 0;
+  min-height: var(--ui-top);
+}
+
+/* Lighter towards the bottom than elsewhere, so that the bar never blends with the black of the housing */
+html[data-housing] #tactical-strip.pl::before {
+  inset: 0 0 1px;
+  background:
+    linear-gradient(93deg, color-mix(in srgb, var(--faction-primary) 14%, #0a1420), transparent 16%),
+    linear-gradient(180deg, #1f3548, var(--bar-foot));
+  box-shadow: none;
+}
+
+html[data-housing]
+  :is(
+    .hud-status-chips,
+    .hud-intel-column,
+    #app > .expansion-hud-dock,
+    .hudv2-diplomacy-drawer,
+    #command-sidebar,
+    .build-tabs,
+    body.observer-mode #alert-stack,
+    .obs-caster-dock,
+    .chud-rail,
+    .chud-book-drawer
+  ) {
+  margin-top: -12px;
+}
+
+/* These can stand below the clock */
+html[data-housing] :is(.top-left-hud, #app > #ascendance-banner, .doomsday-stack, .holo-comms-panel) {
+  margin-top: max(-6px, calc(var(--ui-top) - 36px));
+}
+
+html[data-housing] :is(.chud-arrival-banner, .chud-finale-bar) {
+  margin-top: max(6px, calc(var(--ui-top) - 24px));
+}
+
+html[data-housing] .chud-home-panel {
+  margin-top: calc(-12px * var(--hud-scale));
+}
+
+/* Viewers only have the buttons on the right, clear of the housing. For players the bar is laid out from the
+   housing outwards: brand, pause, speed | stores [housing] population, power | sound, menu. */
+html[data-housing] body:not(.observer-mode) #tactical-strip.pl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--housing-width) / var(--hud-scale)) minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  clip-path: none;
+}
+
+/* The match clock stands in the bar under the housing, where the bar's lower edge dips to make room. Nothing is
+   drawn beside the housing, and the dip is narrower: anything around it makes the housing look larger. */
+html[data-housing] body:not(.observer-mode) .strip-clock {
+  position: absolute;
+  top: var(--ui-top);
+  left: 50%;
+  translate: -50%;
+  box-sizing: border-box;
+  width: 108px;
+  height: max(calc(54px - var(--ui-top)), 24px);
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  letter-spacing: 0.03em;
+}
+
+html[data-housing] body:not(.observer-mode) .strip-clock::before,
+html[data-housing] body:not(.observer-mode) .strip-clock::after {
+  --dip: calc(max(54px, var(--ui-top) + 24px) - 47px);
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: var(--dip);
+  clip-path: polygon(0 0, 100% 0, calc(100% - var(--dip)) 100%, var(--dip) 100%);
+  background: #486777;
+}
+
+html[data-housing] body:not(.observer-mode) .strip-clock::after {
+  inset: auto 1.4px 1px;
+  background: var(--bar-foot);
+}
+
+html[data-housing] body:not(.observer-mode) .ribbon-wing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-inline: 14px 24px;
+}
+
+html[data-housing] body:not(.observer-mode) .ribbon-wing + .ribbon-wing {
+  grid-column: 3;
+  padding-inline: 24px 14px;
+}
+
+/* The space between the groups parts them */
+html[data-housing] body:not(.observer-mode) .ribbon-wing > .strip-divider:has(+ .ribbon-resources, + #hud-system-bar) {
+  display: none;
+}
+
+/* The wordmark wraps out of sight when the stores need its room */
+html[data-housing] body:not(.observer-mode) .ribbon-brand {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  height: 20px;
+  min-width: 20px;
+  overflow: hidden;
+}
+
+/* Four readouts of one size on one line, two on each side of the housing */
+html[data-housing] body:not(.observer-mode) #tactical-strip .ribbon-resources {
+  flex: none;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: auto;
+  margin: 0;
+  container: none;
+}
+
+html[data-housing] body:not(.observer-mode) #tactical-strip .ribbon-wing:first-child .ribbon-resources {
+  margin-inline-start: auto;
+}
+
+html[data-housing] body:not(.observer-mode) #hud-system-bar {
+  margin-inline-start: auto;
+}
+
+html[data-housing] body:not(.observer-mode) #tactical-strip .res-module {
+  flex: none;
+  width: max-content;
+  min-width: 140px;
+  min-height: 34px;
+  margin: 0;
+  padding-block: 2px;
+}
+
+/* The jukebox names the track and skips it, where the bar has no room to */
+html[data-housing]:not([data-housing='wide'])
+  body:not(.observer-mode)
+  :is(#btn-music-next, #btn-music-picker > :not(.music-list-icon)) {
+  display: none;
+}
+
+html[data-housing]:not([data-housing='wide']) body:not(.observer-mode) .music-list-icon {
+  display: block;
+}
+
+html[data-housing]:not([data-housing='wide']) body:not(.observer-mode) #btn-music-picker {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+html[data-housing='wide'] body:not(.observer-mode) #btn-music-picker {
+  width: 190px;
+}
+
+/* F1 and the menu open the manual as well */
+html[data-housing='tight'] body:not(.observer-mode) #btn-help,
+html[data-housing='snug']:is(:lang(ru), :lang(uk)) body:not(.observer-mode) #btn-help {
+  display: none;
+}
+
+html[data-housing='tight'] body:not(.observer-mode) #tactical-strip .res-module {
+  --icon-room: 0px;
+  --icon-display: none;
+  --value-size: 14px;
+  min-width: 112px;
+}
+
+/* The six modes of the setup screen stand three on each side. */
+html[data-housing] #match-setup .fs-tb {
+  display: grid;
+  background: linear-gradient(180deg, #1a2d3d, #0f1e2b);
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, calc(100% - 232px)) minmax(max-content, 1fr);
+}
+
+html[data-housing] #match-setup .fs-tb > :last-child {
+  justify-self: end;
+}
+
+html[data-housing] #match-setup .fs-mtabs.lobby-gamemode-toggle {
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr)) calc(var(--housing-width) / var(--ui-viewport-scale) + 16px)
+    repeat(3, minmax(0, 1fr));
+}
+
+html[data-housing] #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab {
+  gap: 7px;
+  padding-inline: 2px;
+}
+
+html[data-housing] #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab b {
+  font-size: 11px;
+}
+
+html[data-housing] #match-setup .fs-mtab .mode-emblem {
+  width: 22px;
+}
+
+/* Tabs are divided on their leading side, so the last one before the housing also closes its trailing side. */
+html[data-housing] #match-setup .fs-mtabs.lobby-gamemode-toggle .fs-mtab:nth-child(3) {
+  border-inline-end: 1px solid #7cbbd91b;
+}
+
+html[data-housing] #match-setup .fs-mtab:nth-child(4) {
+  grid-column: 5;
+}
+
+/* What stands in the middle of the screen starts below the housing. */
+html[data-housing] dialog:modal:not(#skirmish-dialog) {
+  top: var(--ui-top);
+}
+
+html[data-housing] .cataclysm-cinema-banner {
+  margin-top: var(--safe-top);
+}
+
+html[data-housing] .campaign-archive-drawer {
+  margin-top: var(--ui-top);
+}
