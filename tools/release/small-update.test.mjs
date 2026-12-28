@@ -321,11 +321,12 @@ test('one old package gives the small updates of all packages of its system', as
 
 test('the .msi is bundled again from its own source for releases', () => {
   const media = '<Media Id="1" Cabinet="app.cab" EmbedCab="yes" />';
-  assert.equal(
-    releaseSource('<Product>' + media + '</Product>'),
-    '<Product><Media Id="1" Cabinet="app.cab" EmbedCab="yes" CompressionLevel="none" />' +
-      '<Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" /></Product>'
-  );
+  const source = releaseSource('<Product>' + media + '</Product>');
+  assert.match(source, /^<Product><Media Id="1" Cabinet="app\.cab" EmbedCab="yes" CompressionLevel="none" \/><Property /);
+  assert.match(source, /<Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" \/>/);
+  assert.match(source, /<Property Id="REBOOT" Value="ReallySuppress" \/>/);
+  assert.match(source, /<Custom Action="WaitForGame" Before="RemoveFiles">Installed<\/Custom>/);
+  assert.match(source, /<\/Product>$/);
   for (const source of ['<Product/>', media + media]) assert.throws(() => releaseSource(source), /WiX/);
 });
 
