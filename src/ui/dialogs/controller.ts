@@ -3939,8 +3939,13 @@ export class DialogsController {
     renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, index, (faction) =>
       this._chooseSoloFaction(index, faction)
     );
-    if (index === 0 && this._getLobbyGameMode() === 'skirmish')
-      legendBadge(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, this.campaignStorage?.legends);
+    if (index !== 0 || this._getLobbyGameMode() !== 'skirmish') return;
+    const faction = this.lobbyState.slots[index]?.faction;
+    const legends = this.campaignStorage?.legends;
+    // A locked Legend names the campaign as the way to it, so it waits for the campaign.
+    if (this.campaignEnabled || (faction && Object.hasOwn(legends ?? {}, faction))) {
+      legendBadge(this.lobbyFactionBrief, faction, legends);
+    }
   }
 
   _renderSummaryPill() {

@@ -5,6 +5,8 @@ import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getTeamColor } from '../src/assets/palette.js';
 import { DialogsController } from '../src/ui/dialogs.js';
+import type { LegendRoster } from '../src/game/legendRoster.js';
+import type { CampaignProfileStorageLike } from '../src/ui/frontCampaign.js';
 import { formatCommanderRosterLine, getMapSupportedPlayerCounts } from '../src/ui/frontCommanders.js';
 import {
   buildMapCategoryTabs,
@@ -140,6 +142,28 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
     assert.deepEqual(getMapSupportedPlayerCounts('caravan_wastes', 'nomadic_mcv', false), [2, 4, 5, 6]);
     assert.equal(getMapSupportedPlayerCounts('caravan_wastes', 'nomadic_mcv', true), null);
     assert.equal(getMapSupportedPlayerCounts('rustbasin', 'skirmish', false), null);
+  });
+
+  test('The faction brief names a Legend only when players can have one', () => {
+    const dom = installCommandersHarness();
+    try {
+      const badges = (campaignEnabled: boolean, legends: LegendRoster = {}) => {
+        const dialogs = new DialogsController({ campaignEnabled });
+        dialogs.campaignStorage = { legends } as CampaignProfileStorageLike;
+        dialogs._selectMapCategory('6');
+        const brief = dom.get('lobby-faction-brief');
+        return ['chitin', 'glassbone'].map((faction) => {
+          brief.querySelector(`[data-faction="${faction}"]`)?.click();
+          assert.equal(dialogs.lobbyState.slots[0].faction, faction);
+          return brief.querySelectorAll('.legend-badge').length;
+        });
+      };
+      assert.deepEqual(badges(false), [0, 0]);
+      assert.deepEqual(badges(false, { glassbone: 'first' }), [0, 1]);
+      assert.deepEqual(badges(true), [1, 1]);
+    } finally {
+      dom.restore();
+    }
   });
 
   test('Commanders header selectors, steppers, solo faction brief, and room rows sync cleanly across modes', () => {
