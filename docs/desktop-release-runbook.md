@@ -14,7 +14,7 @@ Pushing a `v*` tag starts [Release (Web + Desktop)](../.github/workflows/desktop
 
 Windows and Linux start alongside the Studio. Only the Studio compiles Mac executables. It runs Tauri with `--no-bundle` and sends a single lossless Zstandard archive. A 1 GiB window lets adjacent executables share identical embedded media. The two Mac jobs extract only their files, check the SHA-256 hashes and architectures, then run `tauri bundle`. Apple Developer ID signing, app and DMG notarization, stapling, Gatekeeper checks and updater signing stay on hosted runners. The release workflow passes no signing keys to the Studio.
 
-Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets, plus the small updates that exist, before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
+Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 16 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates seven update entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 26 assets, plus the small updates that exist, before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
 
 The schedule and release checks live in [desktop.mjs](../tools/release/desktop.mjs). Use `bun run verify:release` to test the worker allocation, job guard, manifests, checksums and failure cases locally. Run `actionlint` from the repository root with ShellCheck installed to validate both workflows.
 
@@ -70,9 +70,28 @@ The shared updater endpoint is `https://github.com/ccheney/malfuture/releases/la
 
 When `latest.json` advertises a version newer than the running binary and the Ed25519 signature matches `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, the app surfaces the `UPDATE vX.Y.Z READY` chip. Clicking `UPDATE` downloads the signed package (first [a small update](#small-updates)), verifies the signature, installs it, and restarts the app.
 
+### One update for each kind of installation
+
+A game can only be replaced by the kind of package that it was installed from. The bundler writes that kind into the program, and the updater asks `latest.json` for it first:
+
+| Installed from | Entry in `latest.json` | How it is installed |
+| --- | --- | --- |
+| macOS `.dmg` | `darwin-aarch64`, `darwin-x86_64` | The updater swaps the app bundle. |
+| Windows `-setup.exe` | `windows-x86_64` | The setup runs without questions. |
+| Windows `.msi` | `windows-x86_64-msi` | `msiexec` replaces the old version. Windows asks for an administrator once. |
+| Linux `.AppImage` | `linux-x86_64` | The updater replaces the file. |
+| Linux `.deb` | `linux-x86_64-deb` | `dpkg -i` as administrator. The system asks for the password. |
+| Linux `.rpm` | `linux-x86_64-rpm` | `rpm -U --nosignature` as administrator. The system asks for the password. |
+
+A kind without its own entry gets the entry of its platform, which is the wrong package. Up to v1.10.0 this kept `.deb` and `.rpm` installations from updating, and made `.msi` installations ask to remove the old version. The entries also serve those older versions, with one exception: an `.rpm` installation of v1.10.0 or older on Fedora 43 or newer has to be updated by hand once.
+
+The exception exists because RPM 6 installs only packages with an OpenPGP signature that it knows. Ours are signed with the updater key instead. The updater checks that signature and then calls plain `rpm -U`, which refuses the package. The game therefore installs `.rpm` updates itself, after the same check ([rpm.rs](../src-tauri/src/rpm.rs)).
+
+On Windows the updater leaves each installer in the temp folder of the player. The game removes the ones for its own version and older a few seconds after it starts ([leftovers.rs](../src-tauri/src/leftovers.rs)).
+
 ### Small updates
 
-Nearly all of a package is media that the previous release already had. Each packaging job therefore also makes `MALFUTURE-<platform>.small-update` with [small-update.mjs](../tools/release/small-update.mjs), about 10 MB instead of 500 to 600 MB. It downloads the package of the latest public release, finds the media that both packages contain, and stores the rest: code, scripts, new media and signatures.
+Nearly all of a package is media that the previous release already had. Each packaging job therefore also makes a small update for each of its packages with [small-update.mjs](../tools/release/small-update.mjs), about 10 MB instead of 500 to 600 MB. It downloads one package of the latest public release, finds the media that both releases contain, and stores the rest: code, scripts, new media and signatures. The files are called `MALFUTURE-<platform>.small-update` for the first package of a platform, and `MALFUTURE-<platform>.msi.small-update`, `.deb.small-update` and `.rpm.small-update` for the others.
 
 The app ([small_update.rs](../src-tauri/src/small_update.rs)) looks for that file beside the package named in `latest.json`. It finds the unchanged media in its own files by content, so an app that is several releases behind can use the same file while it has all of that media. It hands the rebuilt package to `tauri-plugin-updater`, which checks the signature with the public key in the app before it replaces anything.
 
@@ -81,18 +100,20 @@ The app can only rebuild data that is stored as it is, because compressed output
 | System | Old data comes from | The app rebuilds | Signature |
 | --- | --- | --- | --- |
 | macOS | the files in the app bundle | the `.app.tar.gz` as gzip without compression | The job signs that form with the updater key and the version. |
-| Windows | the installed `malfuture.exe` | the published `-setup.exe` | the published `.sig` |
-| Linux | the AppImage | the published `.AppImage` | the published `.sig` |
+| Windows | the installed `malfuture.exe` | the published `-setup.exe` or `.msi` | the published `.sig` |
+| Linux, AppImage | the AppImage | the published `.AppImage` | the published `.sig` |
+| Linux, installed | the installed `malfuture` | the published `.deb` or `.rpm` | the published `.sig` |
 
-For this the Windows setup is not compressed (`bundle.windows.nsis.compression` in [tauri.release.conf.json](../src-tauri/tauri.release.conf.json)), and [appimage.mjs](../tools/release/appimage.mjs) packs the AppImage again with the game program uncompressed and signs it. Both packages are 2 to 3% larger for it, as the media inside is compressed already. The `.msi`, `.deb` and `.rpm` files are not affected. A game installed from the `.msi` also uses the small update, but its setup first asks to remove the old installation. A game installed from the `.deb` or `.rpm` cannot update itself: `latest.json` offers it the AppImage, which the updater refuses.
+For this the game program is stored uncompressed in every Windows and Linux package. The setup, `.deb` and `.rpm` have a setting for it in [tauri.release.conf.json](../src-tauri/tauri.release.conf.json). The other two have none, so [appimage.mjs](../tools/release/appimage.mjs) packs the AppImage again, and [msi.mjs](../tools/release/msi.mjs) bundles the `.msi` again from the source that the bundler leaves behind. The packages are 2 to 4% larger for it, as the media inside is compressed already.
 
 The small update is optional on both sides:
 
 - The packaging step may fail. The release is then published without the file. It makes no file either when the file would be larger than 64 MB.
 - The publisher removes a small update from the draft when it is damaged or left over from an earlier attempt.
+- Refusing the administrator prompt ends the update. The game does not download the full package just to ask again.
 - The app downloads the full package when the file is missing, damaged or cut off, when its own files lack some of the media, when the disk is full, or when the signature does not match. It writes the reason to standard error.
 
-`latest.json` does not mention the small update, so older apps are not affected. Macs use small updates since v1.9.10, Windows and Linux since v1.10.0.
+`latest.json` does not mention the small update, so older apps are not affected. Macs use small updates since v1.9.10, the Windows setup and the AppImage since v1.10.0, and the `.msi`, `.deb` and `.rpm` since v1.10.1.
 
 ## TL;DR happy path
 
@@ -230,7 +251,7 @@ gh release edit vX.Y.Z --draft=true
 curl -fsSL https://github.com/ccheney/malfuture/releases/latest/download/latest.json | jq '{version, pub_date, platforms: (.platforms | keys)}'
 ```
 
-The manifest version should match the released version. Its `platforms` object must contain `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64`, and `windows-x86_64`.
+The manifest version should match the released version. Its `platforms` object must contain the seven entries [listed above](#one-update-for-each-kind-of-installation).
 
 2. `[manual]` Open the previous installed version of MALFUTURE Desktop.
    - Within a few seconds of opening the lobby, the new version’s update chip appears at the top edge.

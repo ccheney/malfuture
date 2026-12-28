@@ -28,8 +28,17 @@ const COPY: u32 = 1 << 31;
 const BUFFER: usize = 1024 * 1024;
 const MAX_SMALL_UPDATE: usize = 64 * 1024 * 1024;
 const MAX_RECIPE: u64 = 16 * 1024 * 1024;
-const PACKAGE_SUFFIXES: [&str; 3] = [".app.tar.gz", "-setup.exe", ".AppImage"];
 const SMALL_SUFFIX: &str = ".small-update";
+/// Packages by the end of their name, and what the small update has there instead.
+/// `smallUpdateName` in desktop.mjs gives the same names.
+const PACKAGES: [(&str, &str); 6] = [
+    (".app.tar.gz", ""),
+    ("-setup.exe", ""),
+    (".AppImage", ""),
+    (".msi", ".msi"),
+    (".deb", ".deb"),
+    (".rpm", ".rpm"),
+];
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -37,7 +46,8 @@ pub enum Failure {
     /// Nothing changed on disk. Download the full package.
     UseFullPackage(BoxError),
     /// The player refused the administrator prompt, the folder of the app cannot be written,
-    /// or the old app could not be put back. Another download would not help.
+    /// the system could not install the package, or the old app could not be put back. Another
+    /// download would not help.
     Stop(tauri_plugin_updater::Error),
 }
 
@@ -78,11 +88,12 @@ fn piece_len(data: &[u8]) -> usize {
 
 #[derive(Debug)]
 enum Step {
-    /// `len` bytes that start `back` bytes before the piece called `piece`.
+    /// `len` bytes that start `back` bytes before the piece called `piece`, or behind it
+    /// when `back` is negative.
     Copy {
         len: u32,
         piece: Piece,
-        back: u32,
+        back: i32,
         crc: u32,
     },
     Fresh {
@@ -130,7 +141,7 @@ impl Recipe {
                 Step::Copy {
                     len,
                     piece,
-                    back: take_u32(&mut rest)?,
+                    back: take_u32(&mut rest)? as i32,
                     crc: take_u32(&mut rest)?,
                 }
             });
@@ -216,7 +227,7 @@ impl Installed {
     /// Hand the run to `out` in parts and check it.
     fn copy(
         &self,
-        (len, piece, back, crc): (u32, Piece, u32, u32),
+        (len, piece, back, crc): (u32, Piece, i32, u32),
         buffer: &mut [u8],
         mut out: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> io::Result<()> {
@@ -229,7 +240,8 @@ impl Installed {
             .ok_or_else(missing)?;
         let mut file = &self.files[file];
         file.seek(SeekFrom::Start(
-            at.checked_sub(u64::from(back)).ok_or_else(missing)?,
+            at.checked_add_signed(-i64::from(back))
+                .ok_or_else(missing)?,
         ))?;
         let mut left = len as usize;
         let mut found = crc32fast::Hasher::new();
@@ -362,23 +374,24 @@ impl<W: Write> Write for StoredGzip<'_, W> {
 
 /// `…/MALFUTURE-macos-arm64.app.tar.gz` has its small update beside it.
 fn small_update_url(package: &Url) -> Option<Url> {
-    let path = PACKAGE_SUFFIXES
-        .iter()
-        .find_map(|suffix| package.path().strip_suffix(suffix))?;
+    let path = PACKAGES.iter().find_map(|(suffix, kept)| {
+        let name = package.path().strip_suffix(suffix)?;
+        Some(format!("{name}{kept}{SMALL_SUFFIX}"))
+    })?;
     let mut url = package.clone();
-    url.set_path(&format!("{path}{SMALL_SUFFIX}"));
+    url.set_path(&path);
     Some(url)
 }
 
-/// What the release compares: the contents of the app on a Mac, the program on Windows,
-/// and on Linux the AppImage, the one file that the player has.
+/// What the release compares: the contents of the app on a Mac, and the program on Windows
+/// and Linux. Someone who plays from an AppImage has only that file.
 #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 fn installed_app(app: &AppHandle) -> io::Result<PathBuf> {
     #[cfg(target_os = "linux")]
-    return tauri::Manager::env(app)
-        .appimage
-        .map(PathBuf::from)
-        .ok_or_else(|| invalid("not running from an AppImage"));
+    return match tauri::Manager::env(app).appimage {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => std::env::current_exe(),
+    };
 
     #[cfg(windows)]
     return std::env::current_exe();
@@ -477,19 +490,37 @@ pub async fn install<P: FnMut(usize, Option<u64>)>(
         drop((installed, data));
         // SAFETY: only this function can reach the file, and it does not write to it again.
         let package = unsafe { memmap2::Mmap::map(&file)? };
-        Ok::<_, BoxError>(rebuilt.install(&package))
+        Ok::<_, BoxError>(install_package(&rebuilt, &package))
     })
     .await??;
     result.map_err(after_install)
 }
 
-fn after_install(error: tauri_plugin_updater::Error) -> Failure {
-    use tauri_plugin_updater::Error::{Io, PreviousAppNotRestored, TempDirNotOnSameMountPoint};
-    match error {
-        PreviousAppNotRestored(_) | TempDirNotOnSameMountPoint => Failure::Stop(error),
-        Io(ref io) if io.kind() == io::ErrorKind::PermissionDenied => Failure::Stop(error),
-        _ => Failure::UseFullPackage(error.into()),
+/// Check the signature of a package and install it.
+pub fn install_package(
+    update: &Update,
+    package: &[u8],
+) -> Result<(), tauri_plugin_updater::Error> {
+    #[cfg(target_os = "linux")]
+    if update.download_url.path().ends_with(".rpm") {
+        update.verify(package)?;
+        return crate::rpm::install(package);
     }
+    update.install(package)
+}
+
+fn after_install(error: tauri_plugin_updater::Error) -> Failure {
+    use io::ErrorKind::{NotFound, PermissionDenied};
+    use tauri_plugin_updater::Error;
+    match error {
+        Error::PreviousAppNotRestored(_) | Error::TempDirNotOnSameMountPoint => {}
+        // A .deb or .rpm: the prompt was cancelled, or dpkg or rpm failed.
+        Error::AuthenticationFailed | Error::PackageInstallFailed => {}
+        // `NotFound` is a system without sudo.
+        Error::Io(ref io) if matches!(io.kind(), PermissionDenied | NotFound) => {}
+        _ => return Failure::UseFullPackage(error.into()),
+    }
+    Failure::Stop(error)
 }
 
 #[cfg(test)]
@@ -563,6 +594,25 @@ mod tests {
         assert_eq!(
             digest(&rebuild(&installed(&[mixed]), FIXTURE).unwrap()),
             DIGEST
+        );
+    }
+
+    #[test]
+    fn rebuilds_an_msi_from_the_program_that_it_installed() {
+        let update = include_bytes!("../tests/small-update-msi.bin");
+        let head_end = 12 + take_u32(&mut &update[8..12]).unwrap() as usize;
+        let recipe = Recipe::parse(&update[12..head_end]).unwrap();
+        let after = |step: &Step| matches!(step, Step::Copy { back, .. } if *back < 0);
+        assert!(recipe.steps.iter().any(after));
+        let app = installed(&[noise(0..12_000), noise(20_000..21_000)]);
+        app.check(&recipe).unwrap();
+        let hex: String = Sha256::digest(rebuild(&app, update).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "de61a8e1757d1eb60bdc6e7c476da6ab543256f22b327b97ee4c34ad757d48d7"
         );
     }
 
@@ -675,6 +725,14 @@ mod tests {
             url("https://example.com/MALFUTURE-linux-x64.AppImage").as_deref(),
             Some("https://example.com/MALFUTURE-linux-x64.small-update")
         );
+        for package in ["windows-x64.msi", "linux-x64.deb", "linux-x64.rpm"] {
+            assert_eq!(
+                url(&format!("https://example.com/MALFUTURE-{package}")),
+                Some(format!(
+                    "https://example.com/MALFUTURE-{package}.small-update"
+                ))
+            );
+        }
         assert_eq!(url("https://example.com/MALFUTURE.dmg"), None);
     }
 
@@ -685,6 +743,9 @@ mod tests {
         assert!(stops(Error::PreviousAppNotRestored(PathBuf::new())));
         assert!(stops(Error::TempDirNotOnSameMountPoint));
         assert!(stops(Error::Io(io::ErrorKind::PermissionDenied.into())));
+        assert!(stops(Error::Io(io::ErrorKind::NotFound.into())));
+        assert!(stops(Error::PackageInstallFailed));
+        assert!(stops(Error::AuthenticationFailed));
         assert!(!stops(Error::Io(io::ErrorKind::StorageFull.into())));
         assert!(!stops(Error::MissingSignedVersion));
         assert!(!stops(Error::BinaryNotFoundInArchive));

@@ -7,15 +7,29 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const locales = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'];
+/**
+ * The packages of each platform. `updates` are signed and offered to installed games. A game asks
+ * for the kind of package that it was installed from, such as `linux-x86_64-deb`, and takes the
+ * first one here when its kind is not listed. Another kind cannot replace it.
+ */
 export const platforms = {
-  'macos-arm64': ['darwin-aarch64', '.app.tar.gz', '.dmg'],
-  'macos-x64': ['darwin-x86_64', '.app.tar.gz', '.dmg'],
-  'windows-x64': ['windows-x86_64', '-setup.exe', '.msi', '.msi.sig'],
-  'linux-x64': ['linux-x86_64', '.AppImage', '.deb', '.rpm'],
+  'macos-arm64': { updates: { 'darwin-aarch64': '.app.tar.gz' }, installers: ['.dmg'] },
+  'macos-x64': { updates: { 'darwin-x86_64': '.app.tar.gz' }, installers: ['.dmg'] },
+  'windows-x64': { updates: { 'windows-x86_64': '-setup.exe', 'windows-x86_64-msi': '.msi' }, installers: [] },
+  'linux-x64': {
+    updates: { 'linux-x86_64': '.AppImage', 'linux-x86_64-deb': '.deb', 'linux-x86_64-rpm': '.rpm' },
+    installers: [],
+  },
 };
 
+/** The first package of a platform had its small update before the others, so that name has no package in it. */
+export const smallUpdateName = (platform, suffix) =>
+  'MALFUTURE-' + platform + (suffix === Object.values(platforms[platform].updates)[0] ? '' : suffix) + '.small-update';
+
 // Made after the packages, from the release before. A release is complete without them.
-export const smallUpdates = Object.keys(platforms).map((platform) => 'MALFUTURE-' + platform + '.small-update');
+export const smallUpdates = Object.entries(platforms).flatMap(([platform, { updates }]) =>
+  Object.values(updates).map((suffix) => smallUpdateName(platform, suffix))
+);
 
 export function schedule() {
   const targets = Object.keys(platforms).map((platform) => ({ platform }));
@@ -78,8 +92,9 @@ function prepare() {
 
 function expectedPackages() {
   const packages = new Set();
-  for (const [platform, [, update, ...rest]] of Object.entries(platforms)) {
-    for (const suffix of [update, update + '.sig', ...rest]) packages.add('MALFUTURE-' + platform + suffix);
+  for (const [platform, { updates, installers }] of Object.entries(platforms)) {
+    const signed = Object.values(updates).flatMap((suffix) => [suffix, suffix + '.sig']);
+    for (const suffix of [...signed, ...installers]) packages.add('MALFUTURE-' + platform + suffix);
   }
   return packages;
 }
@@ -134,30 +149,26 @@ export function assemble(staged, output, tag, repository, assets, discard) {
   verifyAssets(sums, keepGoodSmallUpdates(sums, assets, discard), true);
   const updates = new Map();
   for (const path of files.filter((f) => f.endsWith('.meta.json'))) {
-    const meta = JSON.parse(read(path));
-    const { platformKey, updaterPlatform, updaterAsset, signature } = meta;
-    const spec = platforms[platformKey];
-    if (
-      !Object.hasOwn(platforms, platformKey) ||
-      !spec ||
-      updates.has(updaterPlatform) ||
-      basename(path) !== platformKey + '.meta.json' ||
-      spec[0] !== updaterPlatform ||
-      updaterAsset !== 'MALFUTURE-' + platformKey + spec[1] ||
-      !signature ||
-      (createHash('sha256').update(signature).digest('hex') !== sums.get(updaterAsset + '.sig') &&
-        createHash('sha256')
-          .update(signature + '\n')
-          .digest('hex') !== sums.get(updaterAsset + '.sig'))
-    ) {
+    const { platformKey, signatures } = JSON.parse(read(path));
+    if (basename(path) !== platformKey + '.meta.json' || !Object.hasOwn(platforms, platformKey)) {
       throw new Error('Invalid updater metadata: ' + path);
     }
-    updates.set(updaterPlatform, {
-      signature,
-      url: `https://github.com/${repository}/releases/download/${tag}/${updaterAsset}`,
-    });
+    for (const [target, suffix] of Object.entries(platforms[platformKey].updates)) {
+      const asset = 'MALFUTURE-' + platformKey + suffix;
+      const signature = signatures?.[suffix];
+      const digest = (text) => createHash('sha256').update(text).digest('hex');
+      if (
+        !signature ||
+        updates.has(target) ||
+        ![digest(signature), digest(signature + '\n')].includes(sums.get(asset + '.sig'))
+      ) {
+        throw new Error('Invalid updater metadata: ' + path);
+      }
+      updates.set(target, { signature, url: `https://github.com/${repository}/releases/download/${tag}/${asset}` });
+    }
   }
-  if (updates.size !== Object.keys(platforms).length) throw new Error('Missing platform metadata');
+  const targets = Object.values(platforms).flatMap((platform) => Object.keys(platform.updates));
+  if (updates.size !== targets.length) throw new Error('Missing platform metadata');
   mkdirSync(output, { recursive: true });
   const manifest =
     JSON.stringify(

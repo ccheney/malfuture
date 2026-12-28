@@ -50,22 +50,25 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   const output = join(dir, 'index');
   const assets = [];
   const sha = (buf) => createHash('sha256').update(buf).digest('hex');
-  const entries = [
-    ['macos-arm64', 'darwin-aarch64', '.app.tar.gz', '.dmg'],
-    ['macos-x64', 'darwin-x86_64', '.app.tar.gz', '.dmg'],
-    ['windows-x64', 'windows-x86_64', '-setup.exe', '.msi', '.msi.sig'],
-    ['linux-x64', 'linux-x86_64', '.AppImage', '.deb', '.rpm'],
-  ];
+  // What each kind of installed game asks for, and what it must get.
+  const updates = {
+    'darwin-aarch64': 'macos-arm64.app.tar.gz',
+    'darwin-x86_64': 'macos-x64.app.tar.gz',
+    'windows-x86_64': 'windows-x64-setup.exe',
+    'windows-x86_64-msi': 'windows-x64.msi',
+    'linux-x86_64': 'linux-x64.AppImage',
+    'linux-x86_64-deb': 'linux-x64.deb',
+    'linux-x86_64-rpm': 'linux-x64.rpm',
+  };
   const data = [];
-  for (const [platformKey, updaterPlatform, ext, ...extra] of entries) {
-    const prefix = 'MALFUTURE-' + platformKey;
-    const updaterAsset = prefix + ext;
-    const signature = 'test-' + prefix;
-    const meta = { platformKey, updaterPlatform, updaterAsset, signature };
-    writeFileSync(join(dir, platformKey + '.meta.json'), JSON.stringify(meta));
-    for (const suffix of [ext, ext + '.sig', ...extra]) {
-      const name = prefix + suffix;
-      const hash = sha(suffix === ext + '.sig' ? signature + '\n' : name);
+  for (const platformKey of ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64']) {
+    const packages = Object.values(updates).filter((name) => name.startsWith(platformKey));
+    const signatures = Object.fromEntries(packages.map((name) => [name.slice(platformKey.length), 'test-' + name]));
+    writeFileSync(join(dir, platformKey + '.meta.json'), JSON.stringify({ platformKey, signatures }));
+    if (platformKey.startsWith('macos')) packages.push(platformKey + '.dmg');
+    for (const file of packages.flatMap((name) => (name.endsWith('.dmg') ? [name] : [name, name + '.sig']))) {
+      const name = 'MALFUTURE-' + file;
+      const hash = sha(file.endsWith('.sig') ? 'test-' + file.slice(0, -4) + '\n' : name);
       assets.push({ name, state: 'uploaded', size: 100, digest: 'sha256:' + hash });
       data.push(hash + (platformKey === 'windows-x64' ? ' *' : '  ') + name);
     }
@@ -78,18 +81,18 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   assert.throws(check, /duplicate/);
   writeFileSync(receipt, data.join('\r\n') + '\r\n');
   const sums = check();
-  assert.equal(sums.size, 24);
+  assert.equal(sums.size, 26);
   const manifest = (locale) =>
     JSON.parse(readFileSync(join(output, locale ? 'latest-' + locale + '.json' : 'latest.json'), 'utf8'));
   assert.deepEqual(manifest(), manifest('en'));
   for (const locale of locales) {
     assert.deepEqual(manifest(locale), manifest());
-    const { platforms } = manifest(locale);
-    for (const [platform, id, ext] of entries) {
-      const name = 'MALFUTURE-' + platform;
-      assert.equal(platforms[id].signature, 'test-' + name);
-      assert.equal(platforms[id].url, 'https://github.com/example/game/releases/download/v1.3.0/' + name + ext);
-    }
+  }
+  const { platforms } = manifest();
+  assert.deepEqual(Object.keys(platforms).sort(), Object.keys(updates).sort());
+  for (const [target, name] of Object.entries(updates)) {
+    const url = 'https://github.com/example/game/releases/download/v1.3.0/MALFUTURE-' + name;
+    assert.deepEqual(platforms[target], { signature: 'test-' + name, url });
   }
   const all = [...sums].map(([name, hash]) => ({
     name,
@@ -104,9 +107,13 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   }
 
   // Small updates are optional: good ones are published, others are taken out of the draft.
-  const [arm, intel, windows, linux] = smallUpdates;
-  assert.equal(windows, 'MALFUTURE-windows-x64.small-update');
-  assert.equal(linux, 'MALFUTURE-linux-x64.small-update');
+  const [arm, intel, windows, , linux] = smallUpdates;
+  assert.deepEqual(
+    smallUpdates,
+    ['macos-arm64', 'macos-x64', 'windows-x64', 'windows-x64.msi', 'linux-x64', 'linux-x64.deb', 'linux-x64.rpm'].map(
+      (name) => 'MALFUTURE-' + name + '.small-update'
+    )
+  );
   const small = (name, digest = sha(name), state = 'uploaded') => ({ name, state, size: 9, digest: 'sha256:' + digest });
   const withSmall = (receipts, uploads) => {
     writeFileSync(receipt, [...data, ...receipts.map((name) => sha(name) + '  ' + name)].join('\n'));
@@ -130,9 +137,11 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   writeFileSync(receipt, data.join('\n'));
 
   const damaged = join(dir, 'windows-x64.meta.json');
-  const row = JSON.parse(readFileSync(damaged, 'utf8'));
-  writeFileSync(damaged, JSON.stringify({ ...row, signature: 'wrong' }));
-  assert.throws(check, /Invalid updater metadata/);
+  const { platformKey, signatures } = JSON.parse(readFileSync(damaged, 'utf8'));
+  for (const wrong of [{ ...signatures, '.msi': 'wrong' }, { '-setup.exe': signatures['-setup.exe'] }, undefined]) {
+    writeFileSync(damaged, JSON.stringify({ platformKey, signatures: wrong }));
+    assert.throws(check, /Invalid updater metadata/);
+  }
   rmSync(damaged);
   assert.throws(check, /Missing platform/);
 });
@@ -183,7 +192,7 @@ test('the signed archive, updater key and authenticated metadata must all match'
       const name = 'MALFUTURE-' + platform + suffix;
       expected.push(name);
       writeFileSync(file, data);
-      if (suffix === suffixes[0] || suffix === '.msi') {
+      if (suffix !== '.dmg') {
         writeFileSync(file + '.sig', encoded(body) + '\n');
         expected.push(name + '.sig');
       }
@@ -194,9 +203,9 @@ test('the signed archive, updater key and authenticated metadata must all match'
     });
     assert.equal(staged.status, 0, staged.stderr);
     assert.deepEqual(readdirSync(output).sort(), expected.sort());
+    const signed = suffixes.filter((suffix) => suffix !== '.dmg').map((suffix) => [suffix, encoded(body)]);
     const receipt = JSON.parse(readFileSync(join(output, platform + '.meta.json'), 'utf8'));
-    assert.equal(receipt.updaterAsset, 'MALFUTURE-' + platform + suffixes[0]);
-    assert.equal(receipt.signature, encoded(body));
+    assert.deepEqual(receipt, { platformKey: platform, signatures: Object.fromEntries(signed) });
   }
 
   await assert.rejects(verifyBundleSignature(path, encoded(body.replace(comment, 'file:other')), pub), /metadata/);

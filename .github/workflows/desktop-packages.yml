@@ -151,7 +151,12 @@ jobs:
           rm -rf "$BUNDLE_DIR"
           if [[ -z "$target" ]]; then
             bunx --bun tauri build --config src-tauri/tauri.release.conf.json
-            if [[ "$PLATFORM_KEY" == linux-* ]]; then bun tools/release/appimage.mjs "$BUNDLE_DIR"; fi
+            # Small updates need the game uncompressed in every package.
+            if [[ "$PLATFORM_KEY" == linux-* ]]; then
+              bun tools/release/appimage.mjs "$BUNDLE_DIR"
+            else
+              bun tools/release/msi.mjs "$release_dir"
+            fi
           else
             mkdir -p "$release_dir"
             arch="${PLATFORM_KEY#macos-}"
@@ -183,7 +188,7 @@ jobs:
           fi
 
       # Optional. When this fails, players download the full package as before.
-      - name: Make the small update from the previous release
+      - name: Make the small updates from the previous release
         continue-on-error: true
         timeout-minutes: 10
         shell: bash
@@ -196,15 +201,13 @@ jobs:
           previous="$RUNNER_TEMP/previous-release"
           mkdir -p "$previous"
           trap 'rm -rf "$previous"' EXIT
-          name="MALFUTURE-$PLATFORM_KEY"
           case "$PLATFORM_KEY" in
-            macos-*) package="$name.app.tar.gz" ;;
-            windows-*) package="$name-setup.exe" ;;
-            linux-*) package="$name.AppImage" ;;
+            macos-*) package="MALFUTURE-$PLATFORM_KEY.app.tar.gz" ;;
+            windows-*) package="MALFUTURE-$PLATFORM_KEY-setup.exe" ;;
+            linux-*) package="MALFUTURE-$PLATFORM_KEY.AppImage" ;;
           esac
           gh release download --repo "$GITHUB_REPOSITORY" --pattern "$package" --dir "$previous"
-          node tools/release/small-update.mjs "$previous/$package" \
-            "staged-release/$PLATFORM_KEY/$package" "staged-release/$PLATFORM_KEY/$name.small-update"
+          node tools/release/small-update.mjs "$PLATFORM_KEY" "$previous/$package" "staged-release/$PLATFORM_KEY"
 
       - name: Cleanup Apple signing material
         if: always() && runner.os == 'macOS'

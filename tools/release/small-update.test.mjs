@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { programs, repackAppImage } from './appimage.mjs';
+import { withoutCompression } from './msi.mjs';
 import {
   applySmallUpdate,
   encodeSmallUpdate,
@@ -55,6 +56,38 @@ test('the app and the release agree on the format', () => {
   assert.ok(target.equals(next()));
   // The same digest is in the Rust test.
   assert.equal(sha256(storedGzip(target)), 'eb69e26b4171bde8b36646e101a10a8062beb431ff1cdbd31a539bc453167598');
+});
+
+/** An installer that holds the program in blocks of 32 KB behind headers, with a table every 100 KB. */
+const msiOf = (data) => {
+  const blocks = [];
+  for (let at = 0; at < data.length; at += 0x8000) {
+    blocks.push(noise(80_000 + at, 80_001 + at).subarray(0, 8), data.subarray(at, at + 0x8000));
+  }
+  const cabinet = Buffer.concat(blocks);
+  const parts = [Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), Buffer.alloc(5_000, 'msi')];
+  for (let at = 0; at < cabinet.length; at += 100_000) {
+    parts.push(cabinet.subarray(at, at + 100_000), Buffer.alloc(4096, 'table'));
+  }
+  return Buffer.concat(parts);
+};
+
+test('an .msi reuses the media on both sides of its headers', () => {
+  const target = msiOf(next());
+  const update = encodeSmallUpdate(installed(), target, 'test signature');
+  assert.ok(applySmallUpdate(installed(), update).target.equals(target));
+  // Most is the data that is new in any case. A header costs its own size and a few bytes of recipe.
+  const plain = encodeSmallUpdate(installed(), next(), 'test signature');
+  assert.ok(update.length < plain.length + 1_000, update.length + ' against ' + plain.length);
+  // The app rebuilds the same file from the same data. The digest is in the Rust test too.
+  assert.ok(applySmallUpdate(installed(), readFileSync('src-tauri/tests/small-update-msi.bin')).target.equals(target));
+  assert.equal(sha256(target), 'de61a8e1757d1eb60bdc6e7c476da6ab543256f22b327b97ee4c34ad757d48d7');
+
+  // An older release with other neighbours has all of it, also a last block without a piece of its own.
+  const older = Buffer.concat([noise(50_000, 51_000), installed()[1], noise(60_000, 60_100), installed()[0]]);
+  assert.ok(applySmallUpdate([older], update).target.equals(target));
+  // In other packages such a gap is a change like any other.
+  assert.ok(encodeSmallUpdate(installed(), target.subarray(1), '').length > update.length + 2_000);
 });
 
 test('only changes are carried, and pieces do not depend on their offset', () => {
@@ -259,4 +292,38 @@ test('on Windows and Linux the small update gives the published package and its 
     assert.ok(rebuilt.target.equals(next()));
     rmSync(output);
   }
+});
+
+test('one old package gives the small updates of all packages of its system', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'malfuture-small-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { pub, signer } = testSigner();
+  const game = program(Buffer.concat(installed()));
+  // The .deb and .rpm hold an icon that the AppImage has too, but the installed program lacks.
+  const icon = noise(30_000, 31_000);
+  const appImage = Buffer.concat([program(noise(0, 100)), game, icon]);
+  for (const [old, suffix] of [
+    ['old.AppImage', '.deb'],
+    ['old.AppImage', '.rpm'],
+    ['old-setup.exe', '.msi'],
+  ]) {
+    const [oldPackage, newPackage, output] = [old, 'new' + suffix, 'game.small-update'].map((name) => join(dir, name));
+    writeFileSync(oldPackage, appImage);
+    const target = Buffer.concat([icon, suffix === '.msi' ? msiOf(next()) : next()]);
+    writeFileSync(newPackage, target);
+    writeFileSync(newPackage + '.sig', signer('version:1.2.3')(newPackage));
+    const sign = () => assert.fail('signed again');
+    const unpack = () => game;
+    await makeSmallUpdate({ oldPackage, newPackage, output, publicKey: pub, version: '1.2.3', sign, unpack });
+    assert.ok(applySmallUpdate([game], readFileSync(output)).target.equals(target));
+  }
+});
+
+test('the .msi is bundled again from its own source with the game stored as it is', () => {
+  const media = '<Media Id="1" Cabinet="app.cab" EmbedCab="yes" />';
+  assert.equal(
+    withoutCompression('<Product>' + media + '</Product>'),
+    '<Product><Media Id="1" Cabinet="app.cab" EmbedCab="yes" CompressionLevel="none" /></Product>'
+  );
+  for (const source of ['<Product/>', media + media]) assert.throws(() => withoutCompression(source), /WiX/);
 });

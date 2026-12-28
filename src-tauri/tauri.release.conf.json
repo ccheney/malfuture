@@ -5,6 +5,14 @@
       "nsis": {
         "compression": "none"
       }
+    },
+    "linux": {
+      "deb": {
+        "compression": { "type": "none" }
+      },
+      "rpm": {
+        "compression": { "type": "none" }
+      }
     }
   }
 }

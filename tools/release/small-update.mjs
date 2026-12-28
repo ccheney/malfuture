@@ -5,13 +5,15 @@
 // data that the previous release lacks. The app looks the runs up in its own files,
 // whatever version it is, and checks the result against the updater key.
 // src-tauri/src/small_update.rs reads this format. Both cut data at the same places.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { brotliCompressSync, brotliDecompressSync, constants, crc32, gunzipSync } from 'node:zlib';
 import { programs } from './appimage.mjs';
+import { platforms, smallUpdateName } from './desktop.mjs';
 import { signPackage, verifyBundleSignature } from './signed-bundle.mjs';
 
 const MAGIC = 'MFSMALL1';
@@ -25,6 +27,10 @@ const COPY = 0x80000000;
 // next file, more where nothing marks the end.
 const END_MARGIN = 16;
 const OPEN_MARGIN = 256;
+// An .msi interrupts the program every 32 KB with a header, and every 4 MB with a table.
+const MSI = Buffer.from([0xd0, 0xcf, 0x11, 0xe0]);
+const MSI_GAPS = [8, 4096];
+const MIN_PART = 32;
 export const MAX_SMALL_UPDATE = 64 * 1024 * 1024;
 // Compressing takes minutes per 100 MB, and scripts and media hardly shrink.
 const MAX_FRESH = 2 * MAX_SMALL_UPDATE;
@@ -157,10 +163,35 @@ const isMedia = ({ script }, run) =>
   !script &&
   brotliCompressSync(run, { params: { [constants.BROTLI_PARAM_QUALITY]: 1 } }).length > run.length * 0.98;
 
+/**
+ * The bytes around an equal piece that are equal too, from `floor` to `limit`. This goes on
+ * behind what an .msi puts in between, so that parts without a piece of their own are found.
+ */
+function grow(target, old, { start, end, shift }, floor, limit, gaps) {
+  const back = (at, shift) => {
+    while (at > floor && at + shift > 0 && target[at - 1] === old[at - 1 + shift]) at--;
+    return at;
+  };
+  const ahead = (at, shift) => {
+    while (at < limit && at + shift < old.length && target[at] === old[at + shift]) at++;
+    return at;
+  };
+  const parts = [{ start: back(start, shift), end: ahead(end, shift), shift }];
+  const long = (part) => part.end - part.start >= MIN_PART;
+  const before = ({ start, shift }) =>
+    gaps.map((gap) => ({ start: back(start - gap, shift + gap), end: start - gap, shift: shift + gap })).find(long);
+  const behind = ({ end, shift }) =>
+    gaps.map((gap) => ({ start: end + gap, end: ahead(end + gap, shift - gap), shift: shift - gap })).find(long);
+  for (let part = parts[0]; (part = before(part)); ) parts.unshift(part);
+  for (let part = parts.at(-1); (part = behind(part)); ) parts.push(part);
+  return parts;
+}
+
 /** Runs of equal bytes, each inside one embedded file and grown from a piece that both releases have. */
 function findRuns(oldFiles, target) {
   const index = indexPieces(oldFiles);
   const files = embeddedFiles(target);
+  const gaps = target.subarray(0, MSI.length).equals(MSI) ? MSI_GAPS : [];
   const runs = [];
   let at = 0;
   let current = 0;
@@ -169,32 +200,34 @@ function findRuns(oldFiles, target) {
     while (files[current].end <= at) current++;
     const file = files[current];
     const last = runs.at(-1);
+    const done = last?.parts.at(-1).end ?? 0;
     // Cuts right behind the start of a file still depend on what the linker put before it.
     const inside = at >= file.data + WINDOW && pieceEnd <= file.end;
     const old = inside && index.get(pieceKey(piece));
-    if (old && at < last?.end) {
-      if (old.file === last.old && old.at - at === last.shift) last.marks.push({ piece, at });
+    if (old && at < done) {
+      if (old.file === last.old && last.parts.some((part) => old.at - at === part.shift && at < part.end)) {
+        last.marks.push({ piece, at, oldAt: old.at });
+      }
     } else if (old && piece.equals(old.file.subarray(old.at, old.at + piece.length))) {
-      const shift = old.at - at;
-      const same = (i) => target[i] === old.file[i + shift];
-      const floor = Math.max(file.data, last?.end ?? 0, -shift);
-      const limit = Math.min(file.end, old.file.length - shift);
-      let start = at;
-      let end = pieceEnd;
-      while (start > floor && same(start - 1)) start--;
-      while (end < limit && same(end)) end++;
-      runs.push({ old: old.file, shift, file, start, end, marks: [{ piece, at }] });
+      const found = { start: at, end: pieceEnd, shift: old.at - at };
+      const parts = grow(target, old.file, found, Math.max(file.data, done), file.end, gaps);
+      runs.push({ old: old.file, file, parts, marks: [{ piece, at, oldAt: old.at }] });
     }
     at = pieceEnd;
   }
-  return runs.flatMap(({ file, start, end, marks }) => {
-    if (!isMedia(file, target.subarray(start, end))) return [];
+  return runs.flatMap(({ file, parts, marks }) => {
+    if (!isMedia(file, Buffer.concat(parts.map(({ start, end }) => target.subarray(start, end))))) return [];
+    let start = parts[0].start;
+    let end = parts.at(-1).end;
     if (start !== file.data) start += OPEN_MARGIN;
     end -= end === file.end ? END_MARGIN : OPEN_MARGIN;
     const inside = marks.filter((mark) => mark.at >= start && mark.at + mark.piece.length <= end);
     if (inside.length === 0) return [];
-    const longest = inside.reduce((a, b) => (b.piece.length > a.piece.length ? b : a));
-    return { ...longest, start, end };
+    const { piece, oldAt } = inside.reduce((a, b) => (b.piece.length > a.piece.length ? b : a));
+    return parts
+      .map((part) => ({ start: Math.max(part.start, start), end: Math.min(part.end, end), shift: part.shift }))
+      .filter((part) => part.end > part.start)
+      .map((part) => ({ piece, start: part.start, end: part.end, back: oldAt - part.start - part.shift }));
   });
 }
 
@@ -207,11 +240,9 @@ export function encodeSmallUpdate(oldFiles, target, signature) {
     fresh.push(target.subarray(done, end));
     recipe.push(u32(end - done));
   };
-  for (const { piece, at, start, end } of findRuns(oldFiles, target)) {
+  for (const { piece, start, end, back } of findRuns(oldFiles, target)) {
     carry(start);
-    recipe.push(
-      u32(COPY | (end - start), piece.length, crc32(piece), at - start, crc32(target.subarray(start, end)))
-    );
+    recipe.push(u32(COPY | (end - start), piece.length, crc32(piece), back, crc32(target.subarray(start, end))));
     done = end;
   }
   carry(target.length);
@@ -244,7 +275,7 @@ export function applySmallUpdate(oldFiles, update) {
     const length = word & ~COPY;
     if (word & COPY) {
       const old = index.get(next() * 2 ** 32 + next());
-      const start = old && old.at - next();
+      const start = old && old.at - (next() | 0);
       const run = old?.file.subarray(start, start + length);
       if (!run || crc32(run) !== next()) throw new Error('A part of the previous release is missing');
       parts.push(run);
@@ -270,10 +301,17 @@ function unpackSetup(path, folder) {
   return readFileSync(join(folder, 'malfuture.exe'));
 }
 
+/** The game inside an AppImage. A .deb or .rpm installs only this program, without the libraries around it. */
+function gameProgram(appImage) {
+  const { start, end } = programs(appImage).reduce((a, b) => (b.end - b.start > a.end - a.start ? b : a));
+  return appImage.subarray(start, end);
+}
+
 /**
  * What the app finds on the player's computer, what it rebuilds from that, and the signature
  * of the result. On Windows and Linux the result is the published package. A Mac package is
  * compressed, which the app cannot repeat exactly, so its uncompressed form is signed apart.
+ * All packages of a system hold the same media, so one old package stands for the others.
  */
 async function readPackages({ oldPackage, newPackage, work, publicKey, sign, unpack }) {
   if (newPackage.endsWith('.app.tar.gz')) {
@@ -286,8 +324,9 @@ async function readPackages({ oldPackage, newPackage, work, publicKey, sign, unp
   }
   const signature = readFileSync(newPackage + '.sig', 'utf8').trim();
   await verifyBundleSignature(newPackage, signature, publicKey);
-  const old = newPackage.endsWith('-setup.exe') ? unpack(oldPackage, work) : readFileSync(oldPackage);
-  return { oldFiles: [old], target: readFileSync(newPackage), signature };
+  const old = oldPackage.endsWith('-setup.exe') ? unpack(oldPackage, work) : readFileSync(oldPackage);
+  const oldFiles = [/\.(?:deb|rpm)$/.test(newPackage) ? gameProgram(old) : old];
+  return { oldFiles, target: readFileSync(newPackage), signature };
 }
 
 /** Write the small update from one package to the next, or throw and write nothing. */
@@ -310,15 +349,20 @@ export async function makeSmallUpdate({ output, version, unpack = unpackSetup, .
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const [oldPackage, newPackage, output] = process.argv.slice(2);
-  const { version, plugins } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
-  const size = await makeSmallUpdate({
-    oldPackage,
-    newPackage,
-    output,
-    publicKey: plugins.updater.pubkey,
-    version,
-    sign: signPackage,
-  });
-  console.log('Small update: ' + size + ' bytes');
+  const [platform, oldPackage, folder, suffix] = process.argv.slice(2);
+  const run = (suffix) => promisify(execFile)(process.execPath, [...process.argv.slice(1), suffix]);
+  if (suffix) {
+    const { version, plugins } = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+    const newPackage = join(folder, 'MALFUTURE-' + platform + suffix);
+    const output = join(folder, smallUpdateName(platform, suffix));
+    const publicKey = plugins.updater.pubkey;
+    const size = await makeSmallUpdate({ oldPackage, newPackage, output, publicKey, version, sign: signPackage });
+    console.log(basename(output) + ': ' + size + ' bytes');
+  } else {
+    // Each takes a minute or two on one core. One that fails does not keep the others back.
+    for (const { value, reason } of await Promise.allSettled(Object.values(platforms[platform].updates).map(run))) {
+      console.log((value ?? reason).stdout + (value ?? reason).stderr);
+      if (reason) process.exitCode = 1;
+    }
+  }
 }

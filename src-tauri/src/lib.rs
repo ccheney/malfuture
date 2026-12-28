@@ -19,6 +19,8 @@ mod graphics;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod leftovers;
 mod pqc;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod rpm;
 mod small_update;
 
 const DEFAULT_API_BASE: &str = "https://malfuture.com";
@@ -448,11 +450,11 @@ async fn install_update(
     }
 
     let (on_chunk, on_finish) = report_progress(&window);
-    let result = update.download_and_install(on_chunk, on_finish).await;
-
-    if let Err(err) = result {
-        return Err(format!("Update install failed: {err}"));
-    }
+    update
+        .download(on_chunk, on_finish)
+        .await
+        .and_then(|package| small_update::install_package(&update, &package))
+        .map_err(|err| format!("Update install failed: {err}"))?;
 
     app.restart();
 }
