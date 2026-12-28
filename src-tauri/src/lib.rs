@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
@@ -31,6 +31,9 @@ const ALLOWED_REQUEST_HEADERS: &[&str] = &[
 const MAX_PROXY_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 const MAX_PROXY_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const UPDATE_PROGRESS_EVENT: &str = "malfuture://update-progress";
+/// A fast download arrives in tens of thousands of parts. The window cannot keep up with an
+/// event for each, and shows whole percents only.
+const UPDATE_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 const WINDOW_REFOCUS_EVENT: &str = "malfuture://window-refocus";
 
 struct AppState {
@@ -357,16 +360,30 @@ async fn check_for_update(
     }
 }
 
+/// Whether to report progress now: at the start, at the end, and now and then in between.
+fn progress_due(last: &mut Option<Instant>, now: Instant, complete: bool) -> bool {
+    let due =
+        complete || last.is_none_or(|last| now.duration_since(last) >= UPDATE_PROGRESS_INTERVAL);
+    if due {
+        *last = Some(now);
+    }
+    due
+}
+
 /// Progress callbacks for one download, counted from zero.
 fn report_progress(window: &WebviewWindow) -> (impl FnMut(usize, Option<u64>), impl FnOnce()) {
     let downloaded = Arc::new(AtomicU64::new(0));
     let downloaded_for_chunk = Arc::clone(&downloaded);
     let win_for_chunk = window.clone();
     let win_for_done = window.clone();
+    let mut last = None;
     (
         move |chunk_length: usize, content_length: Option<u64>| {
             let next = downloaded_for_chunk.fetch_add(chunk_length as u64, Ordering::Relaxed)
                 + chunk_length as u64;
+            if !progress_due(&mut last, Instant::now(), content_length == Some(next)) {
+                return;
+            }
             let _ = win_for_chunk.emit(
                 UPDATE_PROGRESS_EVENT,
                 UpdateProgressPayload {
@@ -662,6 +679,19 @@ mod tests {
                 .as_str(),
             "https://malfuture.com/api/replays?id=abc123"
         );
+    }
+
+    #[test]
+    fn a_fast_download_reports_now_and_then_and_always_its_end() {
+        let start = Instant::now();
+        let mut last = None;
+        let mut reports = Vec::new();
+        for ms in 0..=1_000 {
+            if progress_due(&mut last, start + Duration::from_millis(ms), ms == 1_000 - 7) {
+                reports.push(ms);
+            }
+        }
+        assert_eq!(reports, [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 993]);
     }
 
     #[test]
