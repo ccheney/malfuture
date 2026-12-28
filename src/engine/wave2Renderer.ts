@@ -3045,17 +3045,11 @@ export class Wave2Renderer extends SubRendererBase<
       );
     }
 
-    // 9. Neon Catenary Cables between urban towers
-    const nightAmt = clamp(
-      this.renderer?._envUniforms?.night ?? sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0),
-      0,
-      1
-    );
+    const nightAmt = this._nightAmount(sim);
     const precipAmt = clamp(sim.weather?.precipIntensity ?? 0, 0, 1);
     const snowAmt = clamp(this.renderer?._envUniforms?.snow ?? sim.weather?.snowDepth ?? 0, 0, 1);
-    emitCatenaries(this, sim, camera, bounds, time, nightAmt);
 
-    // 10. Clear-Daytime World-Grid Sunbeam Shafts aligned with actual sunDir (suppressed at night / rain / snow / storms)
+    // 9. Clear-Daytime World-Grid Sunbeam Shafts aligned with actual sunDir (suppressed at night / rain / snow / storms)
     const disasterEnv = this.renderer?._envUniforms;
     const clearSky =
       clamp(1.0 - nightAmt / 0.32, 0, 1) *
@@ -3350,7 +3344,7 @@ export class Wave2Renderer extends SubRendererBase<
       }
     }
 
-    // 11. Pooled Wave 2 Particles
+    // 10. Pooled Wave 2 Particles
     this._emitPooledParticleBillboards(inBounds, camera);
   }
 
@@ -3585,11 +3579,18 @@ export class Wave2Renderer extends SubRendererBase<
     emitTireTracks(this, sim, this._computeCullBounds(camera));
   }
 
-  /** Tread marks lie on the ground, so they go down before shots, fire and smoke. */
+  _nightAmount(sim: any): number {
+    const night = this.renderer?._envUniforms?.night ?? sim.weather?.nightAmount;
+    return clamp(night ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
+  }
+
+  /** Tread marks lie on the ground and cables hang low, so they go down before storm clouds, shots, fire and smoke. */
   drawGroundMarks(ctx: Wave2PassContext, sim: any, timeSec = 0): void {
     this._runSimPass(ctx, sim, timeSec, (pass) => {
       this._fxBuf.begin(pass.viewProj);
       this._buildGroundMarkGeometry(sim, pass.camera);
+      const bounds = this._computeCullBounds(pass.camera);
+      emitCatenaries(this, sim, pass.camera, bounds, pass.time, this._nightAmount(sim));
       if (!this._fxBuf.count) return;
       pass.gl.bindFramebuffer(pass.gl.FRAMEBUFFER, null);
       SubRender.beginFxOverlayBlend(pass.gl);
@@ -3643,7 +3644,7 @@ export class Wave2Renderer extends SubRendererBase<
 
       SubRender.beginFxOverlayBlend(gl);
 
-      // 1. Extended Wave 2 FX Batch (cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
+      // 1. Extended Wave 2 FX Batch (cryo slicks, bio-park mist, wakes, beams, sunbeams, particles)
       this._drawFxBatch(pass);
 
       // 2. Aegis Dome Translucent Hexagonal Energy Domes

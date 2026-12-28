@@ -9,6 +9,9 @@ in vec3 vFlags;
 in float vLinearDepth;
 in float vSkipDepth;
 in vec2 vRadarParam;
+in vec3 vWorldPos;
+flat in vec3 vCentre;
+flat in vec2 vHalf;
 
 uniform sampler2D uDepthTex;
 uniform sampler2D uFxNoise;
@@ -139,6 +142,8 @@ vec4 fxNoise(vec2 uv, float scale) {
 
 // @include ./blast.glsl
 // @include ./cataclysm.glsl
+// @include ./singularity.glsl
+// @include ./liquid.glsl
 // @include ./satScan.glsl
 // @include ./unitStatus.glsl
 // @include ./combat.glsl
@@ -152,11 +157,43 @@ void settle(float lift, float sceneDepth, inout vec3 col) {
   if (lift > 0.0) col = mix(FX_INK, col, smoothstep(0.03, 0.09, gap));
 }
 
+// Modes 120 and up are bodies in the world, not pictures on a card. They measure the scene behind them on their own.
+void shadeBody(float mode, float emissive, inout vec3 col, inout float alpha) {
+  float sceneDist = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy * vec2(textureSize(uDepthTex, 0)) / uResolution), 0).z * 160.0;
+  vec2 p = vUv * 2.0 - 1.0;
+  if (mode < 120.5) {
+    vec3 light;
+    float cover;
+    singularity(p, vColor, emissive, vRadarParam, distance(vCentre, uCameraPos), sceneDist, vHalf.x / HOLE_CARD, light, cover);
+    col = light;
+    alpha *= cover;
+  } else if (mode < 121.5 || mode > 124.5) {
+    vec3 surface = uCameraPos + normalize(vWorldPos - uCameraPos) * sceneDist;
+    if (sceneDist > 159.0) alpha = 0.0;
+    else if (mode < 121.5) inflow(surface, vCentre, vHalf.x / 1.45, emissive, vRadarParam, col, alpha);
+    else acidPool(surface, vCentre, vHalf.x, vRadarParam, col, alpha);
+  } else if (mode < 122.5) {
+    collapseFlash(p, vRadarParam, col, alpha);
+  } else if (mode < 123.5) {
+    acidJet(vCentre, vHalf.x, emissive, vRadarParam, sceneDist, col, alpha);
+  } else {
+    if (distance(vCentre, uCameraPos) > sceneDist + 0.3) discard;
+    acidDrop(p, col, alpha);
+  }
+}
+
 void main() {
   gPx = 2.0 * fwidth(vUv);
   float emissive = vFlags.x;
   float alpha = vFlags.y;
   float mode = vFlags.z;
+  if (mode > 119.5) {
+    vec3 body = vColor;
+    shadeBody(mode, emissive, body, alpha);
+    if (alpha < 0.01) discard;
+    outColor = vec4(onScreen(body, mode < 122.5 ? 1.0 : 0.35), clamp(alpha, 0.0, 1.0));
+    return;
+  }
   // Billows bulge toward the camera, so they need the whole radius of slack until the shape is known.
   bool billow = (mode > 39.5 && mode < 40.5) || (mode > 88.5 && mode < 89.5);
   // Light and shock fronts wash over the rim of a fresh crater.

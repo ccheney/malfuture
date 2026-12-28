@@ -96,6 +96,7 @@ import {
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
+  ION_STORM_FS,
   UNIT_OUTLINE_SCREEN_FS,
   UNIT_OUTLINE_VS,
   UNIT_OUTLINE_FS,
@@ -147,6 +148,7 @@ export interface RendererProgramMap {
   smokeVolume?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
+  ionStorm?: ProgramLike;
   unitOutlineScreen?: ProgramLike;
   unitOutline?: ProgramLike;
   unitOutlineInstanced?: ProgramLike;
@@ -1880,6 +1882,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    { key: 'ionStorm', vs: FULLSCREEN_VS, fs: ION_STORM_FS },
     { key: 'unitOutlineScreen', vs: FULLSCREEN_VS, fs: UNIT_OUTLINE_SCREEN_FS },
     { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
     { key: 'unitOutlineInstanced', vs: UNIT_OUTLINE_INSTANCED_VS, fs: UNIT_OUTLINE_INSTANCED_FS },

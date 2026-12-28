@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "着弾9回 · 予告地点から退避",
   "sim.disaster.meteor_shower.alert": "隕石群が接近中。落下地点から退避。",
   "sim.disaster.gravity_vortex.label": "重力渦",
-  "sim.disaster.gravity_vortex.subtitle": "移動するEMP圏 · 航空機は特に危険",
-  "sim.disaster.gravity_vortex.alert": "重力渦が接近中。パルスで周囲のユニットが停止。"
+  "sim.disaster.gravity_vortex.subtitle": "ユニットを吸引 · 建物を破壊",
+  "sim.disaster.gravity_vortex.alert": "重力渦が発生。周囲のすべてを飲み込む。"
 }

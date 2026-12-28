@@ -1,3 +1,4 @@
+import { bindLens, holeOf, unsettle } from './blackHole.js';
 import { fillMesh } from '../meshStore.js';
 /**
  * Entity model lookup, articulated part animation (turrets, barrels, harvester scoops,
@@ -1568,6 +1569,7 @@ export const entityPassMethods = {
     }
 
     // Units
+    const hole = holeOf(this);
     const bridgeY = visibleBridgeSurface(sim, this.ignoreFog);
     for (let i = 0, units = sim?.units || []; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
@@ -1660,6 +1662,12 @@ export const entityPassMethods = {
       } else {
         const hf = _unitHitTiltCache.get(u);
         if (hf && hf.prev > 0) hf.prev = 0;
+      }
+      const pulled = unsettle(hole, wx, wz, numVal(u.id, i), isFlying);
+      if (pulled) {
+        wy += pulled.lift;
+        hitPitch += pulled.pitch;
+        hitRoll += pulled.roll;
       }
 
       pushItem(
@@ -2070,6 +2078,7 @@ export const entityPassMethods = {
         outlinePalette[i + 2] = b;
       });
       if (uniforms.uOutlinePalette) gl.uniform3fv(uniforms.uOutlinePalette, outlinePalette);
+      bindLens(this, uniforms, camera);
       gl.bindVertexArray(this.quad.vao);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
       this._stats.drawCalls++;

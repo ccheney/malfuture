@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "九次撞击 · 请撤离标记区域",
   "sim.disaster.meteor_shower.alert": "陨石雨来袭，请撤离撞击区。",
   "sim.disaster.gravity_vortex.label": "重力涡旋",
-  "sim.disaster.gravity_vortex.subtitle": "移动电磁脉冲区 · 飞机易受干扰",
-  "sim.disaster.gravity_vortex.alert": "重力涡旋来袭，脉冲会瘫痪附近单位。"
+  "sim.disaster.gravity_vortex.subtitle": "吞噬单位 · 撕碎建筑",
+  "sim.disaster.gravity_vortex.alert": "重力涡旋正在形成，附近的一切都会被吞噬。"
 }

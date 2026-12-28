@@ -6,7 +6,7 @@
  * something hidden. A pass that cannot run returns null, and the composite leaves its effect out.
  */
 import { clamp } from '../math.js';
-import { createFramebuffer, createTexture2D, deleteRenderTarget, setStaticSampler } from '../gl.js';
+import { bindSampler, createFramebuffer, createTexture2D, deleteRenderTarget } from '../gl.js';
 import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
 import type { CameraLike, ProgramLike, RendererContext } from './programsAndBuffers.js';
 
@@ -105,17 +105,6 @@ export function drawScreenLight(
   const relief = ctx.perfRelief?.level ?? 0;
   const rows = gbuffer.height;
 
-  const bind = (
-    program: ProgramLike,
-    unit: number,
-    name: string,
-    tex: WebGLTexture | null | undefined,
-    kind: number = gl.TEXTURE_2D
-  ): void => {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(kind, tex ?? null);
-    setStaticSampler(gl, program, name, program._uniforms[name], unit);
-  };
   const quad = (fbo: WebGLFramebuffer | null): void => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -135,16 +124,16 @@ export function drawScreenLight(
     if (program._hasCommonLightingUbo && !ctx._syncCommonLightingUbo?.(camera, time)) return null;
     const layer = ensureLayer(ctx, name, program, scale);
     gl.viewport(0, 0, layer.width, layer.height);
-    bind(program, 1, 'uNormalDepthIdTex', gbuffer.rt1);
+    bindSampler(gl, program, 1, 'uNormalDepthIdTex', gbuffer.rt1);
     gl.uniform2f(program._uniforms.uViewRay, 1 / proj[0], 1 / proj[5]);
     setUniforms(program);
     quad(layer.fbo);
 
     const u = blur._uniforms;
     gl.useProgram(blur);
-    bind(blur, 1, 'uNormalDepthIdTex', gbuffer.rt1);
+    bindSampler(gl, blur, 1, 'uNormalDepthIdTex', gbuffer.rt1);
     gl.uniform2f(u.uTexelSize, 1 / layer.width, 1 / layer.height);
-    bind(blur, 0, 'uTex', layer.tex);
+    bindSampler(gl, blur, 0, 'uTex', layer.tex);
     gl.uniform2f(u.uDirection, 1, 0);
     quad(layer.spareFbo);
     gl.bindTexture(gl.TEXTURE_2D, layer.spareTex);
@@ -164,8 +153,8 @@ export function drawScreenLight(
 
   const reflections = ctx.graphics.rayTracing
     ? paint('reflections', programs.reflections, 0.5, (program) => {
-        bind(program, 0, 'uColorTex', gbuffer.rt0);
-        bind(program, 2, 'uEmissiveTex', gbuffer.rt2);
+        bindSampler(gl, program, 0, 'uColorTex', gbuffer.rt0);
+        bindSampler(gl, program, 2, 'uEmissiveTex', gbuffer.rt2);
       })
     : null;
 
@@ -174,10 +163,10 @@ export function drawScreenLight(
     ctx.smokeNoise3D ??= createSmokeNoise3DTexture(gl);
     if (ctx.smokeNoise3D) {
       atmosphere = paint('atmosphere', programs.atmosphere, Math.min(0.5, ATMOSPHERE_ROWS / rows), (program) => {
-        bind(program, 0, 'uShadowMap', ctx.shadowDepthTex);
-        bind(program, 5, 'uFogTex', ctx.fogTex);
-        bind(program, 6, 'uCityGlowTex', ctx.cityGlowTex ?? gbuffer.rt2);
-        bind(program, 7, 'uSmokeNoise3D', ctx.smokeNoise3D, gl.TEXTURE_3D);
+        bindSampler(gl, program, 0, 'uShadowMap', ctx.shadowDepthTex);
+        bindSampler(gl, program, 5, 'uFogTex', ctx.fogTex);
+        bindSampler(gl, program, 6, 'uCityGlowTex', ctx.cityGlowTex ?? gbuffer.rt2);
+        bindSampler(gl, program, 7, 'uSmokeNoise3D', ctx.smokeNoise3D, gl.TEXTURE_3D);
         gl.uniformMatrix4fv(program._uniforms.uInvViewProj, false, camera.invViewProj!);
       });
     }

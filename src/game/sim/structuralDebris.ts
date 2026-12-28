@@ -8,6 +8,13 @@ import type { StructuralBreakup } from '../types.js';
 // A collapse has a bounded number of damaging landings. The host and renderer
 // derive the same trajectory endpoints without touching the match RNG.
 export const BREAKUP_SECONDS = 2.55;
+/** Time for the hole to strip a structure, wind up the pieces and swallow them. */
+export const GRAVITY_SECONDS = 5.6;
+
+export function breakupSeconds(b: Pick<StructuralBreakup, 'finish' | 'unit'>): number {
+  if (b.finish === FINISH.gravity) return GRAVITY_SECONDS;
+  return b.unit ? 1.48 : BREAKUP_SECONDS;
+}
 
 function isScenery(source: SimBuildingState | SimProp): source is SimProp {
   return 'propId' in source;
@@ -15,6 +22,7 @@ function isScenery(source: SimBuildingState | SimProp): source is SimProp {
 
 export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finish, attackerTeam?: number): void {
   if (sim.isNetClient || (finish === FINISH.neutral && !u.flying)) return;
+  const falls = u.flying && finish !== FINISH.gravity;
   sim.structuralBreakups.push({
     unit: true,
     prop: false,
@@ -36,8 +44,8 @@ export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finis
     span: u.radius,
     buildProgress: 1,
     startedAt: sim.time,
-    ...(u.flying ? { crash: planAirCrash(sim, u), attackerTeam } : {}),
-    impacts: u.flying ? 1 : 0,
+    ...(falls ? { crash: planAirCrash(sim, u), attackerTeam } : {}),
+    impacts: falls ? 1 : 0,
     nextImpact: 0,
   });
 }
@@ -69,7 +77,7 @@ export function beginBreakup(
     startedAt: sim.time,
     attackerTeam,
     nextImpact: 0,
-    impacts: !structural || progress < 0.25 ? 0 : span >= 3 ? 3 : span >= 1.6 ? 2 : 1,
+    impacts: !structural || finish === FINISH.gravity || progress < 0.25 ? 0 : span >= 3 ? 3 : span >= 1.6 ? 2 : 1,
   };
   if (!prop) {
     collapse.yardTier = source.yardTier;
@@ -148,7 +156,7 @@ export function stepStructuralDebris(sim: Simulation): void {
       sim._applyCollateralAoE(x, z, radius, damage, attacker);
       sim._damageNearbyProps(x, z, radius, damage, attacker);
     }
-    if (age < (b.unit ? 1.48 : BREAKUP_SECONDS)) list[write++] = b;
+    if (age < breakupSeconds(b)) list[write++] = b;
   }
   for (let j = count; j < list.length; j++) list[write++] = list[j];
   list.length = write;
@@ -184,7 +192,7 @@ export function breakWorldStructure(
     scale: 1,
     buildProgress: 1,
     startedAt: sim.time ?? 0,
-    impacts: span < 1 ? 0 : span >= 3 ? 3 : 2,
+    impacts: span < 1 || finish === FINISH.gravity ? 0 : span >= 3 ? 3 : 2,
     nextImpact: 0,
     attackerTeam,
     deckLength,

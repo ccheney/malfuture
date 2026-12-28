@@ -905,6 +905,20 @@ export function setStaticSampler(
   gl.uniform1i(loc, unit);
 }
 
+/** Put a texture on a unit and point the program's sampler at it. The program has to be in use. */
+export function bindSampler(
+  gl: WebGL2RenderingContext,
+  program: WebGLProgram & { _uniforms: Record<string, WebGLUniformLocation | null> },
+  unit: number,
+  name: string,
+  tex: WebGLTexture | null | undefined,
+  kind: number = gl.TEXTURE_2D
+): void {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(kind, tex ?? null);
+  setStaticSampler(gl, program, name, program._uniforms[name], unit);
+}
+
 /**
  * Configure the locked 14-float (56-byte) interleaved vertex layout on the currently bound VAO & VBO:
  *   loc 0 aPos    (vec3) offset 0

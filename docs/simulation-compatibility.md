@@ -1,6 +1,6 @@
 # Simulation compatibility in v1.9.11
 
-A player who wants an exact replay should keep the build that recorded it. Replay simulation version `2.19.0` marks changes to navigation, targeting, AI scheduling, combat randomness and clock handling. A readable replay from a different simulation version carries a notice and can diverge. Unsupported file and map versions are refused. Save version 2 requires the new simulation state. Loading an older snapshot fails before it can replace a live match.
+A player who wants an exact replay should keep the build that recorded it. Replay simulation version `2.19.0` marks changes to navigation, targeting, AI scheduling, combat randomness and clock handling. Version `2.20.0` marks the gravity vortex that pulls units in and tears structures down. A readable replay from a different simulation version carries a notice and can diverge. Unsupported file and map versions are refused. Save version 2 requires the new simulation state. Loading an older snapshot fails before it can replace a live match.
 
 ## Reproducing the cross-runtime check
 

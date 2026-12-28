@@ -12,7 +12,8 @@
 
 import { seedHullSalvage } from './sim/hulkSalvage.js';
 import type { SimScrapField } from './simulation.js';
-import { advanceField, fieldProgress, VORTEX_RADIUS } from './sim/fieldDisasters.js';
+import { advanceHole, scoreHoleSite } from './sim/blackHole.js';
+import { advanceMeteors, fieldProgress, VORTEX_RADIUS } from './sim/fieldDisasters.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, SeededRNG } from '../engine/math.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, detonateCrystalsInRadius } from './crystalSim.js';
@@ -845,7 +846,19 @@ export class DisasterSystem {
     this._netVer++;
     const rain = resolved === DISASTER_TYPES.METEOR_SHOWER;
     const d = this._createGlobalDisaster(resolved, getDisasterDefaultLabel(resolved), opts, rain ? 18 : 21, () => {
-      const p = this.pickImpactSpot({ minYardTiles: 23 });
+      let p = this.pickImpactSpot({ minYardTiles: 23 });
+      if (!rain) {
+        // It may cross the whole map for nothing. Prefer a path through the city.
+        let best = scoreHoleSite(this.sim, this._nextDisasterId, p.wx, p.wz);
+        for (let i = 0; i < 7; i++) {
+          const other = this.pickImpactSpot({ minYardTiles: 23 });
+          const score = scoreHoleSite(this.sim, this._nextDisasterId, other.wx, other.wz);
+          if (score > best) {
+            best = score;
+            p = other;
+          }
+        }
+      }
       return { x: p.wx, z: p.wz };
     });
     // Use the same precision as the existing snapshot anchor.
@@ -2080,7 +2093,8 @@ export class DisasterSystem {
 
       if (d.type === DISASTER_TYPES.METEOR_SHOWER || d.type === DISASTER_TYPES.GRAVITY_VORTEX) {
         this.skyTintIntensity = Math.min(1, d.timeLeft / 1.6);
-        advanceField(this.sim, d, previous, (kind, x, z) => this._emitAudio(kind, { x, z, big: true }));
+        const advance = d.type === DISASTER_TYPES.METEOR_SHOWER ? advanceMeteors : advanceHole;
+        advance(this.sim, d, previous, (kind, x, z) => this._emitAudio(kind, { x, z, big: true }));
         if (d.timeLeft <= 0) this._endActiveDisaster();
       } else if (d.type === DISASTER_TYPES.ORBITAL_CRASH) {
         if (d.phase === 'warning') {

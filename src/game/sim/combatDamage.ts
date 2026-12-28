@@ -4,7 +4,8 @@ import { allowsImpact } from './targetRules.js';
  */
 
 import { depositKillRecoveryScrap, dropUnitSalvage, isVolatileWreck, recoverVehicleScrap } from './wreckage.js';
-import { destructionStyle } from '../destructionStyle.js';
+import { FINISH } from '../destructionStyle.js';
+import { finishAt } from './blackHole.js';
 import { beginBreakup, beginUnitBreakup } from './structuralDebris.js';
 import { spillCargo } from './cargoSpill.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -333,7 +334,20 @@ export const combatDamageMethods = {
       }
     }
     // Aerial bursts cannot hit the scenery or trigger secondary explosions beneath them.
-    if (airOnly) return;
+    if (!airOnly) this._splashScenery(wx, wz, radius, splashDmg, attacker, weaponInfo, attackerTeam);
+  },
+
+  /** City buildings, traffic, neutral sites and crossings: everything a blast hits that no team commands. */
+  _splashScenery(
+    this: Simulation,
+    wx: number,
+    wz: number,
+    radius: number,
+    splashDmg: number,
+    attacker: AttackerLike | null = null,
+    weaponInfo: WeaponLike | null = null,
+    attackerTeam = attacker?.team ?? -1
+  ): void {
     this._damageNearbyProps(
       wx,
       wz,
@@ -767,7 +781,9 @@ export const combatDamageMethods = {
     recordKillCredit(this, attacker, unit.team);
     this.waveSurvival?.onHostileKilled?.(unit, attacker);
 
-    const finish = destructionStyle(projectile);
+    const finish = finishAt(this, unit.x, unit.z, projectile);
+    // The hole keeps what it kills: no wreck, no salvage and no crash site.
+    const swallowed = finish === FINISH.gravity;
     beginUnitBreakup(this, unit, finish, combatCueTeam(attacker));
     const blastProfile = this._getBlastProfile(unit);
     const isVehicle = unit.category === 'vehicle';
@@ -836,7 +852,7 @@ export const combatDamageMethods = {
       });
     }
     // Aircraft leave ground debris and deal collateral damage only on impact.
-    if (isVehicle && !unit.flying) {
+    if (isVehicle && !unit.flying && !swallowed) {
       const craterDepth = isHeavyVehicle ? 0.85 : unit.type === 'flamer' || isEmpWalker ? 0.72 : 0.58;
       const craterRadius = isHeavyVehicle ? 2.4 : unit.type === 'flamer' || isEmpWalker ? 2.1 : 1.7;
       this.createCrater(unit.x, unit.z, craterRadius, craterDepth);
@@ -873,10 +889,12 @@ export const combatDamageMethods = {
 
     if (unit.type === 'harvester' && unit.cargo > 0) {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 0, 38);
-      spillCargo(this, unit);
+      if (!swallowed) spillCargo(this, unit);
     }
     const pile =
-      !unit.flying && !this.legends?.special(unit.id) ? dropUnitSalvage(this, unit, isVehicle, attacker?.team) : null;
+      !unit.flying && !swallowed && !this.legends?.special(unit.id)
+        ? dropUnitSalvage(this, unit, isVehicle, attacker?.team)
+        : null;
     this.legends?.onDeath(unit, pile?.id);
     const mechSim = this as unknown as FactionMechanicsSimLike;
     // A support chassis cannot be converted into an offensive death burst by a doctrine.
@@ -914,7 +932,7 @@ export const combatDamageMethods = {
     );
     recordKillCredit(this, attacker, building.team);
 
-    const finish = destructionStyle(projectile);
+    const finish = finishAt(this, building.x, building.z, projectile);
     beginBreakup(this, building, attacker?.team, finish);
     const blastProfile = this._getBlastProfile(building);
     const expRadius = Math.max(building.w, building.h) * 1.6;
@@ -966,7 +984,10 @@ export const combatDamageMethods = {
 
     const bCraterR = clamp(Math.max(building.w, building.h) * 1.35, 3.0, 3.8);
     this.createCrater(building.x, building.z, bCraterR, 1.45);
-    this._pushRubble(building.x, building.z, clamp(Math.max(building.w, building.h) * 0.45, 0.85, 1.38));
+    const swallowed = finish === FINISH.gravity;
+    if (!swallowed) {
+      this._pushRubble(building.x, building.z, clamp(Math.max(building.w, building.h) * 0.45, 0.85, 1.38));
+    }
     this._applyCollateralAoE(building.x, building.z, 4.8, 50, attacker, building.id);
     this._damageNearbyProps(building.x, building.z, 5.2, 90, attacker);
     this._alertCivilians(building.x, building.z, 22);
@@ -988,7 +1009,7 @@ export const combatDamageMethods = {
     if (def?.volatileOnDeath) {
       this._scatterCrystalBurst(building.x, building.z, CRYSTAL_VOLTAIC, 5, 45);
     }
-    if ((def?.alloyCost || 0) > 0) {
+    if ((def?.alloyCost || 0) > 0 && !swallowed) {
       this._dropWreckageScrap(building.x, building.z, Math.max(12, Math.round(def.alloyCost * 0.15)));
     }
     this.relics?.releaseFromBuilding?.(building, 'destroyed');

@@ -1,11 +1,12 @@
-import { Mat4, clamp, lerp } from '../math.js';
+import { Mat4, clamp, lerp, smoothstep } from '../math.js';
+import { holeOf, infall, infallScale, type HoleView } from './blackHole.js';
 import { DISTRICT_STYLE_NEONS, DISTRICT_STYLE_PAINT, PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { FINISH, type Finish } from '../../game/destructionStyle.js';
 import { isCityBuildingProp } from '../../assets/propClassification.js';
 import { getUnitVisualScale } from './programsAndBuffers.js';
 import { SIM_DT } from '../../game/config.js';
-import { debrisLanding, BREAKUP_SECONDS } from '../../game/sim/structuralDebris.js';
+import { breakupSeconds, debrisLanding, GRAVITY_SECONDS } from '../../game/sim/structuralDebris.js';
 import type { StructuralBreakup } from '../../game/types.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { meshSections, type MeshSection } from './fractureMesh.js';
@@ -120,6 +121,89 @@ function makePiece(section: MeshSection, world: Float32Array, b: StructuralBreak
     seed,
     visible: false,
   };
+}
+
+/** The hole strips a structure from the top and the near side, then reels the pieces in over a few seconds. */
+function planInfall(parts: Piece[], b: StructuralBreakup): void {
+  let top = b.y + 0.5;
+  for (const p of parts) top = Math.max(top, p.y);
+  for (const p of parts) {
+    const luck = 0.5 + 0.5 * Math.sin(p.seed * 7.3);
+    const low = 1 - (p.y - b.y) / (top - b.y);
+    p.delay = b.unit ? 0.03 + 0.2 * luck : 0.05 + 0.85 * clamp(low, 0, 1) + 0.45 * luck;
+    p.landing = Math.min(GRAVITY_SECONDS - 0.05, p.delay + 2.9 + 1.3 * (0.5 + 0.5 * Math.cos(p.seed * 5.1)));
+  }
+}
+
+const loose = { x: 0, y: 0, z: 0 };
+const ahead = { x: 0, y: 0, z: 0 };
+
+/** False once the piece has crossed the horizon, or when there is no hole left to hold it. */
+function poseInfall(p: Piece, age: number, hole: HoleView | null, reduced: boolean): boolean {
+  if (!hole) return false;
+  const span = p.landing - p.delay;
+  // The collapse frees whatever has not fallen in yet and throws it out again.
+  const thrown = Math.max(0, hole.nova);
+  const t = clamp((age - thrown - p.delay) / span, 0, 1);
+  if (t >= 1 || thrown > 1.05) return false;
+  p.progress = t;
+  // Thrown out, what was already deep inside flashes white. The rest only lights up along its seams.
+  const hot = clamp(0.12 + t * 1.05, 0, 1);
+  const flash = lerp(0.6, 1, smoothstep(0.2, 0.6, t));
+  p.heat = p.section.pad ? 0 : thrown > 0 ? lerp(flash, 0.56, smoothstep(0.02, 0.3, thrown)) : hot;
+  const seed = 0.5 + 0.5 * Math.sin(p.seed * 3.7);
+  infall(hole, p, t, seed, loose);
+  let scale = infallScale(t);
+  let stretch = reduced ? 1 : 1 + 2.6 * smoothstep(0.5, 0.96, t);
+  let dx = 0,
+    dy = 1,
+    dz = 0;
+  if (thrown > 0) {
+    dx = loose.x - hole.x;
+    dy = loose.y - hole.y;
+    dz = loose.z - hole.z;
+    const away = Math.hypot(dx, dy, dz) || 1;
+    const speed = (17 + 15 * seed) * thrown;
+    loose.x += (dx / away) * speed;
+    loose.y += ((dy / away) * 0.7 + 0.45) * speed - 16 * thrown * thrown;
+    loose.z += (dz / away) * speed;
+    scale *= 1 - smoothstep(0.55, 1.05, thrown);
+    stretch = 1;
+  } else if (t <= 0) {
+    // It rattles in place until it gives.
+    const strain = reduced ? 0 : 0.07 * smoothstep(-0.7, 0, age - p.delay);
+    loose.x += Math.sin(age * 61 + p.seed) * strain;
+    loose.z += Math.cos(age * 53 + p.seed * 2) * strain;
+  } else if (stretch > 1.01) {
+    infall(hole, p, Math.min(1, t + 0.012), seed, ahead);
+    dx = ahead.x - loose.x;
+    dy = ahead.y - loose.y;
+    dz = ahead.z - loose.z;
+  }
+  p.cx = loose.x;
+  p.cy = loose.y;
+  p.cz = loose.z;
+  const angle = (t * (3.2 + 2.1 * Math.abs(p.spin)) + thrown * 7) * (reduced ? 0.2 : 1);
+  Mat4.fromTRS(twist, 0, 0, 0, angle * Math.sin(p.seed), angle * 0.8, angle * Math.cos(p.seed), scale, scale, scale);
+  if (stretch > 1.01) {
+    // Draw it out along its flight and thin it across.
+    const length = Math.hypot(dx, dy, dz) || 1;
+    dx /= length;
+    dy /= length;
+    dz /= length;
+    const thin = 1 / Math.sqrt(stretch);
+    for (let c = 0; c < 12; c += 4) {
+      const along = (stretch - thin) * (twist[c] * dx + twist[c + 1] * dy + twist[c + 2] * dz);
+      twist[c] = twist[c] * thin + dx * along;
+      twist[c + 1] = twist[c + 1] * thin + dy * along;
+      twist[c + 2] = twist[c + 2] * thin + dz * along;
+    }
+  }
+  twist[12] = p.cx;
+  twist[13] = p.cy;
+  twist[14] = p.cz;
+  Mat4.multiply(p.matrix, twist, p.rest);
+  return true;
 }
 
 function planLandings(parts: Piece[], b: StructuralBreakup): void {
@@ -267,7 +351,8 @@ function capture(
         parts.push(makePiece(section, matrix, b, parts.length));
       }
     }
-    planLandings(parts, b);
+    if (b.finish === FINISH.gravity) planInfall(parts, b);
+    else planLandings(parts, b);
     for (const p of parts) p.ey = ctx.sampleTerrainHeight(p.ex, p.ez);
     return record;
   }
@@ -320,7 +405,8 @@ function capture(
       );
     }
   }
-  if (!b.crash) planLandings(parts, b);
+  if (b.finish === FINISH.gravity) planInfall(parts, b);
+  else if (!b.crash) planLandings(parts, b);
   for (const p of parts) p.ey = ctx.sampleTerrainHeight(p.ex, p.ez);
   return record;
 }
@@ -396,11 +482,12 @@ export function prepareBreakups(
     states.set(ctx, state);
   }
   state.live.length = 0;
+  const hole = holeOf(ctx);
   const dt = clamp(time - state.time, 0, 0.05);
   state.time = time;
   state.frame++;
   for (const b of sim.structuralBreakups) {
-    const pad = b.span * 2 + (b.crash ? 16 : 9);
+    const pad = b.span * 2 + (b.finish === FINISH.gravity ? 30 : b.crash ? 16 : 9);
     if (
       bounds &&
       (b.x < bounds.minX - pad || b.x > bounds.maxX + pad || b.z < bounds.minZ - pad || b.z > bounds.maxZ + pad)
@@ -427,8 +514,9 @@ export function prepareBreakups(
     }
     for (const p of entry.parts) {
       p.visible = false;
-      if (entry.age >= p.landing + (p.unit ? 0.41 : 0.68) || (!b.crash && entry.age >= BREAKUP_SECONDS)) continue;
-      pose(p, entry.age, reduced);
+      if (entry.age >= p.landing + (p.unit ? 0.41 : 0.68) || (!b.crash && entry.age >= breakupSeconds(b))) continue;
+      if (b.finish !== FINISH.gravity) pose(p, entry.age, reduced);
+      else if (!poseInfall(p, entry.age, hole, reduced)) continue;
       if (!ctx._isWorldVisible(sim, p.cx, p.cz)) continue;
       p.visible = true;
       if (p.burn && entry.age >= p.delay && entry.age < p.landing) {

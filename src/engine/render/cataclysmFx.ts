@@ -10,15 +10,19 @@ import {
   type FxQuadColorRawFn,
 } from './subRendererCommon.js';
 import { entryPose, hullPoint, fallingRock, type Point, type Surface, type DisasterView } from './cataclysmMeshes.js';
-import { fieldProgress, meteor, METEORS, vortex, VORTEX_RADIUS } from '../../game/sim/fieldDisasters.js';
+import { drawAcidJets } from './acidFx.js';
+import { drawHole, type HoleView } from './blackHole.js';
+import { FLICKERS, HEAD_HEIGHT, type StormView } from './ionStorm.js';
+import { fieldProgress, meteor, METEORS } from '../../game/sim/fieldDisasters.js';
 
 const heat = [1, 0.28, 0.045],
   sun = [1, 0.65, 0.09],
   ice = [0.31, 0.89, 1],
   white = [1.1, 1.13, 1.24],
-  ink = [0.07, 0.026, 0.127],
   violet = [0.58, 0.28, 1];
 const tau = Math.PI * 2;
+/** Kinks in each stretch of a bolt. */
+const JOINTS = 4;
 const part = (v: number) => v - Math.floor(v);
 const noise = (i: number) => part(Math.sin(i * 117.33 + 17) * 31417.751);
 function at(x: number, y: number, z: number): Point {
@@ -35,7 +39,9 @@ export function drawCataclysm(
   ground: Surface,
   inBounds: Within,
   visible: Within,
-  acid: { x: number; z: number } | null,
+  acid: { x: number; z: number; sites: ReadonlyArray<{ x: number; z: number }> } | null,
+  hole: HoleView | null,
+  storm: StormView | null,
   clock: number,
   still: boolean,
   solar: boolean
@@ -166,74 +172,82 @@ export function drawCataclysm(
       puff(at(p.x, p.y + 4, p.z), 62 * s, 1.57 * s, white, alpha * 0.88, 1);
     }
   }
+  const spark = (a: Point, b: Point, w: number, glow = 0.2) => {
+    streak(a, b, w * 6, violet, glow);
+    streak(a, b, w * 1.7, ice, 0.96);
+    streak(a, b, w * 0.8, white, 1);
+  };
   for (const bolt of d.lightningBolts ?? []) {
     if (!inBounds(bolt.x, bolt.z, 45) || !visible(bolt.x, bolt.z)) continue;
     const age = clamp(1 - bolt.life / bolt.maxLife, 0, 1);
-    const fade = still ? 0.43 : Math.pow(1 - age, 0.61) * (0.84 + 0.16 * Math.cos(age * 16));
+    // Lightning does not turn to glass. It strikes twice, and each stroke dies by getting thinner.
+    const fade = still ? 0.6 : Math.pow(1 - age, 0.7) * (0.72 + 0.28 * Math.cos(age * 21));
+    const cloud = bolt.y + HEAD_HEIGHT + 2;
     const fork = (line: number[][], thick: number) => {
-      for (let i = 1; i < line.length; i++) {
-        const a = line[i - 1],
-          b = line[i];
-        const p = at(a[0], a[1], a[2]),
-          q = at(b[0], b[1], b[2]);
-        const w = thick * (1 - (0.41 * i) / line.length);
-        streak(p, q, w * 3.9, violet, fade * 0.22);
-        streak(p, q, w * 1.58, ink, fade);
-        streak(p, q, w * 1.21, [0.32, 0.62, 1], fade);
-        streak(p, q, w * 0.51, white, fade);
-        if (!still && thick > 0.18) {
-          const j = polar(p, i * 4.53 + bolt.id, 2.7 + noise(i) * 3, -1.7);
-          streak(p, j, w * 0.31, ice, fade * 0.91);
-          streak(j, polar(j, i * 5.29, 2.88, -2.31), w * 0.16, white, fade);
+      const from = at(0, 0, 0),
+        to = at(0, 0, 0);
+      let drawn = false;
+      for (let i = 0; i < (line.length - 1) * JOINTS; i++) {
+        const k = Math.floor(i / JOINTS),
+          a = line[k],
+          b = line[k + 1],
+          f = (i % JOINTS) / JOINTS;
+        const bend = f ? 0.62 : 0;
+        to.x = a[0] + (b[0] - a[0]) * f + (noise(bolt.id + i * 3.7) - 0.5) * 2 * bend;
+        to.y = a[1] + (b[1] - a[1]) * f;
+        to.z = a[2] + (b[2] - a[2]) * f + (noise(bolt.id + i * 5.3) - 0.5) * 2 * bend;
+        // The bolt leaves the cloud above it. What lies higher up is inside.
+        if (drawn) spark(from, to, thick * fade * (1 - (0.5 * i) / (line.length * JOINTS)));
+        drawn = to.y < cloud;
+        if (drawn && thick > 0.1 && i % 3 === 1 && !still) {
+          const side = polar(to, i * 4.53 + bolt.id, 1.2 + noise(i) * 1.6, -1.3);
+          spark(to, side, thick * fade * 0.34, 0.1);
+          spark(side, polar(side, i * 5.29, 0.9, -1.2), thick * fade * 0.2, 0.08);
         }
+        Object.assign(from, to);
       }
+      const end = line[line.length - 1];
+      if (drawn) spark(from, at(end[0], end[1], end[2]), thick * fade * 0.5);
     };
     const hit = at(bolt.x, bolt.y, bolt.z);
+    fork(bolt.trunk, 0.26);
+    for (const branch of bolt.branches) fork(branch, 0.1);
     for (let i = 0; i < (still ? 3 : 9); i++) {
       const dir = i * 2.4 + bolt.id;
-      const forkAt = polar(hit, dir, 2.77, 0.45);
-      streak(hit, forkAt, 0.114, white, fade);
-      streak(forkAt, polar(hit, dir + 0.41, 5 + age * 4, 0.04), 0.068, ice, fade);
-      puff(polar(hit, dir, 5 + age * 6, 14 + noise(i) * 10), 9, 5, violet, 0.53 * fade, 83, age, i * 0.52);
+      const forkAt = polar(hit, dir, 1.4 + noise(i + bolt.id) * 1.2, 0.45);
+      spark(hit, forkAt, 0.075 * fade, 0.12);
+      spark(forkAt, polar(hit, dir + 0.41, 2.6 + noise(i * 3) * 1.6 + age * 3, 0.04), 0.045 * fade, 0.1);
     }
-    fork(bolt.trunk, 0.51);
-    for (const branch of bolt.branches) fork(branch, 0.17);
+    puff(at(hit.x, hit.y + 6, hit.z), 5, 9, violet, fade * 0.5, 1);
     puff(hit, 6, 4, ice, fade * 0.86, 1);
+    puff(hit, 1.9, 1.5, white, fade, 1);
   }
+  // Discharges crawl over the crowns from wherever the clouds flash.
+  if (storm && !still && inBounds(storm.x, storm.z, 58))
+    for (let i = 0; i < FLICKERS; i++) {
+      const [x, y, z, light] = storm.cells.subarray(i * 4, i * 4 + 4);
+      if (light < 0.62) continue;
+      const seed = x * 3.1 + z;
+      for (let arm = 0; arm < 4; arm++) {
+        let from = at(x, y + 6, z),
+          way = seed + arm * 1.7;
+        const joints = 6 + Math.floor(noise(seed + arm) * 6);
+        for (let j = 1; j <= joints; j++) {
+          const kink = noise(seed + arm * 13 + j);
+          way += (kink - 0.5) * 2.9;
+          const to = polar(from, way, 0.55 + 0.95 * noise(seed + j * 3 + arm), (kink - 0.6) * 1.1);
+          const w = 0.095 * (1.15 - j / joints);
+          spark(from, to, w);
+          if (kink > 0.7) streak(to, polar(to, way + 1.4, 1.1, -0.3), w, ice, 0.9);
+          from = to;
+        }
+      }
+    }
   const active = d.activeDisaster;
   if (!active) return;
-  if (d.ionStormActive && inBounds(active.wx, active.wz, 58)) {
-    for (let i = 0; i < 12; i++) {
-      const angle = i * 2.4 + clock * 0.073,
-        len = 17 + noise(i) * 11;
-      const pt = polar(at(active.wx, 0, active.wz), angle, len, 13 + noise(i + 1) * 6);
-      puff(pt, 13, 6, i % 3 ? violet : ice, 0.39 * Math.min(1, active.timeLeft), 83, clock * 0.29, i * 0.81);
-    }
-  }
   if (acid && inBounds(acid.x, acid.z, 36)) {
     const lime = solar ? [0.29, 1, 0.86] : [0.71, 1, 0.104];
-    for (let i = 0; i < 11; i++) {
-      const a = i * 2.399,
-        dist = i === 0 ? 0 : 2.2 + noise(i + 3) * 14;
-      const x = acid.x + Math.sin(a) * dist,
-        z = acid.z + Math.cos(a) * dist;
-      const y = ground(x, z);
-      const t = part(clock * (0.31 + noise(i + 1) * 0.19) + i * 0.171);
-      const pressure = d.acidLevelOffset * (0.23 + 0.77 * Math.sin(t * Math.PI) ** 2);
-      const rise = (i ? 4.4 + noise(i) * 9.9 : 18) * pressure;
-      const width = (i ? 2.3 : 4.1) * (0.54 + pressure * 0.72);
-      puff(at(x, y + rise * 0.42, z), width, rise * 0.69, lime, 0.93, 81, t, i * 0.8);
-      puff(at(x, y + 0.47, z), width * 1.99, width * 0.64, lime, 0.75, 83, t, i * 0.36);
-      if (!still)
-        for (let j = 0; j < 5; j++) {
-          const k = part(t * 3 + j * 0.27),
-            g = j * 2.41 + i;
-          const pos = (f: number) =>
-            polar(at(x, y, z), g, width * f * 1.72, rise * (0.57 + f * (1 - f) * 1.79 - f * 0.54));
-          streak(pos(Math.max(0, k - 0.058)), pos(k), 0.153, lime, 0.97, 84);
-          puff(pos(k), 0.34, 0.34, lime, 0.91, 1);
-        }
-    }
+    drawAcidJets(raw, cam, acid.sites, d.acidLevelOffset, ground, clock, still, lime);
   }
   const progress = fieldProgress(active);
   if (active.type === 'meteor_shower') {
@@ -267,24 +281,5 @@ export function drawCataclysm(
       }
     }
   }
-  if (active.type === 'gravity_vortex') {
-    const v = vortex(active, progress);
-    if (!inBounds(v.x, v.z, 38)) return;
-    const p = at(v.x, ground(v.x, v.z) + 0.38, v.z);
-    const open = smoothstep(0, 0.11, progress) * smoothstep(0, 0.08, 1 - progress);
-    const center = at(p.x, p.y + open * 9, p.z);
-    if (progress < 0.12) warn(p, VORTEX_RADIUS, progress / 0.12, ice);
-    for (let i = 0; i < 6; i++) {
-      const q = vortex(active, progress + i * 0.03);
-      puff(at(q.x, ground(q.x, q.z) + 0.64, q.z), 0.63, 0.46, ice, 0.6 * (1 - i / 6), 1);
-    }
-    emitFxGroundSquare(raw, p.x, p.y, p.z, 14, violet, 0, open * 0.69, 85, 0, clock * 0.45, active.id);
-    for (let j = 0; j < 6; j++) {
-      const loc = (t: number) =>
-        polar(p, j * 2.4 + clock * 2.54 - t * 5.2, open * (VORTEX_RADIUS * (1 - t) + 1.4), open * 9 * t * t);
-      for (let i = 0; i < 14; i++)
-        streak(loc(i / 14), loc((i + 1) / 14), 0.035 + i * 0.019, j % 3 ? ice : violet, open * (0.26 + i * 0.036));
-    }
-    puff(center, open * 12, open * 12, white, 0.99, 82, clock, active.id);
-  }
+  if (hole && inBounds(hole.x, hole.z, 60)) drawHole(raw, cam, hole, visible(hole.x, hole.z));
 }

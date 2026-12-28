@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "Девять ударов · Покиньте отмеченные зоны",
   "sim.disaster.meteor_shower.alert": "Приближаются метеориты. Покиньте зону ударов.",
   "sim.disaster.gravity_vortex.label": "ГРАВИТАЦИОННЫЙ ВИХРЬ",
-  "sim.disaster.gravity_vortex.subtitle": "Подвижное поле ЭМИ · Авиация уязвима",
-  "sim.disaster.gravity_vortex.alert": "Приближается вихрь. Импульсы отключают технику поблизости."
+  "sim.disaster.gravity_vortex.subtitle": "Затягивает технику · Разрывает здания",
+  "sim.disaster.gravity_vortex.alert": "Открывается гравитационный вихрь. Рядом с ним ничто не устоит."
 }

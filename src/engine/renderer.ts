@@ -110,7 +110,9 @@ import {
   type FactionFxViewContext,
   type ScrapCrateLike,
 } from './render/factionFxPass.js';
-import { postProcessMethods } from './render/postProcess.js';
+import { isRenderReducedMotion, postProcessMethods } from './render/postProcess.js';
+import { updateHole } from './render/blackHole.js';
+import { drawStorm, updateStorm } from './render/ionStorm.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
 import {
@@ -1526,6 +1528,9 @@ export class ComicRenderer {
     this._updateInfluenceAndCraterTex(sim);
     this._updateAmbientBatches(sim, camera);
     this._updateDebrisBatches(sim, camBounds);
+    const calm = isRenderReducedMotion(this) || Boolean(uiState?.reducedMotion);
+    updateHole(this, sim, uiState?.paused ? 0 : dt, alpha, calm);
+    updateStorm(this, sim, uiState?.paused ? 0 : dt, alpha, calm, uiState?.hoverWorld);
     this._ingestAndStepParticles(sim, camera, uiState?.paused ? 0 : dt);
     const maxParticles = this.perfRelief?.maxParticles ?? null;
     if (maxParticles !== null && this._particles.length > maxParticles) {
@@ -1603,6 +1608,8 @@ export class ComicRenderer {
       if (this.rtgi) this._drawRayTracePass(time, camera);
     }
     this._drawCompositePass(camera, time);
+    this.wave2Renderer?.drawGroundMarks?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
+    drawStorm(this, camera, time);
     this._drawUnitZoomOutlines(drawList, sim, camera, time, uiState?.canvasCssWidth);
 
     this._buildFxBatch(sim, camera, uiState, time, alpha);
@@ -1632,7 +1639,6 @@ export class ComicRenderer {
     fxCtx.ignoreFog = Boolean(this.ignoreFog) || (fxCtx.viewerTeam ?? 0) < 0;
     fxCtx.fxBounds = camBounds;
     renderFactionMechanicsFx(this, sim as unknown as FactionFxSimLike, fxCtx);
-    this.wave2Renderer?.drawGroundMarks?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
     this._drawFxPass(camera, time);
     this.wave2Renderer?.drawComposite?.(
       { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time, uiState },

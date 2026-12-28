@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "Nine impacts · Clear the marked ground",
   "sim.disaster.meteor_shower.alert": "Meteor shower inbound. Leave the impact zones.",
   "sim.disaster.gravity_vortex.label": "GRAVITY VORTEX",
-  "sim.disaster.gravity_vortex.subtitle": "Moving EMP field · Aircraft vulnerable",
-  "sim.disaster.gravity_vortex.alert": "Gravity vortex approaching. Pulses disable nearby units."
+  "sim.disaster.gravity_vortex.subtitle": "Drags units in · Tears buildings apart",
+  "sim.disaster.gravity_vortex.alert": "Gravity vortex opening. Nothing near it stays standing."
 }

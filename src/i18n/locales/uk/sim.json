@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "Дев’ять ударів · Залиште позначені зони",
   "sim.disaster.meteor_shower.alert": "Наближаються метеорити. Залиште зону ударів.",
   "sim.disaster.gravity_vortex.label": "ГРАВІТАЦІЙНИЙ ВИХОР",
-  "sim.disaster.gravity_vortex.subtitle": "Рухоме поле ЕМІ · Авіація вразлива",
-  "sim.disaster.gravity_vortex.alert": "Наближається вихор. Імпульси знерухомлюють техніку поблизу."
+  "sim.disaster.gravity_vortex.subtitle": "Затягує техніку · Розриває будівлі",
+  "sim.disaster.gravity_vortex.alert": "Відкривається гравітаційний вихор. Поруч із ним ніщо не встоїть."
 }

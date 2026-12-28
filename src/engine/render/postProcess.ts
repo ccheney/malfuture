@@ -3,6 +3,7 @@
  * reflections and haze (screenLight.ts), and the final cel-ink Sobel composite through the film curve.
  */
 
+import { bindLens } from './blackHole.js';
 import { clamp, smoothstep } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import { drawBloomChain } from './bloomChain.js';
@@ -322,6 +323,7 @@ export const postProcessMethods = {
     bindLight(14, 'uReflectionTex', screenLight.reflections, 'uReflectionStrength', 1);
     bindLight(15, 'uAtmosphereTex', screenLight.atmosphere, 'uHazeDensity', screenLight.haze);
 
+    bindLens(this, u, camera);
     gl.uniform2f(u.uResolution, this.width, this.height);
     if (u.uCameraHeight) {
       gl.uniform1f(u.uCameraHeight, smokeCameraHeight(camera));

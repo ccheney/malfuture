@@ -3,6 +3,7 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
+import { holeOf } from './blackHole.js';
 import { screenRange } from './filmCurve.js';
 import { drawTerrainRelief } from './terrainRelief.js';
 import { destructionColor } from './destruction.js';
@@ -601,6 +602,12 @@ export const lightingMethods = {
       const wetness = this._envUniforms?.wetness || 0;
       const cursorBoost = (0.52 + night * 0.48 + wetness * 0.2) * cursorLight.intensity;
       pushLight(cursorLight.worldX, groundY + 1.4, cursorLight.worldZ, 12.0, 0.38, 0.84, 0.98, cursorBoost);
+    }
+
+    const hole = holeOf(this);
+    if (hole && hole.open > 0.02) {
+      const flicker = hole.still ? 1 : 0.92 + 0.08 * Math.sin(hole.clock * 17);
+      pushLight(hole.x, hole.y, hole.z, hole.reach * 2.7, 1, 0.62, 0.5, 4.6 * hole.open * flicker);
     }
 
     // Priority 1: explicit simulation dynamic lights + active explosion/prism FX (culled off-screen)

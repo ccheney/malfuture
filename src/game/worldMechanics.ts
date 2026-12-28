@@ -19,6 +19,7 @@ import { REPAIR_CONFIG } from './config.js';
 import { resolveBridgeGeometry } from './map/bridgeGeometry.js';
 import { onBridgeDeck } from './map/bridgeNavigation.js';
 import { destructionStyle } from './destructionStyle.js';
+import { finishAt } from './sim/blackHole.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import { clearFogMemory } from './fogMemory.js';
@@ -1153,7 +1154,7 @@ export class WorldMechanics {
     const b = this.bridges.find((item) => item.id === bridgeId);
     if (!b || b.state === 'destroyed') return false;
 
-    const finish = destructionStyle(projectile);
+    const finish = finishAt(this.sim, b.x, b.z, projectile);
     breakWorldStructure(
       this.sim,
       b,
@@ -1415,7 +1416,7 @@ export class WorldMechanics {
     sp.hp = Math.max(0, sp.hp - dmg * mult);
     this._netVer++;
     if (sp.hp <= 0) {
-      const finish = destructionStyle(proj);
+      const finish = finishAt(this.sim, sp.x, sp.z, proj);
       breakWorldStructure(
         this.sim,
         sp,
@@ -1513,7 +1514,7 @@ export class WorldMechanics {
     if (!c || c.state !== 'intact') return false;
     if (this.sim?.mutators?.sceneRules === false && isNewSceneRuleItem('choke', c)) return false;
 
-    const finish = destructionStyle(projectile);
+    const finish = finishAt(this.sim, c.x, c.z, projectile);
     if (c.kind !== 'tunnel')
       breakWorldStructure(
         this.sim,

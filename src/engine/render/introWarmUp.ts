@@ -13,11 +13,13 @@ import {
   setStandardAlphaBlend,
 } from './partBatchPool.js';
 import { ENTITY_INSTANCE_FLOATS } from './entityInstances.js';
+import { warmStorm } from './ionStorm.js';
 import { POSITION_STRIDE_BYTES } from './positionMesh.js';
 import {
   SHADOW_RES,
   createRendererPrograms,
   type ProgramLike,
+  type RendererContext,
   type RenderSimulationLike,
   type RenderUiStateLike,
 } from './programsAndBuffers.js';
@@ -171,6 +173,13 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       }
       renderer.fxBatch.drawWarmupTriangle(ebo);
     }
+
+    warmStorm(renderer as unknown as RendererContext, camera);
+    // The pass leaves the live state behind. Go back to the one shared by the draws below.
+    gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(false);
+    gl.disable(gl.CULL_FACE);
+    setStandardAlphaBlend(gl);
 
     const w2FxProg = progs.wave2Fx;
     if (w2FxProg) {

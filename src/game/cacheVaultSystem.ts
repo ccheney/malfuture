@@ -6,7 +6,7 @@
 
 import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
-import { destructionStyle } from './destructionStyle.js';
+import { finishAt } from './sim/blackHole.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
 import {
   getFactionResearchOrder,
@@ -624,7 +624,7 @@ export class CacheVaultSystem {
     this._netVer++;
 
     if (ent.hp <= 0) {
-      const finish = destructionStyle(projectile);
+      const finish = finishAt(this.sim, ent.x, ent.z, projectile);
       breakWorldStructure(
         this.sim,
         ent,

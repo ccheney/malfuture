@@ -11,6 +11,7 @@ uniform sampler2D uNormalDepthIdTex;
 uniform sampler2D uColorTex;
 uniform vec3 uOutlinePalette[16];
 uniform vec2 uOutlineRadiusNdc;
+// @include ./lens.glsl
 out vec4 outColor;
 
 const vec2 circle[8] = vec2[8](
@@ -21,7 +22,7 @@ const vec2 circle[8] = vec2[8](
 void main() {
   // Read actual visible fragments. A hidden unit has neither a surface marker nor a silhouette.
   ivec2 size = textureSize(uNormalDepthIdTex, 0);
-  ivec2 p = ivec2(vUv * vec2(size));
+  ivec2 p = ivec2(bendLight(vUv) * vec2(size));
   vec4 center = texelFetch(uNormalDepthIdTex, p, 0);
   float closest = center.z + (center.w < .001 ? .012 : .0038);
   int palette = -1;

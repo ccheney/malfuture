@@ -4,7 +4,8 @@ import { updateCollapsePose, finishPropCollapse } from './propState.js';
  */
 
 import { publishPropChange } from './propChanges.js';
-import { destructionStyle } from '../destructionStyle.js';
+import { FINISH } from '../destructionStyle.js';
+import { finishAt } from './blackHole.js';
 import { publishTerrainChange } from './terrainChanges.js';
 import { beginBreakup } from './structuralDebris.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -469,7 +470,7 @@ export const propsAndCratersMethods = {
   ): void {
     if (!prop || prop.state !== 'intact') return;
     const structural = isUrbanBuildingProp(prop);
-    const finish = destructionStyle(projectile);
+    const finish = finishAt(this, prop.x, prop.z, projectile);
     beginBreakup(this, prop, attacker?.team, finish, structural);
     prop.state = 'collapsing';
     prop.hp = 0;
@@ -570,7 +571,9 @@ export const propsAndCratersMethods = {
       const craterR = isTinyProp ? 1.5 : clamp(rad * 1.55, 2.8, 3.8);
       const craterD = isTinyProp ? 0.42 : clamp(1.15 + (rad - 1.4) * 0.24, 1.15, 1.52);
       this.createCrater(prop.x, prop.z, craterR, craterD);
-      this._pushRubble(prop.x, prop.z, isTinyProp ? 0.48 : clamp(rad * 0.55, 0.78, 1.35), prop.baseYaw);
+      if (finish !== FINISH.gravity) {
+        this._pushRubble(prop.x, prop.z, isTinyProp ? 0.48 : clamp(rad * 0.55, 0.78, 1.35), prop.baseYaw);
+      }
       this._applyCollateralAoE(prop.x, prop.z, rad + 1.8, 34, attacker);
     }
   },

@@ -89,7 +89,7 @@ import {
   handleDoomsdayIncomingStrikes,
   handleGarrisonEjectAndFilter,
   handleInteractiveMapPlays,
-  handleOrbitalCrashEvacuation,
+  handleDisasterEvacuation,
   pickOffensiveDropTarget,
 } from './mapTactics.js';
 import { getSiegeProtocolDirective, runTacticalGauntletAllyStep } from './modeAdapters.js';
@@ -1578,9 +1578,9 @@ export class AISquadCommander {
       myUnits = myUnits.filter((u) => u.hasRelicId == null && !this.relicAssignments.has(u.id));
     }
 
-    // 1. Immediate survival: Orbital crash evacuation (wx/wz), Doomsday strike Lockdown/scatter, Ion Storm / Acid Surge
+    // 1. Immediate survival: orbital crash and vortex evacuation, Doomsday strike Lockdown/scatter, Ion Storm / Acid Surge
     const mobile = support.length ? myUnits.concat(support) : myUnits;
-    const crash = handleOrbitalCrashEvacuation(this.sim, mobile, influenceMap);
+    const crash = handleDisasterEvacuation(this.sim, mobile, influenceMap);
     const strikes = handleDoomsdayIncomingStrikes(
       this.sim,
       this.team,
@@ -1746,7 +1746,7 @@ export class AISquadCommander {
   }
 
   _handleOrbitalEvacuation(myUnits: AIUnitState[]): void {
-    handleOrbitalCrashEvacuation(this.sim, myUnits);
+    handleDisasterEvacuation(this.sim, myUnits);
   }
 
   secureCarriers(): void {

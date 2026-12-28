@@ -1,10 +1,11 @@
 import type { CrashedHulk, DisasterSystem, FreighterPos } from '../../game/disasterSystem.js';
 import { HULL_LOAD } from '../../game/sim/hulkSalvage.js';
-import { fieldProgress, meteor, METEORS, vortex } from '../../game/sim/fieldDisasters.js';
+import { fieldProgress, meteor, METEORS } from '../../game/sim/fieldDisasters.js';
 import { smoothstep } from '../math.js';
+import { drawInflow, type HoleView } from './blackHole.js';
 
 export type DisasterView = ReturnType<DisasterSystem['getVisualState']>;
-type Mesh = (
+export type ModelMesh = (
   key: string,
   x: number,
   y: number,
@@ -42,7 +43,14 @@ export function fallingRock(x: number, y: number, z: number, t: number): Point {
   const height = 51 * (1 - t * t);
   return { x: x - height * 0.62, y: y + height, z: z + height * 0.38 };
 }
-export function drawDisasterMeshes(d: DisasterView, mesh: Mesh, ground: Surface, reduced: boolean, time: number) {
+export function drawDisasterMeshes(
+  d: DisasterView,
+  mesh: ModelMesh,
+  ground: Surface,
+  reduced: boolean,
+  time: number,
+  hole: HoleView | null
+) {
   const f = d.freighterPos;
   if (f) {
     const fp = entryPose(f, ground, reduced);
@@ -86,24 +94,8 @@ export function drawDisasterMeshes(d: DisasterView, mesh: Mesh, ground: Surface,
         emissiveBoost: 1.5,
       });
     }
-  } else if (a?.type === 'gravity_vortex') {
-    const v = vortex(a),
-      y = ground(v.x, v.z),
-      rise = smoothstep(0, 0.09, fieldProgress(a)) * smoothstep(0, 0.07, 1 - fieldProgress(a));
-    for (let i = 0; i < (reduced ? 3 : 14); i++) {
-      const p = (i * 0.618 + time * 0.25) % 1,
-        ang = i * 1.45 + time * (2.15 + p),
-        r = 4 + p * 8;
-      mesh('falling_slag', v.x + Math.sin(ang) * r, y + rise * (1 + 17 * p), v.z + Math.cos(ang) * r, {
-        scale: (0.19 + (0.58 * (i % 5)) / 5) * rise,
-        rx: ang,
-        yaw: p * 10,
-        rz: i + time,
-        castShadow: false,
-        emissiveBoost: 0.27,
-      });
-    }
   }
+  if (hole) drawInflow(hole, mesh, ground);
   if (!reduced)
     for (const wave of d.shockwaves ?? []) {
       if (wave.maxRadius === 56) continue;
@@ -137,7 +129,7 @@ export function drawDisasterMeshes(d: DisasterView, mesh: Mesh, ground: Surface,
 export function drawWreckPiece(
   pc: CrashedHulk['pieces'][number],
   amount: number,
-  mesh: Mesh,
+  mesh: ModelMesh,
   ground: Surface,
   age: number,
   reduced: boolean

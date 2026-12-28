@@ -3,6 +3,7 @@
  * (rain, downpour, snow, blizzard, windstorm).
  */
 
+import { driftCore, feedHole, holeOf, pullMote } from './blackHole.js';
 import { drawStoryWeather, getStoryEffects, sampleStoryParticles } from './story/effects.js';
 import { BLAST_MODE, drawDestruction } from './destruction.js';
 import { rememberHit, setBlastScene } from './fxBlastStyle.js';
@@ -909,6 +910,8 @@ export const particlePoolMethods = {
       _ambientAccumByCtx.set(this, nextAmbientAccum);
     }
 
+    const hole = dt > 0 ? holeOf(this) : null;
+    if (hole) feedHole(this, hole, dt);
     if (this._particles.length === 0) return;
 
     const list = this._particles;
@@ -926,7 +929,16 @@ export const particlePoolMethods = {
         continue;
       }
 
-      if (p.destruction || p.kind === IMPACT_CORE) continue;
+      if (hole && pullMote(hole, p, dt)) {
+        // Past the horizon. The slot is freed on the next step.
+        p.life = 0;
+        continue;
+      }
+      if (p.destruction || p.kind === IMPACT_CORE) {
+        // Fireballs and dust clouds hang where they were lit, unless the hole has hold of them.
+        if (hole) driftCore(hole, p, dt);
+        continue;
+      }
       if (p.kind === 'ember' || p.kind === 'flare_ember' || p.kind === 'holo_mote' || p.kind === 'shimmer_mote') {
         p.vx += Math.sin(p.life * 8.5 + p.rot) * 1.35 * dt;
         p.vz += Math.cos(p.life * 7.2 - p.rot) * 1.35 * dt;

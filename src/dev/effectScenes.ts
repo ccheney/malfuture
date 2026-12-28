@@ -3,7 +3,11 @@
  * weapons fire and strikes land through the same methods as a match, so the strip shows match art.
  */
 import { FACTION_ORDER, UNITS } from '../game/config.js';
+import { MAP_SIZE } from '../engine/math.js';
 import type { DisasterSystem } from '../game/disasterSystem.js';
+import { BIOME } from '../game/mapGen.js';
+import { scoreHoleSite } from '../game/sim/blackHole.js';
+import { vortex } from '../game/sim/fieldDisasters.js';
 import type { SimBuildingState, SimUnitState } from '../game/simulation.js';
 import { SandboxWorld } from './sandbox/world.js';
 
@@ -23,6 +27,10 @@ export interface EffectScene {
   span: number;
   /** Seconds after the trigger. Defaults to the shared blast timeline. */
   times?: number[];
+  /** Where to stage the scene. Defaults to the cleared pad of the first spawn. */
+  place?(sim: SandboxWorld): { x: number; z: number };
+  /** Keeps the camera on something that travels. */
+  follow?(sim: SandboxWorld): { x: number; z: number } | null;
   /** Places the actors and returns the trigger. */
   setup(stage: EffectStage): () => void;
 }
@@ -90,6 +98,85 @@ function disaster(type: string, span: number, times: number[], start?: (system: 
     },
   };
 }
+
+const vortexAt = (sim: SandboxWorld) => {
+  const event = (sim.disasters as unknown as DisasterSystem).activeDisaster;
+  return event ? vortex(event) : null;
+};
+
+const busiestBlock = (sim: SandboxWorld) => {
+  let best = { x: 0, z: 0 },
+    most = -Infinity;
+  for (const p of sim.destructibleProps) {
+    const score = scoreHoleSite(sim as never, 1, p.x, p.z);
+    if (score > most) {
+      most = score;
+      best = { x: p.x, z: p.z };
+    }
+  }
+  return best;
+};
+
+/** The hole crosses the busiest city block on the map, with a column of vehicles and a base in its way. */
+const vortexScene: EffectScene = {
+  ...disaster('gravity_vortex', 62, [2.9, 5, 8, 12, 16, 19.95]),
+  follow: vortexAt,
+  place: busiestBlock,
+  setup: (stage) => {
+    const trigger = disaster('gravity_vortex', 0, []).setup(stage);
+    return () => {
+      trigger();
+      const event = (stage.sim.disasters as unknown as DisasterSystem).activeDisaster!;
+      const types = ['tank', 'droid', 'siege', 'rocket', 'scout', 'gunship', 'harvester'];
+      for (let i = 0; i < 28; i++) {
+        const p = vortex(event, 0.16 + i * 0.026);
+        const a = i * 2.4;
+        stage.sim.spawnUnit(
+          i % 2 ? stage.enemy : stage.team,
+          types[i % 7],
+          p.x + Math.cos(a) * 5,
+          p.z + Math.sin(a) * 5,
+          a
+        );
+      }
+    };
+  },
+};
+
+/** Eruptions beside a bridge, which must hide the jets behind it. */
+const acidScene: EffectScene = {
+  ...disaster('acid_surge', 24, [1, 1.6, 2.2, 2.8, 3.4, 4]),
+  place: (sim) => {
+    const { map } = sim;
+    const acid = (x: number, z: number) => {
+      const { tx, tz } = map.worldToTile(x, z);
+      return map.biomes[tz * MAP_SIZE + tx] === BIOME.SEEP;
+    };
+    let best = { x: 0, z: 0 },
+      most = -1;
+    for (const b of sim.worldMechanics?.bridges ?? []) {
+      let pool = 0;
+      for (let i = 0; i < 90; i++)
+        if (acid(b.x + Math.cos(i * 2.4) * Math.sqrt(i), b.z + Math.sin(i * 2.4) * Math.sqrt(i))) pool++;
+      if (pool > most) {
+        most = pool;
+        best = { x: b.x, z: b.z };
+      }
+    }
+    return best;
+  },
+};
+
+/** The storm gathers over a city block with a column of vehicles under it. */
+const ionScene: EffectScene = {
+  ...disaster('ion_storm', 60, [0.7, 1, 2, 5, 9, 14]),
+  place: busiestBlock,
+  setup: (stage) => {
+    const types = ['tank', 'droid', 'siege', 'rocket', 'scout', 'gunship'];
+    types.forEach((type, i) => stage.unit(i % 2 ? stage.enemy : stage.team, type, i * 5 - 13, 6 + (i % 3) * 4));
+    return disaster('ion_storm', 0, []).setup(stage);
+  },
+};
 
 /** One lane per shooter, so weapon families or factions can be compared in a single frame. */
 function volley(lanes: Array<[team: number, type: string, target?: string]>, reach = 8, span = 14): EffectScene {
@@ -246,9 +333,9 @@ export const EFFECT_SCENES: Record<string, EffectScene> = {
   }),
   // The first rock lands a quarter of the way into the shower.
   meteors: disaster('meteor_shower', 70, [4.2, 4.55, 4.75, 5.1, 5.7, 6.6]),
-  vortex: disaster('gravity_vortex', 60, [1, 2, 3, 5, 7, 9]),
-  ion: disaster('ion_storm', 60, [0.05, 0.2, 0.4, 0.8, 1.4, 2]),
-  acid: disaster('acid_surge', 60, [1, 2, 3, 4, 5, 6]),
+  vortex: vortexScene,
+  ion: ionScene,
+  acid: acidScene,
   battle: {
     span: 36,
     times: [0.2, 0.7, 1.2, 1.7, 2.4, 3.2],

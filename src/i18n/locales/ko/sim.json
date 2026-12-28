@@ -170,6 +170,6 @@
   "sim.disaster.meteor_shower.subtitle": "9회 충돌 · 표시 구역에서 대피",
   "sim.disaster.meteor_shower.alert": "유성우 접근 중. 충돌 지점에서 대피하십시오.",
   "sim.disaster.gravity_vortex.label": "중력 소용돌이",
-  "sim.disaster.gravity_vortex.subtitle": "이동 EMP 지대 · 항공기 주의",
-  "sim.disaster.gravity_vortex.alert": "중력 소용돌이 접근 중. 펄스가 주변 유닛을 마비시킵니다."
+  "sim.disaster.gravity_vortex.subtitle": "유닛 흡인 · 건물 파괴",
+  "sim.disaster.gravity_vortex.alert": "중력 소용돌이 발생. 주변의 모든 것을 집어삼킵니다."
 }

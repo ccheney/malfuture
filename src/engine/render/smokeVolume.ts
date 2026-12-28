@@ -2,7 +2,7 @@
  * Small-size march of the fog-of-war smoke. Smoke is soft, so it is marched for a fraction of the pixels
  * and the composite scales it up along depth edges. Without a usable target the composite marches every pixel itself.
  */
-import { createFramebuffer, createTexture2D, deleteRenderTarget, setStaticSampler } from '../gl.js';
+import { bindSampler, createFramebuffer, createTexture2D, deleteRenderTarget } from '../gl.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 export interface SmokeTarget {
@@ -101,16 +101,11 @@ export function drawSmokeVolume(
   gl.bindVertexArray(ctx.quad.vao);
 
   const u = program._uniforms;
-  const bind = (unit: number, name: string, tex: WebGLTexture | null | undefined, kind: number = gl.TEXTURE_2D) => {
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(kind, tex ?? null);
-    setStaticSampler(gl, program, name, u[name], unit);
-  };
-  bind(1, 'uNormalDepthIdTex', gbuffer.rt1);
-  bind(5, 'uFogTex', ctx.fogTex);
-  bind(6, 'uCityGlowTex', ctx.cityGlowTex ?? gbuffer.rt2);
-  bind(7, 'uSmokeNoise3D', ctx.smokeNoise3D, gl.TEXTURE_3D);
-  bind(8, 'uHeightFieldTex', ctx.heightFieldTex ?? gbuffer.rt2);
+  bindSampler(gl, program, 1, 'uNormalDepthIdTex', gbuffer.rt1);
+  bindSampler(gl, program, 5, 'uFogTex', ctx.fogTex);
+  bindSampler(gl, program, 6, 'uCityGlowTex', ctx.cityGlowTex ?? gbuffer.rt2);
+  bindSampler(gl, program, 7, 'uSmokeNoise3D', ctx.smokeNoise3D, gl.TEXTURE_3D);
+  bindSampler(gl, program, 8, 'uHeightFieldTex', ctx.heightFieldTex ?? gbuffer.rt2);
   gl.uniform1f(u.uHasHeightField, ctx.heightFieldTex ? 1 : 0);
   gl.uniformMatrix4fv(u.uInvViewProj, false, camera!.invViewProj!);
   gl.uniform1f(u.uCameraHeight, smokeCameraHeight(camera));

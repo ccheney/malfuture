@@ -35,6 +35,17 @@ void shadeFracture(vec2 state, vec3 p, inout vec3 color, inout vec3 emission) {
     if(edge<0.0&&age>0.14) discard;
     mask=1.0-smoothstep(0.06,0.21,edge);
     tint=vec3(0.67,1.0,0.08);
+  } else if(kind==10){
+    // Tides tear it open along its panels. The plates darken against the light behind them, their seams glow
+    // violet, then gold, and only the last stretch burns white all over.
+    float crack=abs(vein+0.05*sin(7.0*age+p.y));
+    float reach=mix(0.03,0.30,smoothstep(0.16,0.86,age));
+    float white=smoothstep(0.80,0.98,age);
+    mask=max(1.0-smoothstep(reach*0.35,reach,crack),white*0.85);
+    energy=smoothstep(0.08,0.26,age);
+    tint=mix(vec3(0.52,0.17,1.02),vec3(1.0,0.36,0.24),smoothstep(0.42,0.66,age-crack*0.6));
+    tint=mix(tint,vec3(1.12,0.86,0.50),max(white,smoothstep(0.72,0.90,age-crack*0.9)));
+    color*=mix(vec3(1.0),vec3(0.80,0.66,1.12),smoothstep(0.05,0.5,age));
   } else if(kind==6){
     mask=smoothstep(0.70,0.82,fine);
     tint=vec3(1.0,0.62,0.16);

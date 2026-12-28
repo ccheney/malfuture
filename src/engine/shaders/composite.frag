@@ -30,6 +30,7 @@ uniform float uOcclusionStrength;
 uniform float uReflectionStrength;
 uniform float uHazeDensity;
 
+// @include ./lens.glsl
 // @include ./spaceSky.glsl
 
 out vec4 outColor;
@@ -63,8 +64,8 @@ float ignTriangularDither(vec2 p) {
 
 // Scale the small smoke picture up along depth edges: blend the nearest smoke texels that lie on this pixel's surface.
 // False when none does, for example on a mast thinner than the gap between them. That pixel needs its own march.
-bool upscaleSmoke(float centerDepth, out vec4 lit, out vec4 glow) {
-  vec2 st = (floor(gl_FragCoord.xy) - float(uSmokeTexel / 2)) / float(uSmokeTexel);
+bool upscaleSmoke(vec2 pixel, float centerDepth, out vec4 lit, out vec4 glow) {
+  vec2 st = (floor(pixel) - float(uSmokeTexel / 2)) / float(uSmokeTexel);
   float reach = smokeReach(centerDepth);
 
   // Most pixels lie on the same smooth surface as every smoke texel around them.
@@ -120,7 +121,7 @@ void evaluateVolumetricFog(
 
   vec4 lit;
   vec4 smokeGlow;
-  if (uSmokeTexel < 1 || !upscaleSmoke(centerDepth, lit, smokeGlow)) {
+  if (uSmokeTexel < 1 || !upscaleSmoke(uLens.w > 0.0 ? screenUv * uResolution : gl_FragCoord.xy, centerDepth, lit, smokeGlow)) {
     marchSmoke(screenUv, centerDepth, ignNoise(gl_FragCoord.xy), 24, lit, smokeGlow);
   }
   if (lit.a > 0.9999 && fAtHit > 0.56) return;
@@ -188,11 +189,12 @@ void evaluateVolumetricFog(
 }
 
 void main() {
-  vec3 baseColor = texture(uColorTex, vUv).rgb;
-  vec4 center = texture(uNormalDepthIdTex, vUv);
+  vec2 seen = bendLight(vUv);
+  vec3 baseColor = texture(uColorTex, seen).rgb;
+  vec4 center = texture(uNormalDepthIdTex, seen);
   float centerDepth = center.z;
   float centerId = center.w;
-  vec4 emissive = texture(uEmissiveTex, vUv);
+  vec4 emissive = texture(uEmissiveTex, seen);
   // Only the G-buffer clear can have both encoded normal components this low.
   bool space = center.x + center.y < 0.125;
 
@@ -206,14 +208,14 @@ void main() {
     vec2 texel = (1.0 / uResolution) * max(resScale, depthThick);
 
     // 3x3 neighborhood samples from RT1
-    vec4 sTL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,  texel.y));
-    vec4 sTC = texture(uNormalDepthIdTex, vUv + vec2(     0.0,  texel.y));
-    vec4 sTR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,  texel.y));
-    vec4 sML = texture(uNormalDepthIdTex, vUv + vec2(-texel.x,      0.0));
-    vec4 sMR = texture(uNormalDepthIdTex, vUv + vec2( texel.x,      0.0));
-    vec4 sBL = texture(uNormalDepthIdTex, vUv + vec2(-texel.x, -texel.y));
-    vec4 sBC = texture(uNormalDepthIdTex, vUv + vec2(     0.0, -texel.y));
-    vec4 sBR = texture(uNormalDepthIdTex, vUv + vec2( texel.x, -texel.y));
+    vec4 sTL = texture(uNormalDepthIdTex, seen + vec2(-texel.x,  texel.y));
+    vec4 sTC = texture(uNormalDepthIdTex, seen + vec2(     0.0,  texel.y));
+    vec4 sTR = texture(uNormalDepthIdTex, seen + vec2( texel.x,  texel.y));
+    vec4 sML = texture(uNormalDepthIdTex, seen + vec2(-texel.x,      0.0));
+    vec4 sMR = texture(uNormalDepthIdTex, seen + vec2( texel.x,      0.0));
+    vec4 sBL = texture(uNormalDepthIdTex, seen + vec2(-texel.x, -texel.y));
+    vec4 sBC = texture(uNormalDepthIdTex, seen + vec2(     0.0, -texel.y));
+    vec4 sBR = texture(uNormalDepthIdTex, seen + vec2( texel.x, -texel.y));
 
     // Sobel depth gradient
     float gxD = -sTL.z - 2.0 * sML.z - sBL.z + sTR.z + 2.0 * sMR.z + sBR.z;
@@ -289,13 +291,13 @@ void main() {
 
   // Corners and the foot of every wall sink toward the ink instead of plain grey.
   if (!space && uOcclusionStrength > 0.001) {
-    float closed = (1.0 - texture(uOcclusionTex, vUv).r) * uOcclusionStrength;
+    float closed = (1.0 - texture(uOcclusionTex, seen).r) * uOcclusionStrength;
     inked *= mix(vec3(1.0), mix(uShadowTint, uInkColor, 0.35), closed);
   }
 
   // Wet ground and open water carry the picture of what stands behind them.
   if (uReflectionStrength > 0.001 && centerId < 0.002) {
-    vec4 mirror = texture(uReflectionTex, vUv) * uReflectionStrength;
+    vec4 mirror = texture(uReflectionTex, seen) * uReflectionStrength;
     inked = inked * (1.0 - mirror.a) + min(mirror.rgb, vec3(mirror.a));
     glow = glow * (1.0 - 0.5 * mirror.a) + max(mirror.rgb - mirror.a, vec3(0.0));
   }
@@ -307,16 +309,16 @@ void main() {
   vec3 themeSkyCol = uHazeColor * mix(0.88, 0.50, uWeatherNight);
   if (space) {
     // Retain light and smoke already blended over the ink clear in RT0.
-    inked = spaceSky(vUv) + max(baseColor - uInkColor, vec3(0.0));
+    inked = spaceSky(seen) + max(baseColor - uInkColor, vec3(0.0));
   } else {
     inked = mix(inked, themeSkyCol, aerialMist);
   }
 
   // Haze over the low ground, thin enough to read every unit through it
   if (!space && uHazeDensity > 0.0001) {
-    vec4 farWorld = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec4 farWorld = uInvViewProj * vec4(seen * 2.0 - 1.0, 1.0, 1.0);
     vec3 rayDir = safeNormalize(farWorld.xyz / max(abs(farWorld.w), 1e-5) - uCameraPos);
-    vec4 air = texture(uAtmosphereTex, vUv);
+    vec4 air = texture(uAtmosphereTex, seen);
     float thick = uHazeDensity * hazeDepth(rayDir, uCameraPos.y + rayDir.y * centerDepth * 160.0);
     float through = exp(-thick * air.a);
     inked = inked * through + air.rgb * ((1.0 - through) / max(air.a, 0.02));
@@ -326,10 +328,10 @@ void main() {
   // Bloom is light spread by the lens, and traced light is light bounced off the paint around it.
   // Next to daylight a lamp's halo is faint, and it never greys the ink.
   if (uBloomStrength > 0.001) {
-    light += texture(uBloomTex, vUv).rgb * (uBloomStrength * mix(uStoryMode > 0.5 ? 0.85 : 0.40, 1.0, uWeatherNight) * mix(1.0, 0.42, edge));
+    light += texture(uBloomTex, seen).rgb * (uBloomStrength * mix(uStoryMode > 0.5 ? 0.85 : 0.40, 1.0, uWeatherNight) * mix(1.0, 0.42, edge));
   }
   if (uRayTraceStrength > 0.01) {
-    vec3 bounced = texture(uRayTraceTex, vUv).rgb * (2.0 * uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge));
+    vec3 bounced = texture(uRayTraceTex, seen).rgb * (2.0 * uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge));
     // Bounced light is dim. The square alone would lose it against the paint it falls on.
     light += glowLight(bounced) + bounced * 0.30;
   }
@@ -338,7 +340,7 @@ void main() {
 
   // True 3D Volumetric Fog-of-War Smoke Raymarch against scene depth (wraps buildings, cliffs & cities in 3D!)
   if (!space && uVolFogActive > 0.5 && uIgnoreFog < 0.5) {
-    evaluateVolumetricFog(vUv, centerDepth, edge, inked, glow, light);
+    evaluateVolumetricFog(seen, centerDepth, edge, inked, glow, light);
   }
 
   // Subtle comic vignette factor

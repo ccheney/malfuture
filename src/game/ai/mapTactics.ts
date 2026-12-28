@@ -2,7 +2,7 @@
  * Cognitive AI 2.0 — Map, Hazard, Disaster & Drop-Target Tactics.
  *
  * Pure command-dispatch helpers (zero direct simulation state mutation, strict FoW compliance):
- *  - Orbital Crash evacuation (wx/wz + legacy x/z fallback)
+ *  - Orbital Crash evacuation (wx/wz + legacy x/z fallback) and clearing a gravity vortex's path
  *  - Doomsday incoming strike Lockdown + unit scatter
  *  - Ion Storm & Acid Seep Surge faction-aware adaptations
  *  - Garrison eligibility filter (strictly droid/rocket) + low-HP / flamer / crisis ungarrison
@@ -14,6 +14,8 @@
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { POWERS, UNITS } from '../config.js';
 import { BIOME } from '../mapGen.js';
+import { HOLE_NOVA } from '../sim/blackHole.js';
+import { fieldProgress, vortex, type FieldEvent } from '../sim/fieldDisasters.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import type {
   AIBuildingState,
@@ -139,6 +141,7 @@ export interface OffensiveDropTarget {
 
 const DEFAULT_ORBITAL_RADIUS = 18.0;
 const ORBITAL_SAFE_MARGIN = 6.0;
+const VORTEX_SAFE_MARGIN = 3.5;
 const CATALYST_DEFAULT_RADIUS = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
 const TRANSFORMER_EMP_TRIGGER_RADIUS = 9.0;
 const TRANSFORMER_SHOOTER_MAX_RANGE = 22.0;
@@ -281,14 +284,33 @@ export function handleOrbitalCrashEvacuation(
     typeof disaster.radius === 'number' && Number.isFinite(disaster.radius) && disaster.radius > 0
       ? disaster.radius
       : DEFAULT_ORBITAL_RADIUS;
-  const dangerRadius = baseRadius + ORBITAL_SAFE_MARGIN;
+  return clearHazard(sim, myUnits, [{ x: cx, z: cz }], baseRadius + ORBITAL_SAFE_MARGIN, influenceMap);
+}
+
+/** Moves every unit inside the danger radius out of it, away from the nearest hazard point. */
+function clearHazard(
+  sim: MapTacticsSimLike,
+  myUnits: ReadonlyArray<AIUnitState>,
+  hazards: ReadonlyArray<{ x: number; z: number }>,
+  dangerRadius: number,
+  influenceMap?: AIInfluenceMap | null
+): OrbitalEvacuationResult {
+  const evacuatedIds: number[] = [];
   const escapeDist = dangerRadius + 4.0;
   const worldSize = getWorldBound(sim);
 
   for (let i = 0; i < myUnits.length; i++) {
     const u = myUnits[i];
     if (!u || u.hp <= 0 || u.garrisonedIn) continue;
-    const d = Math.hypot(u.x - cx, u.z - cz);
+    let { x: cx, z: cz } = hazards[0];
+    let d = Infinity;
+    for (const h of hazards) {
+      const away = Math.hypot(u.x - h.x, u.z - h.z);
+      if (away >= d) continue;
+      d = away;
+      cx = h.x;
+      cz = h.z;
+    }
     if (d >= dangerRadius) continue;
 
     // Prefer low-threat outward direction if influenceMap is supplied
@@ -316,6 +338,32 @@ export function handleOrbitalCrashEvacuation(
   }
 
   return { evacuatedCount: evacuatedIds.length, evacuatedIds };
+}
+
+/** Clears units off the path a gravity vortex takes over the next few seconds. */
+function handleVortexEvacuation(
+  sim: MapTacticsSimLike,
+  hole: FieldEvent & { radius: number },
+  myUnits: ReadonlyArray<AIUnitState>,
+  influenceMap?: AIInfluenceMap | null
+): OrbitalEvacuationResult {
+  const now = fieldProgress(hole);
+  if (now >= HOLE_NOVA) return { evacuatedCount: 0, evacuatedIds: [] };
+  // Half-second points keep the way out close to square with the path.
+  const ahead = Array.from({ length: 13 }, (_, i) => vortex(hole, Math.min(1, now + (i * 0.5) / hole.duration)));
+  return clearHazard(sim, myUnits, ahead, hole.radius + VORTEX_SAFE_MARGIN, influenceMap);
+}
+
+/** Survival comes before every other order: leave the ground an active disaster is about to destroy. */
+export function handleDisasterEvacuation(
+  sim: MapTacticsSimLike | null | undefined,
+  myUnits: ReadonlyArray<AIUnitState>,
+  influenceMap?: AIInfluenceMap | null
+): OrbitalEvacuationResult {
+  const disaster = sim?.disasters?.activeDisaster;
+  return sim && disaster?.type === 'gravity_vortex'
+    ? handleVortexEvacuation(sim, disaster as FieldEvent & { radius: number }, myUnits, influenceMap)
+    : handleOrbitalCrashEvacuation(sim, myUnits, influenceMap);
 }
 
 /**

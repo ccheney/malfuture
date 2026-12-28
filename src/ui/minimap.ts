@@ -2773,6 +2773,11 @@ export class MinimapController {
         ctx.stroke();
         ctx.fillStyle = '#ae89ff';
         ctx.fillRect((head.x * W) / WORLD_SIZE - 2.5, (head.z * H) / WORLD_SIZE - 2.5, 5, 5);
+        // The ring grows with the reach of the hole.
+        ctx.strokeStyle = '#ae89ff';
+        ctx.beginPath();
+        ctx.arc((head.x * W) / WORLD_SIZE, (head.z * H) / WORLD_SIZE, (vis.radius * W) / WORLD_SIZE, 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.restore();
       return;

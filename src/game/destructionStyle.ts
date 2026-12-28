@@ -11,6 +11,7 @@ export const FINISH = {
   explosive: 7,
   crystal: 8,
   tracer: 9,
+  gravity: 10,
 } as const;
 export type Finish = (typeof FINISH)[keyof typeof FINISH];
 
@@ -48,6 +49,8 @@ export function destructionStyle(projectile?: string): Finish {
       return FINISH.crystal;
     case 'tracer':
       return FINISH.tracer;
+    case 'singularity':
+      return FINISH.gravity;
     default:
       return FINISH.neutral;
   }

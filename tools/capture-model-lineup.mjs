@@ -11,6 +11,7 @@
  *
  *   node tools/capture-model-lineup.mjs --out /tmp/fx-before --effects all
  *   node tools/capture-model-lineup.mjs --out /tmp/x --effects tank,factory --tod 0.35
+ *   node tools/capture-model-lineup.mjs --out /tmp/x --effects vortex --times 5,8 --views match --cell 1200x800x1
  *
  * Never commit the images.
  */
@@ -51,7 +52,12 @@ async function main() {
       else if (arg === '--tod') o.tod = list(next()).map(Number);
       else if (arg === '--sheet') o.sheet = true;
       else if (arg === '--effects') o.effects = list(next());
-      else if (arg === '--reduced-motion') o.reducedMotion = true;
+      else if (arg === '--times') o.times = list(next()).map(Number);
+      else if (arg === '--views') o.views = list(next());
+      else if (arg === '--cell') {
+        const [width, height, columns = 1] = next().split('x').map(Number);
+        o.cell = { width, height, columns };
+      } else if (arg === '--reduced-motion') o.reducedMotion = true;
       else if (arg === '--map') o.map = next();
       else if (arg === '--shot') o.shots.push(JSON.parse(next()));
       else if (arg === '--width') o.width = Number(next());
@@ -94,7 +100,8 @@ async function main() {
     if (opts.effects) {
       const names = opts.effects.includes('all') ? await cdp.eval('window.effectScenes') : opts.effects;
       for (const scene of names) {
-        const shot = { scene, map: opts.map, faction: opts.factions[0], reducedMotion: opts.reducedMotion };
+        const { map, times, views, cell, reducedMotion } = opts;
+        const shot = { scene, map, faction: opts.factions[0], times, views, cell, reducedMotion };
         const strip = await cdp.eval(
           `window.filmstrip(${JSON.stringify({ ...shot, ...(opts.tod ? { tods: opts.tod } : {}) })})`
         );

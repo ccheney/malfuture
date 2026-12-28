@@ -1,5 +1,10 @@
 import { FxQuadBatch, type FxQuads } from './render/fxInstances.js';
 import { drawCataclysm } from './render/cataclysmFx.js';
+import { jetSites } from './render/acidFx.js';
+import { holeOf } from './render/blackHole.js';
+import { stormOf } from './render/ionStorm.js';
+import { visibleBridgeSurface } from './render/bridgeSurface.js';
+import { BIOME } from '../game/mapGen.js';
 import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
 import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
 import {
@@ -1396,7 +1401,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     if (dVis) {
       const ground = (x: number, z: number) => this._sampleHeight(sim, x, z);
       const still = isRenderReducedMotion(this.renderer);
-      drawDisasterMeshes(dVis, pushMesh, ground, still, still ? 0 : time);
+      drawDisasterMeshes(dVis, pushMesh, ground, still, still ? 0 : time, holeOf(this.renderer));
       const hulks = dVis.crashedHulks ?? [];
       for (const h of hulks) {
         if (!inBounds(h.x, h.z, 42)) continue;
@@ -1723,36 +1728,30 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           }
         }
 
-        // Acid Surge bubbling geyser mist & corrosive droplets
+        // Thin vapour hangs over the eruptions of an acid surge.
         const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
-        if (acidFocus) {
-          const fx = acidFocus.x;
-          const fz = acidFocus.z;
-          const acidCount = pScale < 0.5 ? 1 : 2;
-          for (let ap = 0; ap < acidCount; ap++) {
-            const ang = this._rand() * Math.PI * 2;
-            const rad = this._rand() * 14.0;
-            const px = fx + Math.cos(ang) * rad;
-            const pz = fz + Math.sin(ang) * rad;
-            const py = this._sampleHeight(sim, px, pz) + 0.2;
-            this._emitPooledParticle(
-              px,
-              py,
-              pz,
-              (this._rand() - 0.5) * 1.4,
-              1.8 + this._rand() * 2.6,
-              (this._rand() - 0.5) * 1.4,
-              0.45 + this._rand() * 0.55,
-              2.1,
-              1.4,
-              1.4,
-              this._rand() > 0.4 ? EXP_COL_ACID_GREEN : EXP_COL_ACID_LIME,
-              1.9,
-              0.78,
-              1.0,
-              maxParticles
-            );
-          }
+        const vents = acidFocus ? this._acidJetSites(sim, acidFocus) : [];
+        for (let n = pScale < 0.5 ? 1 : 2; vents.length > 0 && n > 0; n--) {
+          const vent = vents[Math.floor(this._rand() * vents.length)];
+          const px = vent.x + (this._rand() - 0.5) * 2.2;
+          const pz = vent.z + (this._rand() - 0.5) * 2.2;
+          this._emitPooledParticle(
+            px,
+            this._sampleHeight(sim, px, pz) + 0.2,
+            pz,
+            (this._rand() - 0.5) * 1.4,
+            1.2 + this._rand() * 1.8,
+            (this._rand() - 0.5) * 1.4,
+            0.5 + this._rand() * 0.6,
+            2.4,
+            1.4,
+            1.4,
+            this._rand() > 0.4 ? EXP_COL_ACID_GREEN : EXP_COL_ACID_LIME,
+            0.25,
+            0.34,
+            1.0,
+            maxParticles
+          );
         }
 
         // Persistent 3-piece crashed hulk billowing smoke & reactor embers
@@ -1869,6 +1868,21 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         prevZ = nz;
       }
     }
+  }
+
+  private _jets: { x: number; z: number; sites: ReturnType<typeof jetSites> } | null = null;
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private _acidJetSites(sim: any, focus: { x: number; z: number }) {
+    if (this._jets?.x === focus.x && this._jets.z === focus.z) return this._jets.sites;
+    const map = sim?.map;
+    const deck = visibleBridgeSurface(sim, Boolean(this.renderer?.ignoreFog));
+    const sites = jetSites(focus, (x, z) => {
+      const { tx, tz } = map?.worldToTile?.(x, z) ?? { tx: 0, tz: 0 };
+      return map?.biomes?.[tz * MAP_SIZE + tx] === BIOME.SEEP && deck?.(x, z, -99, true) === undefined;
+    });
+    this._jets = { ...focus, sites };
+    return sites;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2813,7 +2827,9 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           (x, z) => this._sampleHeight(sim, x, z),
           inBounds,
           (x, z) => this._isVisible(sim, x, z),
-          acidFocus,
+          acidFocus && { ...acidFocus, sites: this._acidJetSites(sim, acidFocus) },
+          holeOf(this.renderer),
+          stormOf(this.renderer),
           clock,
           still,
           isSolarpunkMap(sim?.map)

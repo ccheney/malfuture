@@ -46,6 +46,7 @@ import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
 import smokeMarch from './shaders/smokeMarch.glsl?raw';
 import smokeVolumeFs from './shaders/smokeVolume.frag?raw';
+import lens from './shaders/lens.glsl?raw';
 import spaceSky from './shaders/spaceSky.glsl?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import groundMarkers from './shaders/groundMarkers.glsl?raw';
@@ -62,8 +63,11 @@ import buildingLight from './shaders/buildingLight.glsl?raw';
 import fracture from './shaders/fracture.glsl?raw';
 import celEffects from './shaders/celEffects.glsl?raw';
 import cataclysm from './shaders/cataclysm.glsl?raw';
+import singularity from './shaders/singularity.glsl?raw';
+import liquid from './shaders/liquid.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
+import ionStormFs from './shaders/ionStorm.frag?raw';
 import unitOutlineScreen from './shaders/unitOutlineScreen.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
 import unitOutlineFs from './shaders/unitOutline.frag?raw';
@@ -134,6 +138,7 @@ export const SMOKE_VOLUME_FS: string = withCommonLighting(smokeVolumeFs).replace
   smokeMarch
 );
 export const COMPOSITE_FS: string = withCommonLighting(compositeFs)
+  .replace('// @include ./lens.glsl', lens)
   .replace('// @include ./spaceSky.glsl', spaceSky)
   .replace('// @include ./smokeMarch.glsl', smokeMarch);
 export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
@@ -142,10 +147,13 @@ export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./celEffects.glsl', celEffects)
   .replace('// @include ./blast.glsl', blast)
   .replace('// @include ./cataclysm.glsl', cataclysm)
+  .replace('// @include ./singularity.glsl', singularity)
+  .replace('// @include ./liquid.glsl', liquid)
   .replace('// @include ./satScan.glsl', satScan)
   .replace('// @include ./unitStatus.glsl', unitStatus)
   .replace('// @include ./combat.glsl', combat);
-export const UNIT_OUTLINE_SCREEN_FS = withCommonLighting(unitOutlineScreen);
+export const ION_STORM_FS: string = withCommonLighting(ionStormFs);
+export const UNIT_OUTLINE_SCREEN_FS = withCommonLighting(unitOutlineScreen).replace('// @include ./lens.glsl', lens);
 export const UNIT_OUTLINE_VS: string = withCommonLighting(unitOutlineVs);
 export const UNIT_OUTLINE_FS: string = withCommonLighting(unitOutlineFs);
 export const UNIT_OUTLINE_INSTANCED_VS: string = withCommonLighting(unitOutlineInstancedVs);

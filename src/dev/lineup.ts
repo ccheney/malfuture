@@ -149,6 +149,8 @@ export interface FilmstripOptions {
   times?: number[];
   /** `close` frames the effect. `match` uses the default match zoom at one canvas pixel per page pixel. */
   views?: Array<'close' | 'match'>;
+  /** Size of one frame on the page, and how many stand side by side. */
+  cell?: { width: number; height: number; columns: number };
   reducedMotion?: boolean;
 }
 
@@ -168,7 +170,7 @@ function filmstrip(options: FilmstripOptions) {
   const team = Math.max(0, FACTION_ORDER.indexOf(faction as (typeof FACTION_ORDER)[number]));
   sim.control(team);
   const pad = sim.map.spawns[0];
-  const center = sim.map.tileToWorld(pad.tx, pad.tz);
+  const center = scene.place?.(sim) ?? sim.map.tileToWorld(pad.tx, pad.tz);
   const sin = Math.sin(camera.defaultYaw);
   const cos = Math.cos(camera.defaultYaw);
   const at = (across: number, down: number) => {
@@ -222,7 +224,8 @@ function filmstrip(options: FilmstripOptions) {
   const draw = (tod: number, height: number, time: number, alpha: number, paused: boolean) => {
     sim.dayNight.timeOfDay = tod;
     camera.goalHeight = camera.height = height;
-    camera.jumpTo(center.x, center.z, true);
+    const { x, z } = scene.follow?.(sim) ?? center;
+    camera.jumpTo(x, z, true);
     camera.updateMatrices();
     renderer._shadowDirty = true;
     renderer.render(
@@ -237,7 +240,7 @@ function filmstrip(options: FilmstripOptions) {
   const unitsAcross = 2 * Math.tan(camera.fovRad / 2) * camera.aspect * Math.hypot(1, 1 / Math.tan(camera.pitch));
   const closeHeight = Math.max(9, scene.span / (unitsAcross * 0.62));
 
-  const { width, height, columns } = CELL;
+  const { width, height, columns } = options.cell ?? CELL;
   const block = Math.ceil(times.length / columns);
   const page = document.createElement('canvas');
   page.width = columns * width;

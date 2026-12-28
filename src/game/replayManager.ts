@@ -77,8 +77,9 @@ export const REPLAY_VERSION = 2;
  * 2.18.0: Human teams' units start in Guard, chase only what is in sight of their post and return to it.
  * An attack-move goes on to its goal after each kill.
  * 2.19.0: Stable movement, fixed tick time, isolated visual randomness and revised combat rules.
+ * 2.20.0: The gravity vortex pulls units in, tears structures down and grows with what it swallows.
  */
-export const REPLAY_SIM_VERSION = '2.19.0';
+export const REPLAY_SIM_VERSION = '2.20.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {

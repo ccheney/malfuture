@@ -19,6 +19,8 @@ out float vLinearDepth;
 out float vSkipDepth;
 out vec2 vRadarParam;
 out vec3 vWorldPos;
+flat out vec3 vCentre; // of the card
+flat out vec2 vHalf;   // half its width and height
 
 void main() {
   vec3 corner = gl_VertexID == 0 ? iCorner0 : gl_VertexID == 1 ? iCorner1 :
@@ -32,5 +34,7 @@ void main() {
   vSkipDepth = iParams.x;
   vRadarParam = iParams.yz;
   vWorldPos = worldPos.xyz;
+  vCentre = (iCorner0 + iCorner2) * 0.5;
+  vHalf = 0.5 * vec2(distance(iCorner0, iCorner1), distance(iCorner0, iCorner3));
   gl_Position = uViewProj * worldPos;
 }
