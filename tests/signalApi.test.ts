@@ -628,6 +628,8 @@ test('a guest whose question got no reply asks again after 2 s, not after the 8 
 test('polls with the right secret are not counted; guesses are, and then cost the store nothing', async () => {
   const log: string[][] = [];
   vi.stubGlobal('fetch', createFakeUpstash(log));
+  // Guesses count per clock minute, so a minute that ended in here would start again from zero.
+  vi.useFakeTimers({ toFake: ['Date'] });
   try {
     const handler = createSignalHandler({ store: STORES[1][1]() });
     const room = { roomCode: generateRoomCode(), hostSecret: 'ab'.repeat(16) };
@@ -644,6 +646,7 @@ test('polls with the right secret are not counted; guesses are, and then cost th
     assert.equal(log.length, 0);
     assert.equal((await poll(room.hostSecret, '10.0.0.1')).status, 200, 'others are not affected');
   } finally {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
