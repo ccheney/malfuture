@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { programs, repackAppImage } from './appimage.mjs';
-import { withoutCompression } from './msi.mjs';
+import { releaseSource } from './msi.mjs';
 import {
   applySmallUpdate,
   encodeSmallUpdate,
@@ -319,11 +319,24 @@ test('one old package gives the small updates of all packages of its system', as
   }
 });
 
-test('the .msi is bundled again from its own source with the game stored as it is', () => {
+test('the .msi is bundled again from its own source for releases', () => {
   const media = '<Media Id="1" Cabinet="app.cab" EmbedCab="yes" />';
   assert.equal(
-    withoutCompression('<Product>' + media + '</Product>'),
-    '<Product><Media Id="1" Cabinet="app.cab" EmbedCab="yes" CompressionLevel="none" /></Product>'
+    releaseSource('<Product>' + media + '</Product>'),
+    '<Product><Media Id="1" Cabinet="app.cab" EmbedCab="yes" CompressionLevel="none" />' +
+      '<Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" /></Product>'
   );
-  for (const source of ['<Product/>', media + media]) assert.throws(() => withoutCompression(source), /WiX/);
+  for (const source of ['<Product/>', media + media]) assert.throws(() => releaseSource(source), /WiX/);
+});
+
+test('the Windows setup ends the game itself and no other program', () => {
+  const folder = new URL('../../src-tauri/', import.meta.url);
+  const config = JSON.parse(readFileSync(new URL('tauri.conf.json', folder), 'utf8'));
+  const hooks = new URL(config.bundle.windows.nsis.installerHooks, folder);
+  const check = readFileSync(new URL('close-game.nsh', hooks), 'utf8');
+  for (const hook of ['PREINSTALL', 'PREUNINSTALL']) {
+    assert.match(readFileSync(hooks, 'utf8'), new RegExp('NSIS_HOOK_' + hook + '\\s+!include .*close-game\\.nsh"'));
+  }
+  assert.match(check, /^!macroundef CheckIfAppIsRunning\s+!macro CheckIfAppIsRunning /m);
+  assert.doesNotMatch(check, /RestartManager_|RSTRTMGR/);
 });

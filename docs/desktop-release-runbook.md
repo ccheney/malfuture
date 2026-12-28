@@ -87,6 +87,8 @@ A kind without its own entry gets the entry of its platform, which is the wrong 
 
 The exception exists because RPM 6 installs only packages with an OpenPGP signature that it knows. Ours are signed with the updater key instead. The updater checks that signature and then calls plain `rpm -U`, which refuses the package. The game therefore installs `.rpm` updates itself, after the same check ([rpm.rs](../src-tauri/src/rpm.rs)).
 
+A Windows installer must not end other programs. Tauri's setup and Windows Installer both ask Windows which programs have `malfuture.exe` open and end all of them. That hits virus scanners, screen recorders and Explorer, which look at the file while the game starts or quits, and an update stops when the installer may not end one of them. [close-game.nsh](../src-tauri/nsis/close-game.nsh) replaces that step in the setup: it ends only the game and waits until the file is free. [msi.mjs](../tools/release/msi.mjs) turns it off in the `.msi`. On a GitHub runner the old behavior ended `provjobd`, the program that connects the machine to GitHub, and the job went silent.
+
 On Windows the updater leaves each installer in the temp folder of the player. The game removes the ones for its own version and older a few seconds after it starts ([leftovers.rs](../src-tauri/src/leftovers.rs)).
 
 ### Small updates

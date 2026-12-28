@@ -49,6 +49,11 @@
     ],
     "macOS": {
       "hardenedRuntime": true
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "nsis/hooks.nsh"
+      }
     }
   },
   "plugins": {
