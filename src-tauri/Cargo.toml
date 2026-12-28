@@ -35,6 +35,7 @@ brotli-decompressor = "6"
 crc32fast = "1"
 memmap2 = "0.9"
 tempfile = "3"
+semver = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

@@ -16,6 +16,8 @@ use url::Url;
 
 mod fullscreen;
 mod graphics;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod leftovers;
 mod pqc;
 mod small_update;
 
@@ -600,6 +602,11 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             graphics::open_windows(app)?;
+            #[cfg(windows)]
+            {
+                let game = app.package_info();
+                leftovers::remove_in_background(game.name.clone(), game.version.clone());
+            }
             if let Some(win) = app.get_webview_window("main") {
                 let locale = detect_system_locale();
                 let _ = win.set_title(localized_window_title(locale));
