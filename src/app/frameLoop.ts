@@ -230,12 +230,22 @@ export function frame(bindings: GameBindings, now: number): void {
     live.lastCinSubtitle = '';
   }
 
+  const campaign =
+    live.sim?.campaignRuntime && !replayManager.playback && live.campaignSession?.isActive()
+      ? live.campaignSession
+      : null;
+  let aftermath = live.sim?.gameOver ? campaign?.aftermath : undefined;
+  let arrived = false;
   live.input.update(rawDt);
   if (activeCin) {
     // Written after input every frame, paused or not: pans, zooms, turns and jumps cannot move the view
     if (!live.disasterCameraPose) live.disasterCameraPose = beginDisasterCameraPose(camera);
     const takeoverRunning = !uiState.paused && !live.dialogs.isAnyModalOpen();
     stepDisasterCameraPose(live.disasterCameraPose, activeCin, camera, rawDt, takeoverRunning);
+  } else if (aftermath?.panning) {
+    if (!uiState.paused && !document.hidden && !live.dialogs.isAnyModalOpen()) {
+      arrived = aftermath.stepCamera(camera, rawDt);
+    }
   } else if (live.activeIntro && !live.loadingScreenHoldsIntro && !uiState.paused && !live.dialogs.isAnyModalOpen()) {
     live.activeIntro.elapsed += rawDt;
     const tSec = live.activeIntro.elapsed;
@@ -361,14 +371,15 @@ export function frame(bindings: GameBindings, now: number): void {
   const activeSimForAmbience = live.dialogs.hasActiveMatch && live.sim && !live.sim.gameOver ? getRenderSim() : null;
   // Dropping the acoustic view evicts spatial voices, including shots still
   // travelling to the listener. Quiet the motors but keep that last blast.
-  const aftermath = live.sim?.gameOver ? live.campaignSession?.aftermath : undefined;
-  const acousticView = aftermath?.active ? getRenderSim() : activeSimForAmbience;
+  const settling = campaign && live.sim?.gameOver && (!aftermath || aftermath.active);
+  const acousticView = settling ? getRenderSim() : activeSimForAmbience;
   audio.update(
     rawDt,
     live.activeSeekToken ? null : acousticView,
     Boolean(live.renderer?.ignoreFog),
-    uiState.paused || Boolean(aftermath?.active || replayManager.playback?.paused)
+    uiState.paused || Boolean(settling || replayManager.playback?.paused)
   );
+  if (arrived) dispatchAudioCues();
   const ambienceFog = activeSimForAmbience?.fog;
   ambience.update(rawDt, {
     sim: activeSimForAmbience,
@@ -426,7 +437,7 @@ export function frame(bindings: GameBindings, now: number): void {
         simWithShake.cameraShakeZ = undefined;
       }
       live.consumeSelectionSwaps();
-      dispatchAudioCues();
+      if (!campaign || !live.sim.gameOver) dispatchAudioCues();
       const catActive = Boolean(
         live.sim.disasters?.activeDisaster ||
         live.sim.relics?.relics?.some((r) => r && r.carrierId != null) ||
@@ -479,6 +490,16 @@ export function frame(bindings: GameBindings, now: number): void {
       holoComms.notifyYardDamage(0, { faction: localFaction, forceOpen: !live.settings.voicesDisabled });
       voiceOrNotice('yard_lost', localFaction);
     }
+  }
+  // Handle a completed mission before its first draw, even if the final
+  // step ran between frames. Distance culling needs the destination listener.
+  const finalFrame = campaign && live.sim?.gameOver && !aftermath;
+  if (finalFrame && live.sim) {
+    campaign.syncFrame(live.sim, rawDt);
+    aftermath = campaign.aftermath;
+    if (gameCanvas) aftermath?.focusImpact(live.sim, camera, gameCanvas);
+    if (aftermath?.panning) live.cameraGlide = null;
+    else dispatchAudioCues();
   }
   if (netSession.isOnline()) {
     live.mpStatusAccum += rawDt;
@@ -934,6 +955,7 @@ export function frame(bindings: GameBindings, now: number): void {
       renderSelectedIds.add(uiState.selectedIds[i]);
     }
     Object.assign(renderUiStateObj, uiState);
+    if (aftermath?.panning) renderUiStateObj.paused = true;
     renderUiStateObj.selectedIds = renderSelectedIds;
     renderUiStateObj.placement = uiState.placement.active ? uiState.placement : null;
     renderUiStateObj.hoverWorld = hoverWorld;
@@ -1067,7 +1089,7 @@ export function frame(bindings: GameBindings, now: number): void {
         !isOpeningCameraHeld() &&
         !live.loadingScreenHoldsIntro
     );
-    live.campaignSession?.syncFrame(live.sim, rawDt);
+    if (!finalFrame) live.campaignSession?.syncFrame(live.sim, rawDt);
     if (live.observerHud?.active) {
       const pbState = replayManager.playback ? replayManager.playback.getState() : null;
       const obsSig = `${simTick}|${live.observerHud.activeTab}|${live.observerHud.povMode}|${live.observerHud.graphMetric}|${live.observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.seeking ? 1 : 0}:${pbState.seekTargetTick}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${live.sim.winner ?? ''}`;

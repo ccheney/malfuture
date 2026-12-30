@@ -114,6 +114,14 @@ export function createWarSession(host: WarHost): WarSession {
     airEnd =
       wall + Math.max(2.5, (audio.durationMs(line.id) ?? 0) / 1000 + 0.3, Array.from(spoken.text).length * 0.046);
   }
+  function playCue(cue: unknown) {
+    if (typeof cue !== 'string' || cue === lastCue) return;
+    lastCue = cue;
+    const id = cue.split('|')[1];
+    audio.effect(id === 'burrow' ? 'breach' : id);
+    subtitle = subtitles || !output() || volumes.sfx === 0 ? reportText(caption[id] ?? '') : '';
+    until = wall + 2.2;
+  }
   function dispatches() {
     const engine = sim?.campaignRuntime;
     return !engine
@@ -353,7 +361,9 @@ export function createWarSession(host: WarHost): WarSession {
       audio.speaking(),
       !live && !settling
     );
-    if (settling && !document.hidden) {
+    if (settling && !document.hidden && !playback.panning) {
+      // A scripted final strike belongs to the first frame at the impact.
+      playCue(rt.getFlag('dw:cue'));
       playback.advance(dt);
       if (!playback.active) revealResult();
     }
@@ -384,14 +394,7 @@ export function createWarSession(host: WarHost): WarSession {
       const next = pending.shift();
       if (next) transmit(next.line, next.cell);
     }
-    const cue = rt.getFlag('dw:cue');
-    if (typeof cue === 'string' && cue !== lastCue) {
-      lastCue = cue;
-      const id = cue.split('|')[1];
-      audio.effect(id === 'burrow' ? 'breach' : id);
-      subtitle = subtitles || !output() || volumes.sfx === 0 ? reportText(caption[id] ?? '') : '';
-      until = wall + 2.2;
-    }
+    if (!sim.gameOver) playCue(rt.getFlag('dw:cue'));
     const checkpoint = Number(rt.getFlag('dw:saved'));
     const source = String(rt.getFlag('dw:report') ?? '');
     const text = [call, wall < until ? subtitle : ''].filter(Boolean).join('\n');

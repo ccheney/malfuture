@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { Camera } from '../src/engine/camera.js';
 import { MissionAftermath } from '../src/engine/render/missionAftermath.js';
+import { missionImpactPoint } from '../src/engine/render/missionImpactPoint.js';
 import { cityFrame } from '../src/game/sim/cityPresentation.js';
 import { advance, battle } from '../tools/deadWeightTrial.js';
 
@@ -44,6 +46,79 @@ function finalHit(code: string, targets: string[]) {
   }
   return { sim, playback, impacts, draw, finish };
 }
+
+function viewport(hud = false) {
+  return {
+    getBoundingClientRect: () => ({ left: 30, top: 10, width: 1280, height: 720 }),
+    ownerDocument: {
+      elementsFromPoint(x: number, y: number) {
+        assert.ok(x >= 30 && x <= 1310 && y >= 10 && y <= 730);
+        // The transparent input shield also covers the unobstructed battlefield.
+        return [
+          { closest: () => null },
+          { closest: (selector: string) => hud && selector.includes('#command-sidebar') },
+        ];
+      },
+    },
+  } as unknown as HTMLCanvasElement;
+}
+
+test('an off-screen final hit waits for the camera and listener without spending its explosion or advancing combat', () => {
+  const { sim, playback, draw, finish } = finalHit('I1', ['lead', 'rear']);
+  const hit = missionImpactPoint(sim)!;
+  const camera = new Camera({ targetX: 1, targetZ: 1, height: 36, yawDeg: 29, reducedMotion: false });
+  const { yaw, height } = camera;
+  playback.focusImpact(sim, camera, viewport());
+  assert.ok(playback.panning);
+  assert.equal(playback.stepCamera(camera, 0), false);
+  assert.equal(camera.targetX, 1);
+  assert.equal(playback.stepCamera(camera, 0.12), false);
+  camera.update(0.12);
+  assert.ok(camera.targetX > 1 && camera.targetX < hit.x);
+  // A suspended window or menu cannot use up the impact duration.
+  const held = draw(240);
+  assert.ok(playback.active);
+  assert.equal(held.time, sim.time);
+  assert.equal(held.effects.length, 0);
+  assert.equal(held.lights.length, 0);
+  assert.equal(playback.stepCamera(camera, 0.24), true);
+  camera.update(0.24);
+  assert.equal(playback.panning, false);
+  assert.equal(playback.stepCamera(camera, 0.1), false, 'the volley can be released only once');
+  assert.equal(camera.targetX, hit.x);
+  assert.equal(camera.targetZ, hit.z);
+  assert.equal(camera.yaw, yaw);
+  assert.equal(camera.height, height);
+  const arrival = draw(0);
+  assert.deepEqual(arrival.effects, sim.effects);
+  assert.deepEqual(arrival.lights, sim.lights);
+  assert.equal(arrival.time, sim.time);
+  finish();
+});
+
+test('visible hits keep the current framing, HUD-covered hits snap with reduced motion, and hidden wins stay put', () => {
+  const { sim, playback } = finalHit('I1', ['lead', 'rear']);
+  const hit = missionImpactPoint(sim)!;
+  const camera = new Camera({ targetX: hit.x + 8, targetZ: hit.z, reducedMotion: true });
+  const x = camera.targetX;
+  playback.focusImpact(sim, camera, viewport());
+  assert.equal(playback.panning, false);
+  assert.equal(camera.targetX, x);
+  const obscured = new MissionAftermath(sim, undefined);
+  obscured.focusImpact(sim, camera, viewport(true));
+  assert.ok(obscured.stepCamera(camera, 1 / 60));
+  assert.equal(camera.targetX, hit.x);
+  assert.equal(camera.targetZ, hit.z);
+  camera.jumpTo(1, 1, true);
+  for (const unavailable of [{ fog: { isWorldVisible: () => false } }, { _recentLosses: [] }]) {
+    const field = Object.assign(Object.create(sim), unavailable);
+    const quiet = new MissionAftermath(field, undefined);
+    quiet.focusImpact(field, camera, viewport());
+    assert.equal(quiet.panning, false);
+    assert.equal(camera.targetX, 1);
+    assert.equal(camera.targetZ, 1);
+  }
+});
 
 test('the last crawler explodes on the field while the winning tick stays frozen', () => {
   const { sim, draw, playback, finish } = finalHit('I1', ['lead', 'rear']);

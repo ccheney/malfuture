@@ -2,11 +2,28 @@ import type { Simulation, SimEffect } from '../../game/simulation.js';
 import type { StructuralBreakup } from '../../game/types.js';
 import { airImpact } from '../../game/sim/airCrash.js';
 import { breakupSeconds, debrisLanding, debrisPuff } from '../../game/sim/structuralDebris.js';
+import type { RTSCamera } from '../camera.js';
+import { createCameraGlide, stepCameraGlide, type CameraGlideState } from '../cameraGlide.js';
+import { clamp, projectToScreen } from '../math.js';
+import { missionImpactPoint } from './missionImpactPoint.js';
 
 // Long enough for the blast, its propagation delay and the last pieces to land.
 // A capture or extraction without a nearby death only needs a short beat.
 const BLAST_SECONDS = 2.65;
 const QUIET_SECONDS = 0.6;
+const PAN_SECONDS = 0.32;
+
+// Use the real play area, including the dock and minimap at the player's HUD
+// scale. The transparent input shield covering the canvas at game over is
+// deliberately ignored. Only one layout read is needed per finishing hit.
+function impactOnScreen(camera: RTSCamera, canvas: HTMLCanvasElement, point: { x: number; y: number; z: number }) {
+  const { left, top, width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return true;
+  const p = projectToScreen(point.x, point.y, point.z, camera.viewProj, width, height);
+  if (!p?.visible || p.x < 0 || p.x > width || p.y < 0 || p.y > height) return false;
+  const layers = canvas.ownerDocument.elementsFromPoint?.(left + p.x, top + p.y) ?? [];
+  return !layers.some((el) => el.closest('#tactical-strip, #command-sidebar, #bottom-left-stack'));
+}
 
 interface FinalField {
   time?: number;
@@ -91,6 +108,8 @@ export class MissionAftermath {
   private readonly duration: number;
   private elapsed = 0;
   private view?: Simulation;
+  private glide?: CameraGlideState;
+  private travelView?: Simulation;
 
   constructor(field: FinalField, cue: unknown) {
     this.duration = remaining(field, cue);
@@ -100,12 +119,46 @@ export class MissionAftermath {
     return this.elapsed < this.duration;
   }
 
+  get panning() {
+    return !!this.glide;
+  }
+
+  focusImpact(sim: Simulation, camera: RTSCamera, canvas: HTMLCanvasElement) {
+    const point = missionImpactPoint(sim);
+    if (!point || impactOnScreen(camera, canvas, point)) return;
+    const { height, targetX, targetZ, worldMin, worldMax } = camera;
+    camera.goalYaw = camera.yaw;
+    this.glide = createCameraGlide(
+      { x: targetX, z: targetZ, height },
+      { x: clamp(point.x, worldMin, worldMax), z: clamp(point.z, worldMin, worldMax), height },
+      PAN_SECONDS,
+      false
+    );
+  }
+
+  /** True only on arrival, when the listener can receive the pending volley. */
+  stepCamera(camera: RTSCamera, dt: number): boolean {
+    if (!this.glide || !stepCameraGlide(this.glide, camera, dt)) return false;
+    this.glide = undefined;
+    this.travelView = undefined;
+    return true;
+  }
+
   advance(dt: number) {
+    if (this.glide) return;
     this.elapsed = Math.min(this.duration, this.elapsed + Math.max(0, Math.min(0.1, dt)));
   }
 
-  frame(source: Simulation, play: ImpactSound) {
+  frame(source: Simulation, play: ImpactSound): Simulation {
     const view = (this.view ??= copyQueues(source));
+    // Even a zero-delta draw consumes effect IDs and applies screen-space
+    // shake. Expose the original effects exactly once the target is in view.
+    if (this.glide) {
+      return (this.travelView ??= Object.create(view, {
+        effects: { value: [] },
+        lights: { value: [] },
+      }));
+    }
     const before = view.time;
     const now = source.time + this.elapsed;
     if (now > before) {
