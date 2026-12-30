@@ -152,6 +152,19 @@
     linear-gradient(0deg, #010712d6, #02091400 22%, #02091400 79%, #0309125e);
 }
 
+.front-top-chrome #menu-reel-toggle {
+  width: 32px;
+  height: 32px;
+}
+
+#front-home .menu-reel {
+  z-index: -1;
+}
+
+#front-home:has(.menu-reel.has-frame)::after {
+  background: var(--home-reel-shade);
+}
+
 .fm-tr {
   position: absolute;
   top: var(--deck-y);

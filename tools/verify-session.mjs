@@ -80,8 +80,23 @@ async function verifyBrowserEntry(cdp, base) {
   const installer = await cdp.eval('document.getElementById("boot-desktop-download").download');
   assert.match(installer, /^MALFUTURE-.+\.(dmg|exe|AppImage)$/);
   assert.equal(await cdp.eval('document.querySelector(".boot-browser-label").checkVisibility()'), true);
+  const reel = 'document.querySelector(".menu-reel.has-frame")';
+  await waitFor(cdp, `${reel}?.currentTime > 0`, 10000, "first gameplay frame");
+  assert.equal(await cdp.eval(`(() => {
+    const v = window.entryReel = ${reel};
+    return v.muted && v.loop && v.playsInline && v.closest('#boot-splash') !== null && v.duration > 121 && v.duration < 122;
+  })()`), true);
+  // Space on a playback control must never start the game.
+  await cdp.eval('document.getElementById("menu-reel-toggle").focus()');
+  await pressKey(cdp, " ", "Space", 32);
+  await waitFor(cdp, "entryReel.paused", 3000, "paused background");
+  assert.equal(await cdp.eval(visible("boot-desktop-download")), true);
+  await cdp.eval('document.getElementById("boot-start-btn").focus()');
   await pressKey(cdp, "Enter", "Enter", 13);
   await waitFor(cdp, home, 30000, "play in browser");
+  assert.equal(await cdp.eval(`entryReel === ${reel} && entryReel.paused && !!entryReel.closest('#front-home')`), true);
+  await click(cdp, "#menu-reel-toggle");
+  await waitFor(cdp, "!entryReel.paused", 3000, "resumed footage");
   assert.equal(await cdp.eval(visible("lobby-desktop-download")), true);
   assert.equal(await cdp.eval('document.getElementById("lobby-desktop-download").download'), installer);
   // No click or Enter on a subsequent visit, even before the first battle.
@@ -91,6 +106,18 @@ async function verifyBrowserEntry(cdp, base) {
   await waitFor(cdp, home, 30000, "return straight to home");
   assert.equal(await cdp.eval('document.getElementById("boot-start-wrap").hidden'), true);
   assert.equal(await cdp.eval(visible("lobby-desktop-download")), true);
+  await waitFor(cdp, `${reel}?.currentTime > 0`, 10000, "returning player footage");
+  assert.equal(
+    await cdp.eval('performance.getEntriesByType("resource").some(r => r.name.includes("/assets/posters/"))'),
+    false,
+    "the battlefield behind Home should not compete with the video for images",
+  );
+  await cdp.eval(`window.lastReel = ${reel}; true`);
+  await click(cdp, "#btn-front-modes");
+  await waitFor(cdp, "lastReel.paused", 3000, "model previews suspend the video");
+  assert.equal(await cdp.eval(visible("menu-reel-toggle")), false);
+  await click(cdp, "#btn-modes-back");
+  await waitFor(cdp, "!lastReel.paused", 3000, "back to Home");
 }
 
 async function verifySoloDefeat(cdp) {
@@ -246,7 +273,7 @@ async function verifyLostBase(cdp) {
   await verifyResultStays(cdp, "endgame-dialog");
   console.log("Lost base endgame-dialog");
 }
-const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", wasm: "application/wasm" };
+const TYPES = { mp4: "video/mp4", html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", wasm: "application/wasm" };
 async function serveDist() {
   const dist = path.join(ROOT, "dist");
   const assets = path.join(dist, "assets");
@@ -297,6 +324,7 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: "(" + monitor.toString() + ")()",
   });
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
   await verifyBrowserEntry(cdp, url ?? server.url);
   if (!url) await cdp.eval("(" + guardDraw.toString() + ")()");
   await cdp.eval(
@@ -309,6 +337,7 @@ try {
     ),
     false,
   );
+  assert.equal(await cdp.eval("lastReel.paused && !lastReel.isConnected && !lastReel.hasAttribute('src')"), true);
   await verifySoloDefeat(cdp);
   await verifyRememberedSetup(cdp);
   await verifyCampaign(cdp);

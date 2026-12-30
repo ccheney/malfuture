@@ -1001,6 +1001,10 @@ export class AudioEngine extends ProceduralSynth {
     return true;
   }
 
+  setPreloadsDeferred(defer: boolean): void {
+    this._loads.setPreloadsDeferred(defer);
+  }
+
   private _preloadSamples(): void {
     if (!this.ctx || typeof fetch !== 'function' || this._samplesStarted) return;
     this._samplesStarted = true;

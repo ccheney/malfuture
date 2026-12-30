@@ -318,6 +318,30 @@ test('one blocked file neither stops the others nor is hammered', async () => {
   assert.ok(blocked >= 4 && blocked <= 8, `${blocked} tries in a minute`);
 });
 
+test('deferred audio preloads still serve immediate sounds and resume once in priority order', async () => {
+  const queue = new AudioLoadQueue(() => true);
+  const heard: string[] = [];
+  queue.setPreloadsDeferred(true);
+  for (const key of ['variation', 'shot', 'click']) {
+    queue.add(
+      key === 'variation' ? 1 : 0,
+      async () => {
+        heard.push(key);
+      },
+      key
+    );
+  }
+  queue.retryNow();
+  assert.deepEqual(heard, []);
+  queue.hurry('click');
+  await settle();
+  assert.deepEqual(heard, ['click']);
+  queue.setPreloadsDeferred(false);
+  queue.setPreloadsDeferred(false);
+  await settle();
+  assert.deepEqual(heard, ['click', 'shot', 'variation']);
+});
+
 test('the queue takes the lowest priority first, six at a time', async () => {
   const order: number[] = [];
   const open: Array<() => void> = [];

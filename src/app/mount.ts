@@ -117,6 +117,7 @@ import { getContentLocale, t } from '../i18n/format.js';
 import { getLocalizedFactionName, getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
 import { formatEntityDisplayName } from '../i18n/simFormat.js';
 import { BootSplashController } from '../ui/bootSplash.js';
+import { installMenuReel } from '../ui/menuReel.js';
 import { getTransmissionMetaForCue, HoloCommsController } from '../ui/holoComms.js';
 import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from '../ui/ftueCoach.js';
 import { GraphicsNotice } from '../ui/graphicsNotice.js';
@@ -1860,6 +1861,7 @@ async function mountGame(app: GameApp) {
 
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   app.own(() => bootSplash.destroy());
+  installMenuReel(app.signal, (defer) => audio.setPreloadsDeferred(defer));
   await nextFrame();
   if (app.disposed) return;
   await storageReady;
@@ -6447,8 +6449,6 @@ async function mountGame(app: GameApp) {
     live.dialogs.setAutosaveInfo?.(bootAutosave);
     notifyAutosaveRefused();
     void localAi.getStatus().then((st) => live.dialogs.setLocalAiStatus?.(st));
-    ensureFrameLoop();
-    await nextFrame();
 
     // The lobby opens on the last solo setup; the boot match above has already written its own into the lobby.
     if (
@@ -6469,6 +6469,10 @@ async function mountGame(app: GameApp) {
       void live.dialogs.loadPresetCardsAfterScene();
       live.renderer?.bakeFactionIconsWhenIdle(live.currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
     }
+    // Cover the canvas before its first draw. The hidden boot match would
+    // otherwise fetch every billboard texture alongside the menu footage.
+    ensureFrameLoop();
+    await nextFrame();
     packModelsWhenIdle(models);
   })();
   if (deepLinkReplayHandled) await underSplash;

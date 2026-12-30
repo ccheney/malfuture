@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "BELIEBIG KLICKEN, UM SOUNDTRACK FREIZUSCHALTEN",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "MALFUTURE auf GitHub ansehen",
+  "html.splash.pauseReel": "Hintergrundvideo anhalten",
+  "html.splash.playReel": "Hintergrundvideo abspielen",
   "html.splash.playInBrowser": "Im Browser spielen",
   "html.splash.or": "oder",
   "html.splash.downloadDesktopBtn": "Desktop-App herunterladen",

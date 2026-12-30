@@ -363,7 +363,7 @@ export class BootSplashController {
 
     this._onKeyDown = (e: KeyboardEvent) => {
       if (!this._readyToStart || this._dismissed || this._dismissing) return;
-      if (e.target instanceof Element && e.target.closest('a')) return;
+      if (e.target instanceof Element && e.target.closest('a, button:not(#boot-start-btn)')) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         this._triggerStart();

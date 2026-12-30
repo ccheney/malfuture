@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "아무 곳이나 클릭해 사운드트랙 활성화",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "GitHub에서 MALFUTURE 보기",
+  "html.splash.pauseReel": "배경 동영상 일시 정지",
+  "html.splash.playReel": "배경 동영상 재생",
   "html.splash.playInBrowser": "브라우저에서 플레이",
   "html.splash.or": "또는",
   "html.splash.downloadDesktopBtn": "데스크톱 앱 다운로드",

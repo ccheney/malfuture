@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "КЛИКНИТЕ В ЛЮБОМ МЕСТЕ, ЧТОБЫ ВКЛЮЧИТЬ САУНДТРЕК",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "Открыть MALFUTURE на GitHub",
+  "html.splash.pauseReel": "Приостановить фоновое видео",
+  "html.splash.playReel": "Воспроизвести фоновое видео",
   "html.splash.playInBrowser": "Играть в браузере",
   "html.splash.or": "или",
   "html.splash.downloadDesktopBtn": "Скачать приложение",

@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "HAZ CLIC EN CUALQUIER PARTE PARA ACTIVAR LA BANDA SONORA",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "Ver MALFUTURE en GitHub",
+  "html.splash.pauseReel": "Pausar vídeo de fondo",
+  "html.splash.playReel": "Reproducir vídeo de fondo",
   "html.splash.playInBrowser": "Jugar en el navegador",
   "html.splash.or": "o",
   "html.splash.downloadDesktopBtn": "Descargar app de escritorio",

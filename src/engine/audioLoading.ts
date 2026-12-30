@@ -95,6 +95,7 @@ interface AudioLoadJob {
  */
 export class AudioLoadQueue {
   private _disposed = false;
+  private _deferPreloads = false;
   private _jobs: AudioLoadJob[] = [];
   private _inFlight = 0;
   private _failures = 0;
@@ -114,16 +115,25 @@ export class AudioLoadQueue {
     this._jobs.length = 0;
   }
 
+  /** Leave bandwidth to foreground media. A sound requested for playback can still jump the queue. */
+  setPreloadsDeferred(defer: boolean): void {
+    if (this._deferPreloads === defer) return;
+    this._deferPreloads = defer;
+    this.drain();
+  }
+
   add(priority: number, load: () => Promise<void>, key?: string): void {
     if (this._disposed) return;
     this._jobs.push({ key, priority, load, tries: 0, notBefore: 0 });
-    this.drain();
+    if (!this._deferPreloads || priority < 0) this.drain();
   }
 
   /** Something wanted to play `key` and could not: its first file still waiting goes to the front. */
   hurry(key: string): void {
     const job = this._jobs.find((j) => j.key === key);
-    if (job) job.priority = -1;
+    if (!job) return;
+    job.priority = -1;
+    if (this._deferPreloads) this.drain();
   }
 
   drain(): void {
@@ -136,7 +146,9 @@ export class AudioLoadQueue {
     while (this._jobs.length > 0 && this._inFlight < (this._failures ? 1 : MAX_CONCURRENT_AUDIO_LOADS)) {
       const job = now < this._heldUntil ? null : this._takeNext(now);
       if (!job) {
-        const due = Math.max(this._heldUntil, Math.min(...this._jobs.map((j) => j.notBefore)));
+        const pending = this._deferPreloads ? this._jobs.filter((j) => j.priority < 0) : this._jobs;
+        if (!pending.length) return;
+        const due = Math.max(this._heldUntil, Math.min(...pending.map((j) => j.notBefore)));
         this._timer = setTimeout(() => {
           this._timer = null;
           this.drain();
@@ -160,6 +172,7 @@ export class AudioLoadQueue {
     let best = -1;
     for (let i = 0; i < this._jobs.length; i++) {
       const job = this._jobs[i];
+      if (this._deferPreloads && job.priority >= 0) continue;
       if (job.notBefore <= now && (best < 0 || job.priority < this._jobs[best].priority)) best = i;
     }
     return best < 0 ? null : this._jobs.splice(best, 1)[0];

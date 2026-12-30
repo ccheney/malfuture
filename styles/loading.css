@@ -82,6 +82,106 @@ body.in-lobby #app > *:not(#game-canvas, .hdr-canvas) {
   }
 }
 
+/* Keep the camera and framing continuous as the prompt fades into Home. */
+:root {
+  --home-reel-shade:
+    repeating-linear-gradient(0deg, #01091426 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse 51% 70% at 68% 49%, #041f3217 12%, #041b303d 68%, #02091599),
+    linear-gradient(90deg, #020812f7, #030c19da 21%, #050f207a 39%, #05142716 63%),
+    linear-gradient(0deg, #010710f5, #020a17a8 11%, #05122224 32%, #07122312 66%, #0209159e 100%);
+}
+
+.boot-splash.is-dismissing:has(.menu-reel.has-frame) {
+  opacity: 1;
+  transform: none;
+}
+
+.boot-splash.is-dismissing:has(.menu-reel.has-frame) > :not(.boot-bg-wrap) {
+  opacity: 0;
+  transition: opacity 340ms ease-in;
+}
+
+.boot-bg-wrap:has(.menu-reel) {
+  inset: 0;
+}
+
+.boot-bg-wrap:has(.menu-reel.has-frame)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--home-reel-shade);
+  opacity: 0;
+  transition: opacity 460ms ease;
+}
+
+.is-dismissing .boot-bg-wrap:has(.menu-reel.has-frame)::after {
+  opacity: 1;
+}
+
+.menu-reel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 540ms ease-out;
+}
+
+.menu-reel.has-frame {
+  opacity: 1;
+}
+
+.boot-bg-wrap:has(.menu-reel.has-frame) .boot-bg-img {
+  animation-play-state: paused;
+}
+
+.boot-bg-wrap:has(.menu-reel.has-frame) + .boot-vignette {
+  background:
+    radial-gradient(ellipse 41% 46% at center, #030a16db, #05101b87 54%, transparent),
+    radial-gradient(ellipse 66% 52% at center, #041f3217 24%, #02142942 82%, #0107138a),
+    linear-gradient(#020915dd, #03101c42 27%, #03101c4d 68%, #020910ef);
+}
+
+#menu-reel-toggle {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: #04101dc9;
+  border: 1px solid #89bdde69;
+  color: #cbdfec;
+  cursor: pointer;
+}
+
+#menu-reel-toggle:is(:hover, :focus-visible) {
+  border-color: #2cf6ff;
+  color: #2cf6ff;
+  background: #082935;
+}
+
+#menu-reel-toggle:focus-visible {
+  outline: 2px solid #2cf6ff;
+  outline-offset: 3px;
+}
+
+#menu-reel-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+
+#menu-reel-toggle[hidden],
+#menu-reel-toggle.is-paused path:first-child,
+#menu-reel-toggle:not(.is-paused) path:last-child {
+  display: none;
+}
+
 /* Atmospheric Vignette & Chromatic Scrim */
 .boot-vignette {
   position: absolute;
