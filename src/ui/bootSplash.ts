@@ -6,6 +6,7 @@
  * audio unlock/mute pill, and 480ms crossfade dismissal with a 1.3s minimum presentation floor.
  */
 
+import { claimDesktopOffer } from './browserEntry.js';
 import { clamp } from '../engine/math.js';
 import { getLocalizedMapName, getLocalizedThemeDesc, getLocalizedThemeName } from '../i18n/catalogFormat.js';
 import { t } from '../i18n/format.js';
@@ -112,7 +113,7 @@ export interface DesktopDownloadLinkLike {
 
 /**
  * Updates a desktop download link (`#boot-desktop-download` or `#lobby-desktop-download`) with the
- * matching OS installer URL, monochrome platform logo SVG, and OS-specific `data-i18n*` keys so
+ * matching OS installer URL, platform logo SVG, and OS-specific `data-i18n*` keys so
  * subsequent locale changes keep the platform-specific label and tooltip instead of reverting.
  */
 export function applyDesktopDownloadButton(
@@ -218,6 +219,7 @@ export class BootSplashController {
   private _dismissed: boolean;
   private _dismissing: boolean;
   private _readyToStart: boolean;
+  private _desktopOffer: { link: HTMLAnchorElement; target: DesktopDownloadTarget } | null = null;
   private _startResolver: (() => void) | null;
   /** Settles as the start button appears, or the splash goes without one. */
   readonly offered: Promise<void>;
@@ -286,17 +288,17 @@ export class BootSplashController {
       });
     }
     if (typeof document !== 'undefined') {
-      const downloadEls = [
-        document.getElementById('boot-desktop-download') as HTMLAnchorElement | null,
-        document.getElementById('lobby-desktop-download') as HTMLAnchorElement | null,
-      ].filter((el): el is HTMLAnchorElement => Boolean(el));
-      if (downloadEls.length > 0) {
-        void detectDesktopDownloadTarget().then((target) => {
-          if (!target) return;
-          for (const link of downloadEls) {
-            applyDesktopDownloadButton(link, target);
-          }
-        });
+      const intro = document.getElementById('boot-desktop-download') as HTMLAnchorElement | null;
+      const home = document.getElementById('lobby-desktop-download') as HTMLAnchorElement | null;
+      if (intro || home) {
+        // Resolve while loading. A late or unavailable platform hint must never delay play.
+        void detectDesktopDownloadTarget()
+          .then((target) => {
+            if (!target) return;
+            if (home) applyDesktopDownloadButton(home, target);
+            if (intro) this._desktopOffer = { link: intro, target };
+          })
+          .catch(() => {});
       }
     }
 
@@ -335,7 +337,7 @@ export class BootSplashController {
 
     this._onRootPointerDown = (e: PointerEvent) => {
       if (this._dismissed) return;
-      if (e.target instanceof Element && e.target.closest('a')) return;
+      if (e.target instanceof Element && e.target.closest('a, button:not(#boot-start-btn)')) return;
       if (this.audioBtn && e.target instanceof Node && this.audioBtn.contains(e.target)) return;
       this._unlockMusic();
     };
@@ -1031,7 +1033,17 @@ export class BootSplashController {
     return Math.max(0, this._startedAt + Math.min(this.minDisplayMs, 750) - performance.now());
   }
 
-  /** Offers the start button and fades out once it is pressed, but not before `until`: what the splash still hides. */
+  private _needsStart(): boolean {
+    // Native launches and unsupported browsers keep the normal Start Command action.
+    if (!this._desktopOffer || !this.startWrap) return true;
+    if (!claimDesktopOffer()) return false;
+    const { link, target } = this._desktopOffer;
+    applyDesktopDownloadButton(link, target);
+    this.root?.classList.add('is-desktop-offer');
+    return true;
+  }
+
+  /** Wait for a first launch gesture when needed, and for the scene underneath to be ready. */
   async complete({
     instant = false,
     waitForStart = true,
@@ -1055,7 +1067,7 @@ export class BootSplashController {
     if (this._dismissed) return;
 
     this._offer();
-    if (waitForStart && this.startBtn) {
+    if (waitForStart && this.startBtn && this._needsStart()) {
       this._readyToStart = true;
       if (this.startWrap) this.startWrap.hidden = false;
       if (this.hintEl) {
@@ -1128,7 +1140,8 @@ export class BootSplashController {
       window.removeEventListener('keydown', this._onKeyDown);
     }
     if (this.root) {
-      this.root.classList.remove('is-dismissing');
+      this.root.classList.remove('is-dismissing', 'is-desktop-offer');
+      if (this._desktopOffer) this._desktopOffer.link.hidden = true;
       this.root.hidden = true;
       this.root.setAttribute('aria-hidden', 'true');
     }

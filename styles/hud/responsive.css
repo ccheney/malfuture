@@ -72,32 +72,8 @@
   }
 
   /* Front-end views (1280-1420 px wide) */
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
-  :where(:root[data-ui-compact-w='true']) #front-menu .fm-wm {
-    left: 40px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
-  :where(:root[data-ui-compact-w='true']) #front-menu .fm-tr {
-    right: 28px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
-  :where(:root[data-ui-compact-w='true']) #front-menu .fm-ml {
-    left: 40px;
-    width: 416px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
-  :where(:root[data-ui-compact-w='true']) #front-menu .fm-sec {
-    left: 40px;
-    flex-wrap: wrap;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
-  :where(:root[data-ui-compact-w='true']) #front-menu .fm-brief {
-    right: 40px;
-    width: min(460px, calc(var(--ui-vw, 100vw) - 40px - 416px - 36px));
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-compact-w='true']) #front-menu {
+    --deck-x: 42px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
@@ -216,77 +192,26 @@
     height: min(418px, calc(var(--ui-vh, 100vh) - 300px));
   }
 
-  /* Front-end views on short viewports (e.g. 1280x720): 6 commander rows fit with zero roster scrollbar */
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wm {
-    top: 24px;
+  /* Keep the primary action above the bottom edge on short windows. */
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-compact-h='true']) #front-menu {
+    --deck-y: 26px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm h1,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wm h1 {
-    font-size: 36px;
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-compact-h='true']) #front-menu .fm-brief {
+    gap: 15px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-tr {
-    top: 28px;
+  :where(:root:not([data-ui-auto-scale]), :root[data-ui-compact-h='true']) #front-menu #front-modes {
+    row-gap: 16px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-ml {
-    top: 104px;
-    gap: 4px;
+  :where(:root:not([data-ui-auto-scale]), :root[data-ui-compact-h='true']) #front-menu .fm-dossier {
+    padding-top: 12px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mlb,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mlb {
-    margin: 6px 0 2px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mr,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mr {
-    height: 44px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-mn,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-mn {
-    font-size: 17px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-sec {
-    bottom: 20px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-brief {
-    top: 90px;
-    height: auto;
-    max-height: calc(var(--ui-vh, 100vh) - 90px - 20px);
-    padding: 20px 22px 18px;
-    overflow-y: auto;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief h2,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-brief h2 {
-    font-size: 28px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tg,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-tg {
-    font-size: 14px;
-    margin-top: 8px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-strip,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-strip {
+  :where(:root:not([data-ui-auto-scale]), :root[data-ui-compact-h='true']) #front-menu .fm-opening {
     margin-top: 10px;
-    gap: 8px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wl,
-  :where(:root[data-ui-compact-h='true']) #front-menu .fm-wl {
-    margin-top: 12px;
+    padding-top: 10px;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
@@ -567,41 +492,17 @@
   }
 
   /* Front-end views <= 1180 px */
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-wm,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-wm {
-    left: 28px;
-    top: 32px;
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-narrow-w='true']) #front-menu {
+    --deck-x: 28px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-tr,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-tr {
-    right: 20px;
-    top: 34px;
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-narrow-w='true']) #front-menu #front-modes {
+    grid-template-columns: minmax(310px, 39%) minmax(0, 1fr);
+    column-gap: 28px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-ml,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-ml {
-    left: 28px;
-    width: 360px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-sec,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-sec {
-    left: 28px;
-    right: 28px;
-    flex-wrap: wrap;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-brief {
-    right: 28px;
-    width: calc(var(--ui-vw, 100vw) - 28px - 360px - 24px - 28px);
-    padding: 22px;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) #front-menu .fm-brief h2,
-  :where(:root[data-ui-narrow-w='true']) #front-menu .fm-brief h2 {
-    font-size: 30px;
+  :where(:root:not([data-ui-auto-scale]),:root[data-ui-narrow-w='true']) #front-menu .fm-pc {
+    display:none;
   }
 
   :where(:root:not([data-ui-auto-scale])) #match-setup .fs-tb,
@@ -717,22 +618,17 @@
 
   /* Stacked single-column page scroll for all front-end views; #lobby-roster-list never gets its own scrollbar */
   #front-menu {
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    padding: 20px;
+    --deck-y: 24px;
+    --deck-x: 26px;
   }
-
-  #front-menu .fm-wm,
-  #front-menu .fm-tr,
-  #front-menu .fm-ml,
-  #front-menu .fm-brief,
-  #front-menu .fm-sec {
-    position: static;
-    width: 100%;
-    height: auto;
-    max-height: none;
+  #front-menu #front-home {
+    padding-top: 82px;
+  }
+  #front-menu .fm-modes-heading { padding-right: 0; }
+  #front-menu #lobby-history-badge { display:none; }
+  #front-menu #front-modes {
+    padding-top: 72px;
+    row-gap: 20px;
   }
 
   #match-setup {
@@ -890,25 +786,23 @@
   }
 
   #front-menu {
-    padding: 14px;
+    --deck-x:18px;
+    --rail:min(378px,100%);
   }
-
-  #front-menu .fm-wm h1 {
-    font-size: 28px;
-    letter-spacing: 0.18em;
+  #front-menu #front-modes {
+    display:block;
   }
-
-  #front-menu .fm-mr {
-    padding: 0 10px 0 14px;
-  }
-
-  #front-menu .fm-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  #front-menu .fm-bact {
-    flex-direction: column;
-  }
+  #front-menu .fm-modes-heading { margin-bottom:24px; }
+  #front-menu .fm-wm h1 { font-size:clamp(29px,calc(var(--ui-vw)*.082),50px); }
+  #front-menu .fm-wm p { font-size:11px; }
+  #front-menu .fm-home-choice { font-size:21px; min-height:55px; }
+  #front-menu .fm-sec { gap:14px; }
+  #front-menu .fm-brief { margin-top:20px; }
+  #front-menu .fm-bact { flex-wrap:wrap; }
+  #front-menu .fm-bact .dep { width:100%; }
+  #front-menu .fm-dossier > * { grid-column:1/-1;grid-row:auto; }
+  #front-menu .fm-meta { justify-content:flex-start;margin:12px 0; }
+  #front-menu .fm-mr { min-height:58px; }
 
   #match-setup .fs-hdr-r1 {
     flex-wrap: wrap;

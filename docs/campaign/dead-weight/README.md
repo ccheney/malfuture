@@ -1,8 +1,8 @@
 # MALFUTURE · Campaign field guide
 
-Open **Campaign**, choose any of the five factions, then select **Start campaign**. On the orders screen, check the objective and terrain. Press **Deploy** to take control. A checkpoint resumes in the field. The mission clock stops on victory or defeat. You can watch the last hit land and the wreckage fall before the result appears.
+From the main menu, open **Campaign** to go straight to the Command Desk. Choose any of the five factions, then select **Start campaign**. On the orders screen, check the objective and terrain. Press **Deploy** to take control. A checkpoint resumes in the field. The mission clock stops on victory or defeat. If the final target is out of frame but visible to your forces, the camera moves to it. The result appears after the blast and falling wreckage.
 
-![Chitin’s opening operation in the faction preview](menu.jpg)
+![The main menu with Campaign selected](menu.jpg)
 
 To play from a checkout, run `bun install` and `bun run dev`, then open the local URL printed by Vite.
 

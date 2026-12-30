@@ -10,7 +10,6 @@ import {
   findChromeBinary,
   getFreePort,
   launchChromeCdp,
-  openGame,
   pressKey,
   startViteDevServer,
   waitFor,
@@ -73,6 +72,27 @@ async function guardDraw() {
     return result;
   };
 }
+async function verifyBrowserEntry(cdp, base) {
+  const visible = (id) => `document.getElementById('${id}')?.checkVisibility()`;
+  const home = `${visible("btn-front-modes")} && window.__MALFUTURE__?.startSkirmish != null`;
+  await cdp.send("Page.navigate", { url: base + "/" });
+  await waitFor(cdp, visible("boot-desktop-download"), 30000, "first visit installer");
+  const installer = await cdp.eval('document.getElementById("boot-desktop-download").download');
+  assert.match(installer, /^MALFUTURE-.+\.(dmg|exe|AppImage)$/);
+  assert.equal(await cdp.eval('document.querySelector(".boot-browser-label").checkVisibility()'), true);
+  await pressKey(cdp, "Enter", "Enter", 13);
+  await waitFor(cdp, home, 30000, "play in browser");
+  assert.equal(await cdp.eval(visible("lobby-desktop-download")), true);
+  assert.equal(await cdp.eval('document.getElementById("lobby-desktop-download").download'), installer);
+  // No click or Enter on a subsequent visit, even before the first battle.
+  await cdp.send("Page.navigate", { url: "about:blank" });
+  await waitFor(cdp, "location.href==='about:blank'", 10000, "leaving home");
+  await cdp.send("Page.navigate", { url: base + "/" });
+  await waitFor(cdp, home, 30000, "return straight to home");
+  assert.equal(await cdp.eval('document.getElementById("boot-start-wrap").hidden'), true);
+  assert.equal(await cdp.eval(visible("lobby-desktop-download")), true);
+}
+
 async function verifySoloDefeat(cdp) {
   const factions = ["ironbloom", "glassbone", "chitin", "aurelia", "rustborn", "ironbloom"];
   const get = "window.__MALFUTURE__.getSim()";
@@ -141,6 +161,13 @@ async function click(cdp, selector) {
 }
 // The setup screen is first shown here, with the choices of the match before it already filled in.
 async function verifyRememberedSetup(cdp) {
+  await click(cdp, "#btn-front-modes");
+  await waitFor(
+    cdp,
+    "document.querySelector('#front-modes')?.checkVisibility() && !document.querySelector('#front-home').checkVisibility()",
+    5000,
+    "Game Modes",
+  );
   await click(cdp, "#btn-front-match-setup");
   await waitFor(cdp, "document.getElementById('match-setup')?.checkVisibility()", 5000, "setup");
   const shown = await cdp.eval(
@@ -153,7 +180,11 @@ async function verifyRememberedSetup(cdp) {
 }
 // A production build goes from the command desk straight to tactical orders.
 async function verifyCampaign(cdp) {
-  await cdp.eval("document.getElementById('btn-setup-back').click()");
+  await click(cdp, "#btn-setup-back");
+  await waitFor(cdp, "document.activeElement.matches('#front-mode-list [data-front-mode].on')", 5000, "selected mode");
+  await pressKey(cdp, "Escape", "Escape", 27);
+  await waitFor(cdp, "document.activeElement.id === 'btn-front-modes'", 5000, "Home");
+  assert.equal(await cdp.eval("document.querySelector('#command-menu-dialog[open]') === null"), true);
   await click(cdp, "#btn-front-campaign");
   await waitFor(cdp, "document.activeElement.matches('[data-campaign-command]')", 5000, "Command Desk");
   assert.equal(await cdp.eval("document.querySelectorAll('#campaign-command-rail button:enabled').length"), 5);
@@ -266,7 +297,7 @@ try {
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: "(" + monitor.toString() + ")()",
   });
-  await openGame(cdp, url ?? server.url);
+  await verifyBrowserEntry(cdp, url ?? server.url);
   if (!url) await cdp.eval("(" + guardDraw.toString() + ")()");
   await cdp.eval(
     `window.__MALFUTURE__.startSkirmish({mapId:'rustbasin', enableAI:true, startPaused:false, seed:433});window.__MALFUTURE__.skipIntro();`,

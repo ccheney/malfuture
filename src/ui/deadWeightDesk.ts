@@ -46,7 +46,8 @@ import {
   preceding,
   recordLine,
 } from './deadWeightDeskModel.js';
-import { action, navigate, node, num, refit, tag } from './deadWeightDeskParts.js';
+import { navigateList } from './domUtils.js';
+import { action, node, num, refit, tag } from './deadWeightDeskParts.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import {
   buildCampaignSaveNotice,
@@ -203,7 +204,7 @@ export class DeadWeightDesk {
             e.stopPropagation();
             this.selectCommand(id);
             this.focusPrimaryControl();
-          } else navigate(e, CAMPAIGN_COMMAND_ORDER, id, (next) => this.selectCommand(next, true));
+          } else navigateList(e, CAMPAIGN_COMMAND_ORDER, id, (next) => this.selectCommand(next, true));
         },
         listenerOptions(this)
       );
@@ -233,7 +234,7 @@ export class DeadWeightDesk {
       button.addEventListener(
         'keydown',
         (e) =>
-          navigate(e, CAMPAIGN_DIFFICULTY_ORDER, diff, (next) => {
+          navigateList(e, CAMPAIGN_DIFFICULTY_ORDER, diff, (next) => {
             void this.setDifficulty(next);
             this.difficulties.get(next)?.focus();
           }),
@@ -486,7 +487,7 @@ export class DeadWeightDesk {
       b.addEventListener(
         'keydown',
         (e) =>
-          navigate(e, profile.unlockedMissionIds, m.id, (next) => {
+          navigateList(e, profile.unlockedMissionIds, m.id, (next) => {
             this.selectChapter(operationFor(next)!.index, run?.scenarioId === next && run.warFork);
             this.chapterRail.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
           }),

@@ -67,7 +67,7 @@ import { normalizeMonolithSlotRoles, setMonolithSlotRole } from '../../net/netSy
 import { keepTrying } from '../../engine/pageLoader.js';
 import { getAssetRoot } from '../../engine/assetUrl.js';
 import { type HdrStatus } from '../../engine/renderer.js';
-import { LobbyStage, playLobbyEntrance } from '../lobbyStage.js';
+import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from '../lobbyStage.js';
 import { MapMaker } from '../mapMaker.js';
 import { focusFirstInteractive, syncRovingTabindex } from '../frontKeyboard.js';
 import { bindSettingsTabs } from '../settingsTabs.js';
@@ -821,6 +821,10 @@ export class DialogsController {
   private _initializeFrontViews(onTutorialFaction: ((factionId: string) => void) | undefined): void {
     this.frontViewHost = new FrontViewHost(this.skirmishDialog);
     this.frontMenu = new FrontMenuController({
+      onNavigate: () => {
+        this.onUiClick();
+        this._finishLobbyEntrance();
+      },
       onOpenSetup: (mode) => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');
@@ -1533,7 +1537,7 @@ export class DialogsController {
 
   focusFrontView(view: FrontViewId = this.frontViewHost?.currentView || 'menu'): HTMLElement | null {
     if (view === 'menu') {
-      return this.frontMenu?.focusSelectedModeRow() ?? focusFirstInteractive(this.frontMenu?.root || null);
+      return this.frontMenu?.focusPage() ?? focusFirstInteractive(this.frontMenu?.root || null);
     }
     if (view === 'setup') {
       return focusFirstInteractive(this.matchSetup);
@@ -1561,8 +1565,14 @@ export class DialogsController {
     };
   }
 
+  // A fast click can beat the entrance animation. Don't clip the next screen's controls.
+  private _finishLobbyEntrance(): void {
+    if (this.skirmishDialog?.classList.contains('is-entering')) endLobbyEntrance(this.skirmishDialog);
+  }
+
   setFrontView(view: FrontViewId = 'menu'): FrontViewId {
     const prev = this.frontViewHost?.currentView;
+    if (view !== prev) this._finishLobbyEntrance();
     if (view === 'maps' && prev !== 'maps') {
       this._captureMapBrowserSnapshot();
     }

@@ -1,12 +1,12 @@
 # Campaign verification
 
-Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. A victory starts saving on the decisive tick. Damage and mission time stop there. The result waits for the save status and the final visible blast, collapse or aircraft impact. Captures and escapes with no destruction take only a moment. The service record stores both final plans, mission times and the district choices.
+Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. A victory starts saving on the decisive tick. Damage and mission time stop there. An offscreen finishing hit gets a short camera pan with the current zoom and heading. Reduced motion skips the travel. Visible targets keep the player’s framing, and targets hidden by fog stay hidden. The result waits for the save status and the final visible blast, collapse or aircraft impact. Captures and escapes with no destruction take only a moment. The service record stores both final plans, mission times and the district choices.
 
 ## Checks on the mission-only build
 
 | Scope | Result | What the check establishes |
 | --- | --- | --- |
-| Repository | `bun run verify:all` passed | 3,411 tests in 377 files, 18 release checks, 41 compiled WebGL2 shaders, zero duplicate blocks and a browser session on the production build. |
+| Repository | `bun run verify:all` passed | 3,429 tests in 379 files, 18 release checks, 41 compiled WebGL2 shaders, zero duplicate blocks and a browser session on the production build. |
 | Maps | 45 operations and 15 districts | The specifications, including optional values, and every data field in the loaded maps matched the previous campaign. See [survey checks](../../../tests/deadWeightSurveys.test.ts). |
 | Individual battles | 540 victories | Both plans on all three difficulties, with and without weather. Checkpoint restores agreed with uninterrupted runs on plan, simulation tick, units, buildings and resources. |
 | Prior build comparison | 46,795 samples across 540 paired runs | Compared against `e59edc63` at each pilot decision and on completion. Ticks, plan, outcome, checkpoint times, resources, unit positions, health, targets and building progress matched. |
@@ -16,6 +16,8 @@ Each faction starts at the Command Desk. Fresh deployments open tactical orders.
 | Production browser paths | 90 victories | All 45 missions under both plans. All checkpoint counts matched. A repeat of I1B finished eight ticks earlier. Both builds reproduced the same two finishes at the corresponding order times. All 40 paired input schedules matched. Also tested the 15 district visits and ten launches of The Fifth Claim. |
 | Shared browser profile | 50 victories | Completed five campaigns, reversed the last decision in each, reloaded and checked all ten distinct results in the service record. |
 | Recovery | Ironbloom 1B | Muted audio, saved after first contact, reloaded, lost the bunker, retried, won, then reloaded at the result. Mission 2 was available. |
+| Offscreen destruction | Ironbloom 1A | With the camera pointed across the map, it reached the crawler during the blast. The battle tick stayed frozen. |
+| Browser entry | First visit and return | A fresh profile offered its installer and browser play. A repeat visit opened Home with the installer still available. Campaign opened the Command Desk directly. |
 | Menu and localization | Eight languages and five display sizes | 1,920 layout checks across the desk, orders, district and result screens. Text checks cover captions, plans, objectives, consequences and live reports. |
 | Recordings | 60 field assets | FFmpeg decoded 44 English transmissions, five scores and eleven effects. All measured durations were within 1 ms of the ledger. Web and desktop copies matched byte for byte. |
 | Faction processing | Five vocoders | Every field call produced a signal distinct from a dry recording at the same pitch. The browser checked captions against the adjusted duration, pause, mute, volume, slow loading, cancellation and hostile transmissions. Separate tests exercise guest voices, sound effects and the announcement queue. |
@@ -75,6 +77,8 @@ The [opening test](../../../tools/deadWeightOpenings.ts) waits a second for depl
 | One attack-move | 300 | 876 | 0 |
 
 ### Browser and desktop
+
+Run `node tools/render-mode-projections.mjs` to rebuild the six Game Modes formations from the game’s models. The renderer uses a local development server and a temporary Chrome profile. The results live in `assets/lobby-bg/briefs/`. Run `bun run assets:versions` after changing the images.
 
 [Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five armies in one profile and verifies both final victories for each command after a cold reload. Set `CHROME_BIN` if auto-discovery cannot find Chrome or Chromium. The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
 

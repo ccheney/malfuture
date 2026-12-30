@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "CLICK ANYWHERE TO UNLOCK SOUNDTRACK",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "View MALFUTURE on GitHub",
+  "html.splash.playInBrowser": "Play in browser",
+  "html.splash.or": "or",
   "html.splash.downloadDesktopBtn": "Download Desktop App",
   "html.splash.downloadDesktopBtnMacos": "Download macOS App",
   "html.splash.downloadDesktopBtnWindows": "Download Windows App",

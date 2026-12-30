@@ -41,7 +41,7 @@ import {
 } from '../src/ui/frontCampaign.js';
 import { FrontMenuController, TUTORIAL_SPOTLIGHT_KEY } from '../src/ui/frontMenu.js';
 import { loadSkirmishSetup, saveSkirmishSetup } from '../src/ui/skirmishSetupStore.js';
-import { buildFrontBriefSection, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
+import { buildFrontMenu, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
 
 const CANONICAL_CALLSIGNS: Readonly<Record<CampaignCommandId, string>> = {
   ironbloom: 'FORGE-MARSHAL',
@@ -60,35 +60,7 @@ function createCampaignFrontHarness(viewport: { width: number; height: number } 
   const get = (id: string): FrontFakeElement => byId.get(id)!;
   skirmishDialog.dataset.frontView = 'menu';
 
-  const topChrome = reg('front-menu-top-chrome', 'div', 'fm-tr front-top-chrome');
-  topChrome.append(reg('lobby-history-badge'), reg('btn-lobby-settings', 'button'));
-
-  const continueBox = reg('front-continue', 'div', 'fm-cont');
-  continueBox.hidden = true;
-  const btnResume = reg('btn-resume-autosave', 'button', 'fm-cgo');
-  btnResume.append(
-    reg('front-continue-title', 'b'),
-    reg('front-continue-sub', 'small'),
-    reg('front-continue-time', 'span')
-  );
-  continueBox.append(btnResume, reg('btn-discard-autosave', 'button', 'fm-cclose'));
-
-  const navMl = reg('', 'nav', 'fm-ml');
-  const modeList = reg('front-mode-list', 'div', 'fm-modes');
-  modeList.append(reg('btn-front-tutorial', 'button', 'fm-mr', { 'data-front-mode': 'guided' }));
-  navMl.append(continueBox, modeList, reg('btn-front-multiplayer', 'button', 'fm-mr fm-mp'));
-
-  const brief = buildFrontBriefSection(reg);
-  const frontMenu = reg('front-menu', 'section', 'front-menu');
-  frontMenu.append(
-    topChrome,
-    navMl,
-    brief,
-    reg('btn-front-guided-skirmish', 'button', 'bt'),
-    reg('btn-lobby-saves', 'button', 'bt'),
-    reg('btn-lobby-help', 'button', 'bt'),
-    reg('btn-front-settings', 'button', 'bt')
-  );
+  const frontMenu = buildFrontMenu(reg);
 
   const matchSetup = reg('match-setup', 'div');
   matchSetup.hidden = true;
@@ -106,7 +78,7 @@ function createCampaignFrontHarness(viewport: { width: number; height: number } 
   skirmishDialog.append(frontMenu, matchSetup, frontMaps, frontMp);
   harness.body.append(skirmishDialog, cmdDialog);
 
-  return { ...harness, get, frontMenu, navMl };
+  return { ...harness, get, frontMenu };
 }
 
 function advanceMissions(
@@ -502,15 +474,13 @@ describe('Issue #336: Campaign command desk from main menu', () => {
       assert.ok(menu.campaignDesk, 'Campaign desk mounted in #front-menu');
       assert.equal(menu.isCampaignOpen(), false);
 
-      // Keyboard navigation in main menu nav reaches #btn-front-campaign without breaking Home/End
-      const mpBtn = dom.get('btn-front-multiplayer');
-      mpBtn.focus();
-      mpBtn.dispatchEvent({ type: 'keydown', key: 'ArrowUp' });
-      assert.equal(globalThis.document.activeElement as unknown, menu.btnCampaign);
-
-      // Open via Enter on #btn-front-campaign
-      menu.btnCampaign!.focus();
-      await menu.openCampaign(menu.btnCampaign);
+      // Navigate Home with the same key events that open the actual desk.
+      const modes = dom.get('btn-front-modes');
+      modes.focus();
+      modes.dispatchEvent({ type: 'keydown', key: 'ArrowUp' });
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      dom.get('btn-front-campaign').dispatchEvent({ type: 'keydown', key: 'Enter' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const desk = menu.campaignDesk!;
       assert.equal(menu.isCampaignOpen(), true);
       assert.equal(dom.frontMenu.dataset.campaignOpen, 'true');
@@ -621,7 +591,7 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     }
   });
 
-  test('the campaign row and its brief both open the Command Desk and let players start a command', async () => {
+  test('Home opens the Command Desk directly and every faction can launch from the desk', async () => {
     const dom = createCampaignFrontHarness();
     try {
       const launches: CampaignLaunchRequest[] = [];
@@ -631,39 +601,30 @@ describe('Issue #336: Campaign command desk from main menu', () => {
         },
       });
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
-      const { btnCampaign, btnOpenCampaignBrief, campaignDesk } = dialogs.frontMenu;
-      assert.ok(btnCampaign && btnOpenCampaignBrief && campaignDesk);
-      assert.equal(btnCampaign.parentNode, dom.get('btn-front-multiplayer').parentNode);
-      assert.ok(!btnCampaign.hidden && !btnCampaign.disabled);
-
+      const { btnCampaign, campaignDesk } = dialogs.frontMenu;
+      assert.ok(btnCampaign && campaignDesk);
+      assert.equal(btnCampaign, dom.get('btn-front-campaign') as unknown);
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      assert.equal(dom.get('front-modes').hidden, true);
+      assert.equal(dom.frontMenu.querySelector('[data-preview-command]'), null);
       btnCampaign.click();
       assert.equal(campaignDesk.isOpen, true);
       campaignDesk.btnBack.click();
       assert.equal(campaignDesk.isOpen, false);
-
-      (btnCampaign as unknown as FrontFakeElement).dispatchEvent('pointerenter');
-      assert.equal(btnOpenCampaignBrief.hidden, false);
-      assert.equal(dom.get('front-brief-kind').textContent, 'CAMPAIGN · 5 FACTIONS');
-      assert.equal(dom.get('front-brief-maps').textContent, '45 MISSIONS · 15 DISTRICT VISITS');
-      assert.match(dom.get('front-brief-tag').textContent, /Replay a battle/);
-      const strip = dom.get('front-brief-strip');
-      const preview = strip.querySelector('[data-preview-command="chitin"]')!;
-      preview.dispatchEvent('pointerenter');
-      assert.equal(strip.querySelector('.dw-preview-title')!.textContent, 'The Drill Came Back');
-      preview.click();
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      assert.equal(dom.get('front-modes').hidden, true);
+      btnCampaign.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      assert.equal(campaignDesk.selectedCommandId, 'chitin');
-      assert.equal(campaignDesk.btnPrimary.dataset.warDeploy, 'chitin-01');
-      campaignDesk.btnBack.click();
-      btnOpenCampaignBrief.click();
       assert.equal(campaignDesk.isOpen, true);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(launches.length, 0);
       for (const command of CAMPAIGN_COMMAND_ORDER) {
         const card: HTMLButtonElement | null = campaignDesk.commandRail.querySelector(
           `[data-campaign-command="${command}"]`
         );
         assert.ok(card && !card.hidden && !card.disabled);
         card.click();
+        assert.equal(campaignDesk.selectedCommandId, command);
+        assert.equal(campaignDesk.btnPrimary.dataset.warDeploy, makeMissionId(command, 1));
         assert.equal(campaignDesk.root.querySelector('#btn-war-prologue'), null);
         assert.ok(campaignDesk.root.querySelector('.dwd-objective')!.textContent);
         assert.equal(campaignDesk.root.querySelectorAll('.dwd-plan').length, 2);

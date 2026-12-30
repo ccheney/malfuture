@@ -4,10 +4,16 @@ import assert from 'node:assert/strict';
 import { PLAYABLE_FACTIONS, getMapsForMode } from '../src/game/config.js';
 import { DialogsController } from '../src/ui/dialogs.js';
 import { FRONT_VIEWS, FrontViewHost, normalizeFrontView } from '../src/ui/frontViewHost.js';
-import { TUTORIAL_SPOTLIGHT_KEY, FRONT_MENU_MODES, formatContinueState, getModeMenuMeta } from '../src/ui/frontMenu.js';
+import {
+  FrontMenuController,
+  TUTORIAL_SPOTLIGHT_KEY,
+  FRONT_MENU_MODES,
+  formatContinueState,
+  getModeMenuMeta,
+} from '../src/ui/frontMenu.js';
 import { getModeBrief } from '../src/ui/lobbyModeBriefs.js';
 import { saveSkirmishSetup } from '../src/ui/skirmishSetupStore.js';
-import { buildFrontBriefSection, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
+import { buildFrontMenu, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
 
 interface CapturedDeployConfig {
   gameMode?: string;
@@ -28,39 +34,7 @@ function installMenuHarness() {
   };
   skirmishDialog.dataset.frontView = 'menu';
 
-  const menuChrome = reg('front-menu-top-chrome');
-  menuChrome.append(reg('lobby-history-badge'), reg('btn-lobby-settings', 'button'));
-
-  const btnResumeAutosave = reg('btn-resume-autosave', 'button');
-  btnResumeAutosave.append(
-    reg('front-continue-title', 'b'),
-    reg('front-continue-sub', 'small'),
-    reg('front-continue-time', 'span')
-  );
-  const continueBox = hiddenEl('front-continue');
-  continueBox.append(btnResumeAutosave, reg('btn-discard-autosave', 'button'));
-
-  const frontMenu = reg('front-menu', 'section');
-  const list = reg('front-mode-list');
-  list.append(reg('btn-front-tutorial', 'button', 'fm-mr', { 'data-front-mode': 'guided' }));
-  const brief = buildFrontBriefSection(reg);
-  const picker = reg('front-tutorial-picker');
-  picker.append(
-    reg('choices', 'div', 'fm-commanders'),
-    reg('faction-name', 'h3', 'fm-faction-name'),
-    reg('faction-tip', 'p', 'fm-faction-tip')
-  );
-  brief.append(picker, reg('btn-front-start-tutorial', 'button'));
-  frontMenu.append(
-    menuChrome,
-    continueBox,
-    list,
-    reg('btn-front-multiplayer', 'button', 'fm-mr'),
-    brief,
-    ...['btn-front-guided-skirmish', 'btn-lobby-saves', 'btn-lobby-help', 'btn-front-settings'].map((id) =>
-      reg(id, 'button')
-    )
-  );
+  const frontMenu = buildFrontMenu(reg);
 
   const setupMpSdpSlot = reg('setup-mp-sdp-slot');
   setupMpSdpSlot.appendChild(hiddenEl('mp-sdp-drawer'));
@@ -98,11 +72,18 @@ function installMenuHarness() {
 
   skirmishDialog.append(frontMenu, matchSetup, frontMaps, frontMp);
 
-  return { byId, get, mockLocalStorage: storage, restore };
+  const openModes = () => {
+    assert.equal(get('front-home').hidden, false);
+    assert.equal(get('front-modes').hidden, true);
+    get('btn-front-modes').click();
+    assert.equal(get('front-home').hidden, true);
+    assert.equal(get('front-modes').hidden, false);
+  };
+  return { byId, get, openModes, mockLocalStorage: storage, restore };
 }
 
-describe('Issue #288: View host, entry points and main menu', () => {
-  test('index.html, tokens.css and lobbyModeBriefs.ts reflect #288 structure, rename and Base Conquest kind', () => {
+describe('Home and Game Modes', () => {
+  test('Home and Game Modes share one menu, with Game Modes initially hidden', () => {
     const html = readRepoFile('index.html');
     const tokensCss = readRepoFile('styles', 'hud', 'tokens.css');
     const entranceCss = readRepoFile('styles', 'hud', 'lobbyEntrance.css');
@@ -134,12 +115,42 @@ describe('Issue #288: View host, entry points and main menu', () => {
     assert.ok(rmStart >= 0, 'frontMenu.css defines prefers-reduced-motion block');
     assert.match(frontCss.slice(rmStart), /:where\(:root:not\(\[data-reduced-motion='false'\]\)\)/);
 
-    // .fm-brief must suppress .pl's default `boot` animation at rest so removing .is-entering does not flash
-    assert.match(
-      frontCss,
-      /\.fm-brief\s*\{[^}]*animation:\s*none;/,
-      '.fm-brief sets animation: none at rest to avoid replaying .pl boot after lobby entrance ends'
+    assert.match(html, /<section\b[^>]*id="front-modes"[^>]*\bhidden\b/);
+    const modes = html.slice(html.indexOf('id="front-modes"'), html.indexOf('id="match-setup"'));
+    assert.deepEqual(
+      [...modes.matchAll(/data-front-mode="([^"]+)"/g)].map((match) => match[1]),
+      ['guided', ...FRONT_MENU_MODES]
     );
+  });
+
+  test('Home routes Settings directly and waits to load mode artwork until Game Modes opens', () => {
+    const dom = installMenuHarness();
+    try {
+      const routes: string[] = [];
+      const menu = new FrontMenuController({
+        onOpenSetup: (mode) => routes.push(mode),
+        onHostOnline: () => routes.push('host'),
+        onOpenMultiplayer: () => routes.push('multiplayer'),
+        onGuidedSkirmish: () => routes.push('guided'),
+        onOpenSettings: () => routes.push('settings'),
+      });
+      dom.get('skirmish-dialog').showModal();
+      menu.selectOpeningMode('skirmish');
+      const settings = dom.get('btn-front-settings');
+      settings.focus();
+      settings.dispatchEvent({ type: 'keydown', key: 'Enter', repeat: true });
+      assert.deepEqual(routes, []);
+      settings.dispatchEvent({ type: 'keydown', key: 'Enter' });
+      assert.deepEqual(routes, ['settings']);
+      assert.equal(dom.get('front-projection').dataset.artwork, undefined);
+      dom.openModes();
+      assert.equal(dom.get('front-projection').dataset.mode, 'guided');
+      assert.ok(dom.get('front-projection').dataset.artwork);
+      assert.equal(dom.get('front-brief').classList.contains('is-tutorial'), true);
+      menu.campaignDesk?.destroy();
+    } finally {
+      dom.restore();
+    }
   });
 
   test('FrontViewHost displays one view at a time and moves shared chrome without duplicating IDs', () => {
@@ -200,11 +211,14 @@ describe('Issue #288: View host, entry points and main menu', () => {
       store.setItem('malfuture.ftue.v1', JSON.stringify({ version: 1, dismissed: true, completed: true }));
       const dialogs = new DialogsController({});
       dialogs.openSkirmish();
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      dom.openModes();
       const row = dom.get('btn-front-tutorial');
       const footer = dom.get('btn-front-guided-skirmish');
       assert.equal(row.hidden, false);
       assert.equal(footer.hidden, true);
       assert.equal(dom.get('front-mode-list').children[0], row);
+      assert.equal(document.activeElement?.id, 'btn-front-tutorial');
       assert.equal(dialogs.frontMenu.selectedMode, 'guided');
       assert.equal(dom.get('front-brief-kind').textContent, 'INTERACTIVE TUTORIAL');
       const normal = dom.get('front-mode-list').children.find((el) => el.dataset.frontMode === 'skirmish')!;
@@ -228,6 +242,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
       returning.mockLocalStorage.setItem(TUTORIAL_SPOTLIGHT_KEY, 'played');
       const dialogs = new DialogsController({});
       dialogs.openSkirmish();
+      returning.openModes();
       assert.equal(returning.get('btn-front-tutorial').hidden, true);
       assert.equal(returning.get('btn-front-guided-skirmish').hidden, false);
       assert.equal(dialogs.frontMenu.selectedMode, 'skirmish');
@@ -248,6 +263,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
           onTutorialFaction: (picked) => picks.push(picked),
         });
         dialogs.openSkirmish();
+        dom.openModes();
         const choice = dom
           .get('choices')
           .querySelectorAll('input')
@@ -269,7 +285,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
     assert.equal(tips.size, PLAYABLE_FACTIONS.length);
   });
 
-  test('Main menu hover previews Brief, click opens Setup, Host Online hosts mode, Multiplayer opens MP view', () => {
+  test('Game Modes previews and launches matches while Home keeps Multiplayer and Continue available', () => {
     const dom = installMenuHarness();
     try {
       const hosted: Array<{ callsign: string; cfg: CapturedDeployConfig }> = [];
@@ -300,10 +316,12 @@ describe('Issue #288: View host, entry points and main menu', () => {
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(dom.get('front-continue').hidden, true);
+      dom.openModes();
+      assert.equal(dialogs.frontViewHost.currentView, 'menu');
 
       // Hovering a mode row updates Brief without switching lobbyState.gameMode yet
       const nomadRow = dom.get('front-mode-list').children.find((b) => b.dataset.frontMode === 'nomadic_mcv')!;
-      nomadRow.dispatchEvent({ type: 'pointerover', target: nomadRow });
+      nomadRow.dispatchEvent({ type: 'pointermove', target: nomadRow });
       assert.equal(dom.get('front-brief-name').textContent, 'NOMADIC PROTOCOL');
       assert.equal(dom.get('front-brief-kind').textContent, 'MOBILE BASE SURVIVAL');
       assert.equal(dialogs.lobbyState.gameMode, 'skirmish');
@@ -315,9 +333,11 @@ describe('Issue #288: View host, entry points and main menu', () => {
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(dialogs.lobbyState.gameMode, 'nomadic_mcv');
 
-      // Back returns to Menu
+      // Back returns to the selected mode, even when setup opened from its brief.
       dom.get('btn-setup-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
+      assert.equal(dom.get('front-modes').hidden, false);
+      assert.equal(globalThis.document.activeElement as unknown, nomadRow);
 
       // Clicking a mode row directly opens Setup on that mode
       const gauntletRow = dom.get('front-mode-list').children.find((b) => b.dataset.frontMode === 'tactical_gauntlet')!;
@@ -328,6 +348,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
 
       // Back to Menu, hover Doomsday and click HOST ONLINE
       dom.get('btn-setup-back').click();
+      assert.equal(globalThis.document.activeElement as unknown, gauntletRow);
       const doomRow = dom.get('front-mode-list').children.find((b) => b.dataset.frontMode === 'superweapon_race')!;
       doomRow.dispatchEvent({ type: 'focusin', target: doomRow });
       dom.get('btn-front-host-online').click();
@@ -336,8 +357,13 @@ describe('Issue #288: View host, entry points and main menu', () => {
       assert.equal(hosted.length, 1);
       assert.equal(hosted[0].cfg.gameMode, 'superweapon_race');
 
-      // Back to Menu, click MULTIPLAYER row -> multiplayer view
+      // Exit Game Modes before opening Multiplayer from Home.
       dom.get('btn-setup-back').click();
+      assert.equal(globalThis.document.activeElement as unknown, doomRow);
+      dom.get('btn-modes-back').click();
+      assert.equal(dom.get('front-home').hidden, false);
+      assert.equal(dom.get('front-modes').hidden, true);
+      assert.equal(document.activeElement?.id, 'btn-front-modes');
       dom.get('btn-front-multiplayer').click();
       assert.equal(dialogs.frontViewHost.currentView, 'multiplayer');
       assert.equal(dialogs._lobbyMode, 'multiplayer');
@@ -346,6 +372,8 @@ describe('Issue #288: View host, entry points and main menu', () => {
       dom.get('btn-mp-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(dialogs._lobbyMode, 'solo');
+      assert.equal(dom.get('front-home').hidden, false);
+      assert.equal(document.activeElement?.id, 'btn-front-multiplayer');
 
       // Continue: autosave resume & discard
       dialogs.setAutosaveInfo({
@@ -366,6 +394,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
 
       // Guided Skirmish on menu switches back to Skirmish & closes with guided (forceFtue)
       dialogs._selectGameMode('siege_protocol');
+      dom.openModes();
       dom.get('btn-front-tutorial').click();
       assert.equal(guided.length, 0, 'opens the faction picker first');
       dom.get('btn-front-start-tutorial').click();
@@ -388,7 +417,9 @@ describe('Issue #288: View host, entry points and main menu', () => {
         ],
       });
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
-      dialogs.setFrontView('setup');
+      dom.openModes();
+      dom.get('btn-front-match-setup').click();
+      assert.equal(dialogs.frontViewHost.currentView, 'setup');
       dialogs.lobbyState.mapId = 'rustbasin';
       dialogs.lobbyState.startingCredits = 1000;
       dialogs._selectGameMode('nomadic_mcv');
@@ -414,8 +445,9 @@ describe('Issue #288: View host, entry points and main menu', () => {
 
       // Returning to 'menu' refreshes Brief win routes (after mutator edits) and Continue card
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
-      dialogs.frontMenu.setSelectedMode('skirmish');
-      dialogs.setFrontView('setup');
+      dom.openModes();
+      dom.get('front-mode-list').querySelector('[data-front-mode="skirmish"]')!.click();
+      assert.equal(dialogs.frontViewHost.currentView, 'setup');
       dialogs.lobbyState.mutators.relicVictory = false;
       dialogs.lobbyState.mutators.sacredVictory = false;
       dialogs._autosaveSummary = {
@@ -425,12 +457,13 @@ describe('Issue #288: View host, entry points and main menu', () => {
         buildings: 4,
         units: 9,
       };
-      dialogs.setFrontView('menu');
+      dom.get('btn-setup-back').click();
       const winLines = dom.get('front-brief-win').children.map((li) => li.textContent);
       assert.equal(
         winLines.some((t) => t.startsWith('Relics for') || t.startsWith('3 Resonators for')),
         false
       );
+      dom.get('btn-modes-back').click();
       assert.equal(dom.get('front-continue').hidden, false);
       assert.equal(dom.get('front-continue-time').textContent, '02:05');
       dialogs._autosaveSummary = null;

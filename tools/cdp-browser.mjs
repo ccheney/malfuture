@@ -207,6 +207,10 @@ export async function launchChromeCdp(chromePath, width, height, profilePrefix =
   const cleanup = async () => {
     cdp.close();
     if (proc.exitCode === null) proc.kill('SIGKILL');
+    // Chrome helpers can retain these pipes after the disposable browser exits.
+    // Don't keep a finished verification process alive waiting for their EOF.
+    proc.stdout.destroy();
+    proc.stderr.destroy();
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {});
   };
 

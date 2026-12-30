@@ -72,6 +72,10 @@ export function bindLobbyDialog(this: DialogsController): void {
         }
         return true;
       }
+      if (view === 'menu' && this.frontMenu?.backFromModes()) {
+        e.preventDefault();
+        return true;
+      }
       if (view === 'maps') {
         e.preventDefault();
         this.onUiClick();

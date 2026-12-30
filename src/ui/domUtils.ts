@@ -231,3 +231,25 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
   return copied;
 }
+
+export function navigateList<T>(event: KeyboardEvent, items: readonly T[], active: T, select: (next: T) => void): void {
+  const at = items.indexOf(active);
+  const direction =
+    event.key === 'ArrowDown' || event.key === 'ArrowRight'
+      ? 1
+      : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+        ? -1
+        : 0;
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : direction
+          ? (at + direction + items.length) % items.length
+          : -1;
+  if (next < 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  select(items[next]);
+}

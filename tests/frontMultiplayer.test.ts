@@ -13,7 +13,7 @@ import {
   normalizeLobbyGameMode,
 } from '../src/ui/frontMultiplayer.js';
 import {
-  buildFrontBriefSection,
+  buildFrontMenu,
   installFrontHarness,
   mountCommandMenu,
   readRepoFile,
@@ -33,22 +33,7 @@ function installMultiplayerHarness() {
   skirmishDialog.dataset.frontView = 'menu';
   mountCommandMenu(reg);
 
-  const menuChrome = reg('front-menu-top-chrome');
-  mount(menuChrome, [['lobby-history-badge'], ['btn-lobby-settings', 'button']]);
-  const continueBox = reg('front-continue');
-  continueBox.hidden = true;
-  mount(continueBox, [
-    ['btn-resume-autosave', 'button'],
-    ['btn-discard-autosave', 'button'],
-  ]);
-  const frontMenu = reg('front-menu', 'section');
-  frontMenu.append(
-    menuChrome,
-    continueBox,
-    reg('front-mode-list'),
-    reg('btn-front-multiplayer', 'button', 'fm-mr'),
-    buildFrontBriefSection(reg)
-  );
+  const frontMenu = buildFrontMenu(reg);
 
   const mpSdpDrawer = reg('mp-sdp-drawer');
   mpSdpDrawer.hidden = true;
@@ -418,11 +403,16 @@ describe('Issue #285: Multiplayer view and open lobbies by mode', () => {
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
       assert.equal(dialogs._lobbyMode, 'solo');
 
-      // Choose Siege Protocol on main menu -> back to menu -> Multiplayer -> Quick Match & Host use Siege Protocol
+      // Quick Match and Host keep the mode selected through the Game Modes page.
+      dom.get('btn-front-modes').click();
+      assert.equal(dom.get('front-modes').hidden, false);
       const siegeRow = dom.get('front-mode-list').children.find((b) => b.dataset.frontMode === 'siege_protocol')!;
       siegeRow.click();
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       dom.get('btn-setup-back').click();
+      assert.equal(globalThis.document.activeElement as unknown, siegeRow);
+      dom.get('btn-modes-back').click();
+      assert.equal(dom.get('front-home').hidden, false);
       dom.get('btn-front-multiplayer').click();
 
       dom.get('mp-qm-size').querySelector('[data-qm-size="3"]')?.click();

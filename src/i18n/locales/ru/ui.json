@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "КЛИКНИТЕ В ЛЮБОМ МЕСТЕ, ЧТОБЫ ВКЛЮЧИТЬ САУНДТРЕК",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "Открыть MALFUTURE на GitHub",
+  "html.splash.playInBrowser": "Играть в браузере",
+  "html.splash.or": "или",
   "html.splash.downloadDesktopBtn": "Скачать приложение",
   "html.splash.downloadDesktopBtnMacos": "Скачать для macOS",
   "html.splash.downloadDesktopBtnWindows": "Скачать для Windows",

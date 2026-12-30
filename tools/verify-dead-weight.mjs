@@ -90,22 +90,26 @@ async function run(base, routes) {
       // The QA API is available before the splash has necessarily closed.
       const deadline = Date.now() + 25000;
       while (!(await cdp.eval(`Boolean(${element('#btn-front-campaign')})`))) {
+        if (Date.now() > deadline) throw new Error('Campaign button missing from the front menu');
         if (await cdp.eval(`Boolean(${element('#btn-setup-back')})`)) {
           await click('#btn-setup-back');
-          break;
+          continue;
         }
-        if (Date.now() > deadline) throw new Error('Campaign button missing from the front menu');
-        await pressKey(cdp, 'Enter', 'Enter', 13);
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (await cdp.eval(`Boolean(${element('#btn-modes-back')})`)) {
+          await click('#btn-modes-back');
+          continue;
+        }
+        if (await cdp.eval(`Boolean(${element('#boot-start-btn')})`)) await pressKey(cdp, 'Enter', 'Enter', 13);
+        await new Promise((resolve) => setTimeout(resolve, 200));
       }
+      assert.equal(await cdp.eval("document.getElementById('front-modes').checkVisibility()"), false);
       if (shared && !reload) {
-        // Open through the command portrait. No corrective selection on the desk.
         await cdp.eval("document.querySelector('#btn-front-campaign').focus()");
-        await click(`[data-preview-command="${faction}"]`);
+        await pressKey(cdp, 'Enter', 'Enter', 13);
       } else {
         await click('#btn-front-campaign');
-        await click(`[data-campaign-command="${faction}"]`);
       }
+      await click(`[data-campaign-command="${faction}"]`);
     }
     // Check the actual browser frame loop. A frozen splash behind an early
     // result or a continued battle would both pass a simple victory check.
@@ -160,11 +164,26 @@ async function run(base, routes) {
         assert.ok(retry >= checkpoint && retry < lostAt, 'Retry must restore the first contact checkpoint');
         console.log('Muted checkpoint, cold resume, bunker defeat and retry passed');
       }
+      const offscreen = code === 'I' && index === 1 && plan === 'A';
+      if (offscreen) await cdp.eval('window.__MALFUTURE__.jumpCamera(50, 50)');
       const outcome = await cdp.eval(`playDeployedMission(${sim}, '${id}', '${plan}')`);
       assert.equal(outcome.command, code + index + plan);
       assert.ok(outcome.saves > 0);
       if (equip) assert.equal(outcome.home, plan);
       if (code === 'I' && [1, 2, 7].includes(index)) await watchImpact(outcome.tick);
+      if (offscreen) {
+        await waitFor(
+          cdp,
+          `(() => {
+            const game = ${sim};
+            const last = game._recentLosses.at(-1);
+            const {camX, camZ} = window.__MALFUTURE__.getMetrics();
+            return last && Math.hypot(camX-last.x, camZ-last.z) < 0.2 && !!document.querySelector('.dwf.is-settling');
+          })()`,
+          3000,
+          'camera on the offscreen crawler before results'
+        );
+      }
       await ready('.dwf-card.is-result .dwf-deploy');
       assert.equal(await cdp.eval(sim + '.tick'), outcome.tick, id + ' advanced past its winning shot');
       await assertFieldOnly();

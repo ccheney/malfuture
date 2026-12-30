@@ -2,13 +2,13 @@ import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { getMapsForMode } from '../src/game/config.js';
 import { DialogsController } from '../src/ui/dialogs.js';
-import { FRONT_MENU_MODES } from '../src/ui/frontMenu.js';
+import { FRONT_MENU_MODES, TUTORIAL_SPOTLIGHT_KEY } from '../src/ui/frontMenu.js';
 import { getModeMapPool } from '../src/ui/frontMapBrowser.js';
 import { EXPANSION_MUTATOR_DEFAULTS, ExpansionHud } from '../src/ui/expansionHud.js';
 import type { FakeElement } from './testDom.js';
 import {
   FRONT_GAME_MODE_TABS,
-  buildFrontBriefSection,
+  buildFrontMenu,
   createFrontFakeElement,
   installFrontHarness,
   mountCommandMenu,
@@ -118,38 +118,7 @@ function installFrontEndHarness() {
   skirmishDialog.dataset.frontView = 'menu';
   mountCommandMenu(reg);
 
-  // #front-menu
-  const frontMenu = reg('front-menu', 'section', 'front-menu');
-  const frontMenuChrome = reg('front-menu-top-chrome', 'div', 'fm-tr front-top-chrome');
-  frontMenuChrome.append(reg('lobby-history-badge'), reg('btn-lobby-settings', 'button'));
-
-  const navMl = reg('', 'nav', 'fm-ml');
-  const continueBox = reg('front-continue', 'div', 'fm-cont');
-  continueBox.hidden = true;
-  const btnResumeAutosave = reg('btn-resume-autosave', 'button', 'fm-cgo');
-  btnResumeAutosave.append(
-    reg('front-continue-title', 'b'),
-    reg('front-continue-sub', 'small'),
-    reg('front-continue-time', 'span')
-  );
-  continueBox.append(btnResumeAutosave, reg('btn-discard-autosave', 'button', 'fm-cclose'));
-  navMl.append(
-    continueBox,
-    reg('front-mode-list', 'div', 'fm-modes'),
-    reg('btn-front-multiplayer', 'button', 'fm-mr fm-mp')
-  );
-
-  const frontBrief = buildFrontBriefSection(reg);
-  frontBrief.className = 'pl fm-brief';
-  frontMenu.append(
-    frontMenuChrome,
-    navMl,
-    reg('btn-front-guided-skirmish', 'button', 'bt'),
-    reg('btn-lobby-saves', 'button', 'bt'),
-    reg('btn-lobby-help', 'button', 'bt'),
-    reg('btn-front-settings', 'button', 'bt'),
-    frontBrief
-  );
+  const frontMenu = buildFrontMenu(reg);
 
   // #match-setup
   const matchSetup = reg('match-setup', 'div', 'front-setup');
@@ -526,7 +495,7 @@ function installFrontEndHarness() {
 
   skirmishDialog.append(frontMenu, matchSetup, frontMaps, frontMp);
 
-  return { byId, get, skirmishDialog, restore: harness.restore };
+  return { byId, get, skirmishDialog, storage: harness.storage, restore: harness.restore };
 }
 
 describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () => {
@@ -536,9 +505,15 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       'skirmish-dialog',
       'front-menu',
       'front-menu-top-chrome',
+      'front-home',
       'front-continue',
-      'front-mode-list',
+      'btn-front-campaign',
+      'btn-front-modes',
       'btn-front-multiplayer',
+      'btn-front-settings',
+      'front-modes',
+      'btn-modes-back',
+      'front-mode-list',
       'front-brief',
       'btn-front-match-setup',
       'btn-front-host-online',
@@ -584,6 +559,13 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       const matches = [...html.matchAll(new RegExp(`id="${id}"`, 'g'))];
       assert.equal(matches.length, 1, `index.html has exactly one #${id}`);
     }
+    const home = html.slice(html.indexOf('id="front-home"'), html.indexOf('id="front-modes"'));
+    const choices = [...home.matchAll(/<button\b[^>]*\bfm-home-choice\b[^>]*>/g)].map(
+      ([tag]) => tag.match(/\bid="([^"]+)"/)?.[1]
+    );
+    assert.deepEqual(choices, ['btn-front-campaign', 'btn-front-modes', 'btn-front-multiplayer', 'btn-front-settings']);
+    assert.doesNotMatch(home, /data-front-mode=|\bfm-mr\b/);
+    assert.doesNotMatch(html, /id="btn-front-open-campaign"/);
     assert.doesNotMatch(
       html,
       /id="btn-deploy-skirmish"[^>]*\bautofocus\b/,
@@ -672,32 +654,68 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
   test('Full keyboard flows (boot -> Deploy, boot -> joined room), focus landing, roving tabindex & Escape chain', () => {
     const dom = installFrontEndHarness();
     try {
+      dom.storage.setItem(TUTORIAL_SPOTLIGHT_KEY, 'played');
       const deployed: unknown[] = [];
       const dialogs = new DialogsController({
         onDeploy: (cfg) => deployed.push(cfg),
         onRefreshOpenLobbies: () => {},
       });
 
-      // 1) Boot -> Main Menu: focus lands on selected .fm-mr mode row
+      // Home and Game Modes have independent keyboard lists.
       dialogs.openSkirmish({ view: 'menu' });
-      const modeRows = dom.get('front-mode-list').querySelectorAll('.fm-mr');
+      const press = (key: string) =>
+        (document.activeElement as unknown as FrontFakeElement).dispatchEvent({ type: 'keydown', key });
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      press('ArrowUp');
+      assert.equal(document.activeElement?.id, 'btn-front-settings');
+      press('ArrowDown');
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      press('End');
+      assert.equal(document.activeElement?.id, 'btn-front-settings');
+      press('Home');
+      press('ArrowDown');
+      assert.equal(document.activeElement?.id, 'btn-front-modes');
+      press('Enter');
+      assert.equal(dom.get('front-home').hidden, true);
+      assert.equal(dom.get('front-modes').hidden, false);
+      const modeRows = dom
+        .get('front-mode-list')
+        .querySelectorAll('.fm-mr')
+        .filter((row) => !row.hidden);
+      assert.equal(modeRows.length, FRONT_MENU_MODES.length);
       assert.equal(globalThis.document.activeElement as unknown, modeRows[0]);
       assert.equal(modeRows[0].dataset.frontMode, 'skirmish');
 
       // ArrowDown / End / Home / ArrowUp move between .fm-mr rows and update brief
-      modeRows[0].dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+      press('ArrowDown');
       assert.equal(globalThis.document.activeElement as unknown, modeRows[1]);
       assert.equal(dialogs.frontMenu.selectedMode, 'siege_protocol');
 
-      modeRows[1].dispatchEvent({ type: 'keydown', key: 'End' });
-      assert.equal(globalThis.document.activeElement as unknown, dom.get('btn-front-multiplayer'));
-
-      dom.get('btn-front-multiplayer').dispatchEvent({ type: 'keydown', key: 'Home' });
+      press('End');
+      assert.equal(globalThis.document.activeElement as unknown, modeRows.at(-1));
+      assert.equal(dialogs.frontMenu.selectedMode, 'tactical_gauntlet');
+      press('Home');
+      press('ArrowUp');
+      assert.equal(globalThis.document.activeElement as unknown, modeRows.at(-1));
+      press('ArrowDown');
       assert.equal(globalThis.document.activeElement as unknown, modeRows[0]);
       assert.equal(dialogs.frontMenu.selectedMode, 'skirmish');
+      press('Escape');
+      assert.equal(dom.get('front-home').hidden, false);
+      assert.equal(dom.get('front-modes').hidden, true);
+      assert.equal(dom.get('command-menu-dialog').open, false);
+      assert.equal(document.activeElement?.id, 'btn-front-modes');
+      press('Enter');
+      assert.equal(globalThis.document.activeElement as unknown, modeRows[0]);
+      // A browser-generated dialog cancel (e.g. platform Back) has the same effect as Escape.
+      assert.equal(dom.skirmishDialog.dispatchEvent('cancel'), false);
+      assert.equal(dom.skirmishDialog.open, true);
+      assert.equal(dom.get('command-menu-dialog').open, false);
+      assert.equal(document.activeElement?.id, 'btn-front-modes');
+      press('Enter');
 
       // Enter on mode row opens #match-setup and focuses first interactive control (#btn-setup-back)
-      modeRows[0].dispatchEvent({ type: 'keydown', key: 'Enter' });
+      press('Enter');
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(globalThis.document.activeElement as unknown, dom.get('btn-setup-back'));
 
@@ -753,7 +771,7 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       pFilters[0].dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
       assert.equal(dialogs.frontMapBrowser.playerFilter, pFilters[1].getAttribute('data-player-filter'));
 
-      // Escape: #front-maps -> #match-setup -> #front-menu
+      // Escape closes the map selection and returns to setup.
       dom.skirmishDialog.dispatchEvent({ type: 'keydown', key: 'Escape' });
       assert.equal(dialogs.frontViewHost.currentView, 'setup');
       assert.equal(globalThis.document.activeElement as unknown, dom.get('btn-setup-back'));
@@ -764,8 +782,11 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
 
       // 2) Boot -> Multiplayer -> SDP Escape -> Joined Room
       dialogs.openSkirmish({ view: 'menu' });
-      dom.get('btn-front-multiplayer').focus();
-      dom.get('btn-front-multiplayer').dispatchEvent({ type: 'keydown', key: 'Enter' });
+      assert.equal(document.activeElement?.id, 'btn-front-campaign');
+      press('ArrowDown');
+      press('ArrowDown');
+      assert.equal(document.activeElement?.id, 'btn-front-multiplayer');
+      press('Enter');
       assert.equal(dialogs.frontViewHost.currentView, 'multiplayer');
       assert.equal(globalThis.document.activeElement as unknown, dom.get('btn-mp-back'));
 
@@ -794,7 +815,7 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       dom.get('btn-cmd-resume').click();
       dom.get('btn-mp-back').click();
       assert.equal(dialogs.frontViewHost.currentView, 'menu');
-      assert.equal(globalThis.document.activeElement as unknown, modeRows[0]);
+      assert.equal(document.activeElement?.id, 'btn-front-multiplayer');
 
       // Escape and MENU open the same surface, leaving the current view in place.
       for (const view of ['menu', 'setup'] as const) {

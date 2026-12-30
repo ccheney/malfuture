@@ -11,6 +11,9 @@ import { earlyWorker, earlyWorkerScript, WORK_STARTED, workAhead } from '../src/
 import { StorageManager } from '../src/game/storageManager.js';
 import { localizeHtmlDocument } from '../src/i18n/buildHtml.js';
 import { BootSplashController } from '../src/ui/bootSplash.js';
+import { claimDesktopOffer, DESKTOP_OFFER_KEY, TUTORIAL_SPOTLIGHT_KEY } from '../src/ui/browserEntry.js';
+import { createMemoryStorage } from '../src/ui/domUtils.js';
+import { LOBBY_SCENE_STORAGE_KEY } from '../src/ui/lobbyStage.js';
 import { createFakeElement } from './testDom.js';
 import { shareCodeWithWorkers, startWorkersEarly, writeOutTables } from '../vite.config.js';
 
@@ -347,6 +350,47 @@ test('storage: opening it for the first time makes no error for a worker that ne
   const storage = new StorageManager();
   storage._rejectPending = () => assert.fail('the browser reads all of `main` for its line numbers');
   storage._terminateWorker();
+});
+
+test('browser entry: remember the first offer without changing tutorial or lobby progress', () => {
+  const store = createMemoryStorage();
+  vi.stubGlobal('window', { localStorage: store.storage });
+  try {
+    assert.equal(claimDesktopOffer(), true);
+    assert.equal(store.storage.getItem(DESKTOP_OFFER_KEY), 'seen');
+    assert.equal(claimDesktopOffer(), false);
+    assert.equal(store.storage.getItem(TUTORIAL_SPOTLIGHT_KEY), null);
+    assert.equal(store.storage.getItem(LOBBY_SCENE_STORAGE_KEY), null);
+    // Migrate both a player and a previous visitor on a build without an offer.
+    for (const [key, value] of [
+      [TUTORIAL_SPOTLIGHT_KEY, 'played'],
+      [LOBBY_SCENE_STORAGE_KEY, '0'],
+    ]) {
+      store.clear();
+      store.storage.setItem(key, value);
+      assert.equal(claimDesktopOffer(), false);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('browser entry: storage restrictions can never block the game or repeat the offer in a tab', () => {
+  const page = {
+    get localStorage(): never {
+      throw new Error('storage blocked');
+    },
+    sessionStorage: createMemoryStorage().storage,
+  };
+  vi.stubGlobal('window', page);
+  try {
+    assert.equal(claimDesktopOffer(), true);
+    assert.equal(claimDesktopOffer(), false);
+    vi.stubGlobal('window', {});
+    assert.equal(claimDesktopOffer(), false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 /** A splash on a page that shows it since `paintedAt`, with only the parts that decide when it goes. */

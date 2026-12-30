@@ -51,6 +51,8 @@
   "html.splash.unlockHint": "クリックしてサウンドトラックを有効化",
   "html.splash.githubTitle": "GitHub",
   "html.splash.githubAria": "GitHub で MALFUTURE を見る",
+  "html.splash.playInBrowser": "ブラウザでプレイ",
+  "html.splash.or": "または",
   "html.splash.downloadDesktopBtn": "デスクトップ版をダウンロード",
   "html.splash.downloadDesktopBtnMacos": "macOS 版をダウンロード",
   "html.splash.downloadDesktopBtnWindows": "Windows 版をダウンロード",

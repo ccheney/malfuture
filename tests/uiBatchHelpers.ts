@@ -469,17 +469,83 @@ export function buildMapCategoryTabs(reg: FrontElementRegistrar): FrontFakeEleme
   return mapTabs;
 }
 
-export function buildFrontBriefSection(reg: FrontElementRegistrar): FrontFakeElement {
-  const brief = reg('front-brief', 'section');
+/** The landing page and mode browser share a single dialog view and top chrome. */
+export function buildFrontMenu(reg: FrontElementRegistrar): FrontFakeElement {
+  const menu = reg('front-menu', 'section', 'front-menu', { 'data-front-view': 'menu' });
+  const chrome = reg('front-menu-top-chrome', 'div', 'fm-tr front-top-chrome');
+  chrome.append(reg('lobby-history-badge'), reg('btn-lobby-settings', 'button'));
+
+  const home = reg('front-home');
+  const core = reg('', 'div', 'fm-home-core');
+  const resume = reg('btn-resume-autosave', 'button', 'fm-cgo');
+  resume.append(
+    reg('front-continue-title', 'b'),
+    reg('front-continue-sub', 'small'),
+    reg('front-continue-time', 'span')
+  );
+  const saved = reg('front-continue', 'div', 'fm-cont');
+  saved.hidden = true;
+  saved.append(resume, reg('btn-discard-autosave', 'button', 'fm-cclose'));
+  const choices = reg('', 'nav', 'fm-ml');
+  for (const id of ['campaign', 'modes', 'multiplayer', 'settings']) {
+    const button = reg('btn-front-' + id, 'button', 'fm-home-choice');
+    button.append(reg('', 'span', 'fm-home-label'));
+    if (id === 'campaign') {
+      const badge = reg('', 'span', 'fm-camp-badge');
+      badge.hidden = true;
+      button.append(badge);
+    }
+    choices.append(button);
+  }
+  core.append(saved, choices);
+  const footer = reg('', 'div', 'fm-sec');
+  footer.append(reg('btn-lobby-saves', 'button'), reg('btn-lobby-help', 'button'));
+  home.append(core, footer);
+
+  const modes = reg('front-modes', 'section');
+  modes.hidden = true;
+  const heading = reg('', 'header', 'fm-modes-heading');
+  heading.append(reg('btn-modes-back', 'button', 'front-back-btn'), reg('front-modes-title', 'h2'));
+  const rail = reg('', 'div', 'fm-mode-rail');
+  const list = reg('front-mode-list', 'nav', 'fm-modes');
+  const tutorial = reg('btn-front-tutorial', 'button', 'fm-mr fm-tutorial', { 'data-front-mode': 'guided' });
+  tutorial.hidden = true;
+  list.append(tutorial);
+  for (const [, mode] of FRONT_GAME_MODE_TABS) {
+    const row = reg('', 'button', 'fm-mr', { 'data-front-mode': mode });
+    row.append(reg('', 'span', 'fm-mn'), reg('', 'span', 'fm-kd'), reg('', 'span', 'fm-pc'));
+    list.append(row);
+  }
+  rail.append(list, reg('btn-front-guided-skirmish', 'button'));
+  modes.append(heading, rail, buildFrontBriefSection(reg));
+  menu.append(chrome, home, modes);
+  return menu;
+}
+
+function buildFrontBriefSection(reg: FrontElementRegistrar): FrontFakeElement {
+  const brief = reg('front-brief', 'section', 'fm-brief');
+  const projection = reg('front-projection', 'figure');
+  projection.hidden = true;
+  projection.append(reg('front-projection-model', 'img'));
+  const picker = reg('front-tutorial-picker', 'div', 'fm-lessons');
+  picker.append(
+    reg('choices', 'div', 'fm-commanders'),
+    reg('faction-name', 'h3', 'fm-faction-name'),
+    reg('faction-desc', 'p', 'fm-faction-desc'),
+    reg('faction-tip', 'p', 'fm-faction-tip')
+  );
   brief.append(
+    projection,
     reg('front-brief-kind', 'span'),
     reg('front-brief-name', 'h2'),
     reg('front-brief-tag', 'p'),
+    picker,
     reg('front-brief-players', 'span'),
     reg('front-brief-maps', 'span'),
     reg('front-brief-strip'),
     reg('front-brief-win', 'ul'),
     reg('front-brief-lose', 'ul'),
+    reg('btn-front-start-tutorial', 'button'),
     reg('btn-front-match-setup', 'button'),
     reg('btn-front-host-online', 'button')
   );

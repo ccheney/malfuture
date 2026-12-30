@@ -64,7 +64,7 @@ import {
 } from '../src/ui/frontCampaign.js';
 import { FrontMenuController } from '../src/ui/frontMenu.js';
 import { computeUiScale } from '../src/ui/uiScale.js';
-import { buildFrontBriefSection, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
+import { buildFrontMenu, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
 
 interface RectBox {
   readonly x0: number;
@@ -120,24 +120,7 @@ function mountDeskDom(width = 1920, height = 1080) {
   const { reg, skirmishDialog } = dom;
   skirmishDialog.dataset.frontView = 'menu';
 
-  const topChrome = reg('front-menu-top-chrome', 'div', 'fm-tr front-top-chrome');
-  topChrome.append(reg('lobby-history-badge'), reg('btn-lobby-settings', 'button'));
-
-  const nav = reg('', 'nav', 'fm-ml');
-  const modes = reg('front-mode-list', 'div', 'fm-modes');
-  modes.append(reg('btn-front-tutorial', 'button', 'fm-mr', { 'data-front-mode': 'guided' }));
-  nav.append(modes, reg('btn-front-multiplayer', 'button', 'fm-mr fm-mp'));
-
-  const frontMenu = reg('front-menu', 'section', 'front-menu');
-  frontMenu.append(
-    topChrome,
-    nav,
-    buildFrontBriefSection(reg),
-    reg('btn-front-guided-skirmish', 'button', 'bt'),
-    reg('btn-lobby-saves', 'button', 'bt'),
-    reg('btn-lobby-help', 'button', 'bt'),
-    reg('btn-front-settings', 'button', 'bt')
-  );
+  const frontMenu = buildFrontMenu(reg);
   skirmishDialog.append(frontMenu);
   dom.body.append(skirmishDialog);
   return { ...dom, frontMenu };
@@ -630,12 +613,12 @@ describe('Issue #401: Ironbloom First Shift end-to-end rehearsal', () => {
         onGuidedSkirmish: noop,
         onOpenSettings: noop,
       });
-      const mpBtn = dom.byId.get('btn-front-multiplayer')!;
-      mpBtn.focus();
-      sendKey(mpBtn, 'ArrowUp');
-      assertFocused(menu.btnCampaign, 'ArrowUp from Multiplayer focuses Campaign');
-
-      await menu.openCampaign(menu.btnCampaign);
+      const modes = dom.byId.get('btn-front-modes')!;
+      modes.focus();
+      sendKey(modes, 'ArrowUp');
+      assertFocused(menu.btnCampaign, 'ArrowUp from Game Modes focuses Campaign');
+      sendKey(menu.btnCampaign, 'Enter');
+      await new Promise((resolve) => setTimeout(resolve, 0));
       const desk = menu.campaignDesk!;
       const ironCard = desk.commandRail.querySelector(
         '[data-campaign-command="ironbloom"]'

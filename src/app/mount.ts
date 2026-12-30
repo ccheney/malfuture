@@ -1533,8 +1533,11 @@ async function mountGame(app: GameApp) {
     modalOpen: false,
     canvasCssWidth: 0,
   };
-  live.cachedLocalStorageCallsign =
-    typeof localStorage !== 'undefined' ? localStorage.getItem('malfuture_callsign') : null;
+  try {
+    live.cachedLocalStorageCallsign = localStorage.getItem('malfuture_callsign');
+  } catch {
+    live.cachedLocalStorageCallsign = null;
+  }
   if (typeof window !== 'undefined') {
     window.addEventListener(
       'storage',
@@ -6475,12 +6478,7 @@ async function mountGame(app: GameApp) {
     live.dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings: live.settings });
     if (joinParam) {
       live.dialogs.openMultiplayerJoin?.(joinParam);
-      let storedCallsign = '';
-      try {
-        storedCallsign = (localStorage.getItem('malfuture_callsign') || '').trim();
-      } catch {
-        // Ignore storage failures
-      }
+      const storedCallsign = live.cachedLocalStorageCallsign?.trim();
       const callsign = (live.dialogs.mpCallsignInput?.value || storedCallsign || 'Commander').trim() || 'Commander';
       void netSession
         .join(joinParam, callsign)
