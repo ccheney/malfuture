@@ -412,8 +412,23 @@ export class AudioEngine extends ProceduralSynth {
   get legendVoiceEnabled() {
     return !this._voicesDisabled && this._effectsAudible();
   }
+  private fieldVoiceActive = false;
   get announcing() {
-    return this._voicePlaying || this._voiceQueue.length > 0;
+    return this.fieldVoiceActive || this._voicePlaying || this._voiceQueue.length > 0;
+  }
+  // Leave combat, Core and critical warnings under their usual priority rules.
+  // Routine acknowledgements wait behind mission radio and still expire on time.
+  setFieldVoiceActive(active: boolean) {
+    if (active === this.fieldVoiceActive) return;
+    this.fieldVoiceActive = active;
+    const current = this._activeAnnouncement;
+    if (active && current && isRoutineVoice(current.priority, current.category)) {
+      this._voiceGeneration++;
+      this._stopActiveVoice(0.05);
+    }
+    if (this._voicePlaying) return;
+    this.setVoiceDucking(active, { sfxFactor: 0.78 });
+    if (!active && this._voiceQueue.length) this._scheduleDrain(0);
   }
   protected _world?: WorldMixer;
   private readonly _takes = new WeakMap<Clip, Take>();
@@ -1466,7 +1481,7 @@ export class AudioEngine extends ProceduralSynth {
     { sfxFactor = 0.708, musicFactor = 0.56, attackSec = 0.04, releaseSec = 0.25 }: AudioVoiceDuckOptions = {}
   ): void {
     const isActive = Boolean(active);
-    if (!isActive && this._defeatMixActive) return;
+    if (!isActive && (this._defeatMixActive || this.fieldVoiceActive)) return;
 
     this._voiceDuckActive = isActive;
     this._voiceDuckSfxFactor = isActive ? clamp(sfxFactor, 0.2, 1.0) : 1.0;
@@ -2320,18 +2335,12 @@ export class AudioEngine extends ProceduralSynth {
     return this._chirps.play(ctx, out, fac, this.warmNoiseBuffer);
   }
 
-  private _buildRoboticVocoderChain(
-    src: AudioBufferSourceNode,
-    faction: string,
-    _stopAt: number,
-    targetOut?: AudioNode | null,
-    locale: SupportedLocale = this.voiceLocale,
-    speech: AudioNode = src
-  ): () => void {
-    const ctx = this.ctx!;
+  /** Announcements and field transmissions share a faction bus, including its locale tuning and voice gain. */
+  factionVoiceOutput(faction: string, locale: SupportedLocale = this.voiceLocale) {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return undefined;
     const fac = normalizeFaction(faction, this.localFaction);
     const cfg = tuneVocoderForLocale(FACTION_AUDIO_PROFILES[fac].vocoder, locale);
-    src.playbackRate.value = cfg.playbackRate;
     const tonal = CJK_LOCALES.has(locale);
     let bus = this._vocoderBuses.get(fac);
     if (!bus || bus.tonal !== tonal) {
@@ -2341,9 +2350,22 @@ export class AudioEngine extends ProceduralSynth {
       const out = this.voiceGain ?? this.sfxGain;
       if (out) bus.output.connect(out);
     }
+    return { context: ctx, bus: bus.input, playbackRate: cfg.playbackRate };
+  }
+
+  private _buildRoboticVocoderChain(
+    src: AudioBufferSourceNode,
+    faction: string,
+    _stopAt: number,
+    targetOut?: AudioNode | null,
+    locale: SupportedLocale = this.voiceLocale,
+    speech: AudioNode = src
+  ): () => void {
+    const output = this.factionVoiceOutput(faction, locale)!;
+    src.playbackRate.value = output.playbackRate;
     // Envelopes belong to individual sources. A fade must never silence the next announcement.
     if (targetOut) speech.connect(targetOut);
-    (targetOut ?? speech).connect(bus.input);
+    (targetOut ?? speech).connect(output.bus);
     return () => {
       speech.disconnect();
       if (src !== speech) src.disconnect();
@@ -2624,7 +2646,12 @@ export class AudioEngine extends ProceduralSynth {
     const queueLenAfterSupersede = this._voiceQueue.length - supersede.length;
     if (priority <= 1) {
       // Tier 1: immediate-or-drop (never queues behind active voice or breathing gap)
-      if (this._voicePlaying || queueLenAfterSupersede > 0 || now - this._lastVoiceEndedAt < 1.2) {
+      if (
+        this.fieldVoiceActive ||
+        this._voicePlaying ||
+        queueLenAfterSupersede > 0 ||
+        now - this._lastVoiceEndedAt < 1.2
+      ) {
         return false;
       }
     } else if (priority === 2) {
@@ -2718,6 +2745,7 @@ export class AudioEngine extends ProceduralSynth {
 
     // Enforce global breathing gap since last finished voice line (1.2s Tier 1-3, 0s Tier 4-5)
     const peek = this._voiceQueue[0];
+    if (this.fieldVoiceActive && isRoutineVoice(peek.priority, peek.category)) return;
     if (peek && peek.priority <= 3) {
       const elapsedSinceEnd = now - this._lastVoiceEndedAt;
       if (elapsedSinceEnd < 1.2) {

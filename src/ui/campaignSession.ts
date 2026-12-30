@@ -79,6 +79,7 @@ import {
   type CampaignDiscoveryRecord,
   type CampaignProfileStore,
 } from '../game/campaign/profiles.js';
+import { authoringScenario } from '../game/campaign/runtime/liveMissionBuilder.js';
 import {
   CampaignScenarioEngine,
   buildLiveCampaignScenarioDef,
@@ -1191,7 +1192,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const sim = host.startCampaignMatch({
       request,
       map,
-      scenarioDef: { ...scenarioDef, difficulty: request.difficulty },
+      scenarioDef: authoringScenario({ ...scenarioDef, difficulty: request.difficulty }),
       aiFaction: campaignRival(request.scenarioId, request.commandId),
       aiDifficulty: mapCampaignDifficultyToAi(request.difficulty),
       seed,

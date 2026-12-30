@@ -940,9 +940,9 @@ describe('Issue #401: Ironbloom First Shift end-to-end rehearsal', () => {
     }
 
     // 3. Virtual-viewport HUD layout clearance at small (980x640) & large (1920x1080) + CSS & DOM mount checks
-    const hudCss = readRepoFile('styles', 'hud', 'campaignHud.css');
-    const frontCss = readRepoFile('styles', 'hud', 'frontMenu.css');
-    const bcastCss = readRepoFile('styles', 'hud', 'campaignBroadcast.css');
+    const hudCss = readRepoFile('tools', 'campaign', 'styles', 'campaignHud.css');
+    const frontCss = readRepoFile('styles', 'hud', 'deadWeightDesk.css');
+    const bcastCss = readRepoFile('tools', 'campaign', 'styles', 'campaignBroadcast.css');
     assert.ok(hudCss.includes('color: #06121a;'));
     assert.ok(frontCss.includes('color: #06121a;'));
     assert.ok(bcastCss.includes('--cb-sky-zenith: #63809a;'));

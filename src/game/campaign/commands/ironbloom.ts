@@ -4,6 +4,7 @@
  * Operations: docs/campaign/operations/ironbloom/{01..09,home}.md
  */
 
+import { missionSurveys } from '../missionSurveys.js';
 import { createCommandHome, createCommandMission, type CampaignCommandDef } from '../types.js';
 
 export const IRONBLOOM_COMMAND: CampaignCommandDef = {
@@ -67,14 +68,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [9, 13],
       location: 'Triad Foundry',
       districtTitle: 'The sand fan',
-      footprint: [60, 55],
-      gridRows: [
-        ['Clock tower', 'Gate 47', 'Payday steps', 'Smoking stacks', 'Whistle house'],
-        ['Lost property', 'Parade road', 'Sand spill', 'Dryer', 'Old bus wash'],
-        ['Boiler backs', "May's lay-by", 'Split hopper', 'Low pipe', 'Paint shed'],
-        ['Laundry', 'Clothing line', 'Mold carts', "Brother's pit", 'Salvage exit'],
-        ['Steam steps', 'Soup kitchen', 'Lunch court', 'Handcar rail', 'High wall'],
-      ],
+      ...missionSurveys['ironbloom-01'],
       base: ['none', 0, 0, 'Three K-9 Strikers and one Cybertruck; no production'],
       objectives: [
         ['find-buses', 'Find May and Brother along the sand fan', 'primary', 'reach', ['B3', 'D4']],
@@ -129,14 +123,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [14, 19],
       location: 'Number Two Works',
       districtTitle: 'The spoon',
-      footprint: [80, 65],
-      gridRows: [
-        ['Washing line', 'West racks', 'Distant rail', 'East racks', 'Chimney lane'],
-        ['Laundry gate', 'Footbridge', 'Channel', 'Cart span', 'Shift stairs'],
-        ['West apron', 'Bed one', 'Crane aisle', 'Bed two', 'Cast-offs'],
-        ['Locker room', 'West green', 'Yard', 'Power plinth', 'Refuge'],
-        ['Scrap well', 'Turnaround', 'Bus gate', 'Canteen', 'Memorial'],
-      ],
+      ...missionSurveys['ironbloom-02'],
       base: ['yard', 2500, 0, 'Bare Union Foundry-Yard, one K-9, prepaid Blast-Stack Turbine docket'],
       objectives: [
         [
@@ -197,14 +184,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [20, 26],
       location: 'Acid Bridgehead',
       districtTitle: 'The figure eight',
-      footprint: [110, 90],
-      gridRows: [
-        ['Upper rail', 'Yard', 'Clay ramp', 'Slag heap', 'Water tower'],
-        ['Old bus', 'North loop', 'Wall apron', 'Weigh steps', 'Cutting sheds'],
-        ['Broken road', 'Cart bridge', 'Scale house', 'Footbridge', 'Acid weir'],
-        ['River wrecks', 'South loop', 'Crane rail', 'Mold shed', 'Deep cut'],
-        ['Nomad road', 'Shears', "Clerk's car", 'Paint oven', 'Catch fence'],
-      ],
+      ...missionSurveys['ironbloom-03'],
       skirmishEchoMapId: 'acid_bridgehead',
       base: ['working_yard', 3800, 360, 'Working yard, assembly, four Strikers'],
       objectives: [
@@ -263,14 +243,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [22, 28],
       location: 'Maglev Ringline',
       districtTitle: 'The paper loop',
-      footprint: [115, 120],
-      gridRows: [
-        ['Parcel yard', 'Records', 'North bend', 'Credit depot', 'Switch ramp'],
-        ['West gap', 'West office', 'Fountain', 'Hotel lobby', 'East ramp'],
-        ['Night crew', 'West stop', 'Holo mall', 'Bond stop', 'Bond office'],
-        ['Canteen', 'Underpass', 'Scales', 'Underpass', 'Proof shop'],
-        ['Hot scrap', 'Green', 'Works', 'Firing kilns', 'Spur'],
-      ],
+      ...missionSurveys['ironbloom-04'],
       skirmishEchoMapId: 'maglev_ringline',
       base: ['works', 3400, 700, 'Works at C5, two Anvils, Cybertruck, three Strikers'],
       objectives: [
@@ -342,14 +315,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [27, 35],
       location: 'Iron Bastion',
       districtTitle: 'Four bridges by height',
-      footprint: [130, 140],
-      gridRows: [
-        ['Ore tip', 'Windlass', 'High road', 'Power house', 'Model homes'],
-        ['Dormitory', 'Forge stair', 'Cable walk', 'Crane court', 'Material ramp'],
-        ['District', 'Scrap', 'Deep lock', 'Mill floor', 'Mill roof'],
-        ['Green seam', "Strikers' cafe", 'Orange span', 'Employee stair', 'Loan lab'],
-        ['Low road', 'Barges', 'Missing deck', 'Clinic', 'Catch pool'],
-      ],
+      ...missionSurveys['ironbloom-05'],
       skirmishEchoMapId: 'iron_bastion',
       base: ['district', 4200, 1050, 'District, Spider, four Strikers, two Tread-Mules, Anvil, three workers'],
       objectives: [
@@ -400,14 +366,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [26, 33],
       location: 'Slag Delta',
       districtTitle: 'Three muddy fingers',
-      footprint: [145, 115],
-      gridRows: [
-        ['West ramp', 'Smelter', 'Citadel', 'Upper green', 'Vent'],
-        ['Stone horn', 'Cutters', 'North scale', 'East horn', 'Barge yard'],
-        ['Dock', 'West loader', 'Clay pit', 'East loader', 'Brine ford'],
-        ['Intake', 'Drift boom', 'Spillway', 'Silt track', 'Pump huts'],
-        ['Deep sea', 'Reed bed', 'Red buoy', 'South gauge', 'High shelf'],
-      ],
+      ...missionSurveys['ironbloom-06'],
       skirmishEchoMapId: 'slag_delta',
       base: [
         'citadel',
@@ -476,14 +435,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [28, 38],
       location: 'Triad Foundry',
       districtTitle: 'The city turned sideways',
-      footprint: [155, 145],
-      gridRows: [
-        ['Gate 47', 'Armature steps', 'Hall of Cranes', 'Board rooms', 'Guard ramp'],
-        ['Clock', 'Tram junction', 'North fountain', 'Closed road', 'Freight shaft'],
-        ["May's stop", 'Hall of Hands', 'Pole avenue', 'Hall of Fire', 'Heliport'],
-        ['Lunch court', 'Green', 'Petition stairs', 'Old brick kiln', 'Vent'],
-        ["Bathers' lane", 'Rail scrap', 'Citadel', 'Press shop', 'Outfall'],
-      ],
+      ...missionSurveys['ironbloom-07'],
       usesAirlift: true,
       base: [
         'citadel',
@@ -553,14 +505,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [32, 42],
       location: 'The west approach',
       districtTitle: 'The chalk mile',
-      footprint: [170, 110],
-      gridRows: [
-        ['Chilled tanks', 'Coolant walk', 'Repair gantry', 'Upper valve', 'Cab stair'],
-        ['Green', 'Weir bridge', 'North shelf', 'Slag trench', 'Old cab'],
-        ['Citadel', 'First rod', 'Second rod', 'Viaduct', 'Third rod'],
-        ['Cutter shed', 'Drill court', 'South ramp', 'Test track', 'Motor shop'],
-        ['Wreck pit', 'Ruined foundry', 'Underpass', 'Broken giants', 'False gate'],
-      ],
+      ...missionSurveys['ironbloom-08'],
       base: [
         'citadel',
         6000,
@@ -627,14 +572,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       durationMinutes: [25, 35],
       location: 'The west gate of Pentad',
       districtTitle: 'Forty-seven',
-      footprint: [135, 150],
-      gridRows: [
-        ['Assembly hall', 'House roofs', 'Joint Yard', 'Ticket booths', 'Bowl green'],
-        ['Tally stair', 'Left hinge', 'Gate cab', 'Right hinge', 'Brick works'],
-        ['Staff steps', 'Hoist pit', 'Open well', 'Hoist pit', 'Service stair'],
-        ['Credit arch', 'Toll apron', 'Divided road', 'Pier office', 'Red pavement'],
-        ['West sump', 'Scrap', 'Customs house', 'Sea wall', 'Pier plate'],
-      ],
+      ...missionSurveys['ironbloom-09'],
       base: [
         'citadel_t4',
         5800,

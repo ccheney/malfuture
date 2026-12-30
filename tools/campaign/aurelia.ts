@@ -94,7 +94,7 @@ function ferry(p: Pilot) {
     }
     move(at, [clerk], false);
     if (
-      wait(() => sim.getTeamFog(0).isWorldVisible?.(office.x, office.z), 150) &&
+      wait(() => !!sim.getTeamFog(0).isWorldVisible?.(office.x, office.z), 150) &&
       sim.issueEngineerAction(clerk, office.id)
     )
       wait(() => office.team === 0 || office.hp <= 0, 300);

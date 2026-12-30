@@ -1,3 +1,4 @@
+import { compileShotList, draftTemplate } from './shotList.js';
 import { createModelLibrary } from '../../src/assets/models.js';
 import { ComicRenderer } from '../../src/engine/renderer.js';
 import { createGL, uploadMesh } from '../../src/engine/gl.js';
@@ -28,7 +29,13 @@ const pretty = (id: string) =>
     .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(' ');
 const initial = new URLSearchParams(location.search);
-const first = 'of-01-red-bathing-cap';
+const editor = document.querySelector<HTMLDialogElement>('#editor')!;
+const source = document.querySelector<HTMLTextAreaElement>('#draft')!;
+const problem = document.querySelector<HTMLOutputElement>('#problem')!;
+const file = document.querySelector<HTMLInputElement>('#import')!;
+source.value = draftTemplate;
+let draft = compileShotList(source.value);
+scene.add(new Option('Local draft', 'draft'));
 const opening = ids.filter((id) => id.startsWith('of-') || id.startsWith('b1-')).concat(['twelve-days']);
 const groups = new Map<string, HTMLOptGroupElement>();
 for (const id of [...opening, ...ids.filter((key) => !opening.includes(key))]) {
@@ -61,12 +68,11 @@ for (const id of [...opening, ...ids.filter((key) => !opening.includes(key))]) {
         );
   group.appendChild(new Option(title, id));
 }
-scene.value = ids.find((id) => id === initial.get('scene')) ?? first;
+scene.value = ids.find((id) => id === initial.get('scene')) ?? 'draft';
 const audio = createCampaignLiveAudioPlayer({ master: 0.78, music: 0.32, voice: 0.9, sfx: 0.9 });
 let timeline = new CampaignSpeechClock();
-let track = sceneTrack(first);
-let shots = timedPictures(track);
-let playSounds = storySoundTrack(audio, track);
+let { track, shots } = draft;
+let playSounds: ((ms: number) => void) | undefined;
 let position = 0,
   last = 0,
   running = false;
@@ -82,12 +88,14 @@ function draw() {
   seek.value = String(Math.round(position));
   const subtitle = track.cues.find((c) => position >= c.startMs && position < c.endMs);
   const words = subtitle?.text ?? '';
-  if (line.dataset.words !== words) {
+  const speaker = subtitle?.speaker ?? '';
+  if (line.dataset.words !== words || line.dataset.speaker !== speaker) {
     line.dataset.words = words;
+    line.dataset.speaker = speaker;
     line.textContent = words;
-    if (subtitle?.speaker) {
+    if (speaker) {
       const name = document.createElement('strong');
-      name.textContent = subtitle.speaker;
+      name.textContent = speaker;
       line.prepend(name);
     }
   }
@@ -97,7 +105,7 @@ function draw() {
     take.textContent = title;
     button('prev').disabled = index === 0;
     button('next').disabled = index === count - 1;
-    const query = new URLSearchParams({ scene: track.id, voice: voice.value, shot: String(index + 1) });
+    const query = new URLSearchParams({ scene: scene.value, voice: voice.value, shot: String(index + 1) });
     history.replaceState(null, '', location.pathname + '?' + query);
   }
   stamp.textContent = (position / 1000).toFixed(1) + ' / ' + (track.durationMs / 1000).toFixed(1) + ' s';
@@ -111,8 +119,11 @@ function pause() {
 function play() {
   if (position >= track.durationMs) position = 0;
   timeline = new CampaignSpeechClock();
-  playSounds = storySoundTrack(audio, track, position, 9);
-  audio.playBroadcastBeat({ id: track.id, speechPath: track.path, startMs: position, audioCueIds: [] });
+  playSounds = undefined;
+  if (scene.value !== 'draft') {
+    playSounds = storySoundTrack(audio, track, position, 9);
+    audio.playBroadcastBeat({ id: track.id, speechPath: track.path, startMs: position, audioCueIds: [] });
+  }
   running = true;
   toggle.textContent = 'Pause';
 }
@@ -130,8 +141,13 @@ function jump(n: number) {
 let repaintUntil = 0;
 function load(shot = 0) {
   pause();
-  track = sceneTrack(scene.value, voice.value === 'world' ? undefined : (voice.value as CampaignCommandId));
-  shots = timedPictures(track);
+  if (scene.value === 'draft') {
+    ({ track, shots } = draft);
+    production.prime(track, shots, 0);
+  } else {
+    track = sceneTrack(scene.value, voice.value === 'world' ? undefined : (voice.value as CampaignCommandId));
+    shots = timedPictures(track);
+  }
   take.textContent = '';
   seek.max = String(track.durationMs);
   jump(shots[shot] ? shot : 0);
@@ -141,7 +157,8 @@ function load(shot = 0) {
 }
 function choose(shot = 0) {
   const prev = voice.value || initial.get('voice');
-  const keys = Object.keys(recordings[scene.value as keyof typeof recordings].recordings);
+  const keys =
+    scene.value === 'draft' ? ['silent'] : Object.keys(recordings[scene.value as keyof typeof recordings].recordings);
   voice.replaceChildren(...keys.map((id) => new Option(pretty(id), id)));
   if (prev && keys.includes(prev)) voice.value = prev;
   voice.disabled = keys.length === 1;
@@ -150,14 +167,14 @@ function choose(shot = 0) {
 function advance(now: number) {
   if (!running && now < repaintUntil) draw();
   if (running) {
-    position = Math.min(
-      track.durationMs + 900,
-      position + timeline.advance(audio, position, track.durationMs + 900, last ? Math.min(250, now - last) : 0)
-    );
+    const silent = scene.value === 'draft';
+    const end = track.durationMs + (silent ? 0 : 900);
+    const elapsed = last ? Math.min(250, now - last) : 0;
+    position = Math.min(end, position + timeline.advance(silent ? null : audio, position, end, elapsed));
     last = now;
-    playSounds(position);
+    playSounds?.(position);
     draw();
-    if (position >= track.durationMs + 900) {
+    if (position >= end) {
       const part = opening.indexOf(scene.value as keyof typeof recordings);
       if (part >= 0 && part + 1 < opening.length) {
         scene.value = opening[part + 1];
@@ -169,6 +186,47 @@ function advance(now: number) {
   requestAnimationFrame(advance);
 }
 choose(Number(initial.get('shot') ?? 1) - 1);
+button('edit').disabled = false;
+button('edit').onclick = () => {
+  pause();
+  editor.showModal();
+};
+file.onchange = async () => {
+  const selected = file.files?.[0];
+  if (!selected) return;
+  try {
+    source.value = await selected.text();
+    problem.value = '';
+  } catch {
+    problem.value = 'Could not read that file.';
+  }
+  file.value = '';
+};
+function readDraft() {
+  problem.value = '';
+  try {
+    return compileShotList(source.value);
+  } catch (error) {
+    problem.value = error instanceof Error ? error.message : 'Invalid shot list.';
+  }
+}
+button('preview').onclick = () => {
+  const list = readDraft();
+  if (!list) return;
+  draft = list;
+  scene.value = 'draft';
+  choose();
+  editor.close();
+  play();
+};
+button('export').onclick = () => {
+  if (!readDraft()) return;
+  const anchor = document.createElement('a');
+  anchor.href = URL.createObjectURL(new Blob([source.value], { type: 'application/json' }));
+  anchor.download = 'shot-list.json';
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+};
 toggle.disabled = false;
 toggle.onclick = () => (running ? pause() : play());
 scene.onchange = () => choose();

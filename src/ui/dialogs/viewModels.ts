@@ -50,7 +50,7 @@ import {
   type SiegePersonalBestStore,
 } from '../matchHistory.js';
 import { deriveMonolithSiegeSplit, swapMonolithSlotRoles } from '../../net/netSync.js';
-import { type CampaignLaunchRequest, type CampaignProfileStorageLike } from '../frontCampaign.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike } from '../frontCampaign.js';
 import { buildStepper, formatShortFaction, getFactionBriefData } from '../frontCommanders.js';
 import { parseSeedValue } from '../skirmishSetupStore.js';
 import { type LobbyGameMode } from '../lobbyModeBriefs.js';

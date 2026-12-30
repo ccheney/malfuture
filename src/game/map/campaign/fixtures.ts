@@ -6,13 +6,8 @@
  *  - Negative validation fixture: `INACCESSIBLE_PICKUP_FIXTURE_SPEC` (sealed mandatory pickup)
  */
 
-import { getCampaignMission } from '../../campaign/catalog.js';
-import {
-  SURVEY_GRID_COORDS,
-  type CampaignMissionId,
-  type SurveyGrid,
-  type SurveyGridCoord,
-} from '../../campaign/types.js';
+import { missionSurveys } from '../../campaign/missionSurveys.js';
+import { SURVEY_GRID_COORDS, createSurveyGrid, type SurveyGrid, type SurveyGridCoord } from '../../campaign/types.js';
 import type { CampaignCellBlockerSpec, CampaignCellSpec, CampaignCellSurface, CampaignMapSpec } from './types.js';
 
 interface CompactCellOverride {
@@ -25,14 +20,6 @@ interface CompactCellOverride {
   readonly tags?: readonly string[];
   readonly blockers?: readonly CampaignCellBlockerSpec[];
   readonly props?: CampaignCellSpec['props'];
-}
-
-function missionGridOrThrow(missionId: CampaignMissionId): SurveyGrid {
-  const mission = getCampaignMission(missionId);
-  if (!mission) {
-    throw new Error(`Campaign catalog missing mission "${missionId}".`);
-  }
-  return mission.map.grid;
 }
 
 function buildSurveyCells(
@@ -92,7 +79,7 @@ export const NARROW_STREET_CAMPAIGN_SPEC: CampaignMapSpec = {
     ],
   },
   cells: buildSurveyCells(
-    missionGridOrThrow('glassbone-01'),
+    createSurveyGrid(missionSurveys['glassbone-01'].gridRows),
     { surface: 'street', elevation: 0.24, buildable: false },
     {
       A1: {
@@ -478,7 +465,7 @@ export const FLOODED_HARBOR_CAMPAIGN_SPEC: CampaignMapSpec = {
     ],
   },
   cells: buildSurveyCells(
-    missionGridOrThrow('aurelia-01'),
+    createSurveyGrid(missionSurveys['aurelia-01'].gridRows),
     { surface: 'deep_water', elevation: -0.88, buildable: false },
     {
       A1: { surface: 'cliff', elevation: 2.0, buildable: false, noBuildReason: 'harbor_seawall' },
@@ -748,7 +735,7 @@ export const NIGHT_PHARMACY_BASE_CAMPAIGN_SPEC: CampaignMapSpec = {
     ],
   },
   cells: buildSurveyCells(
-    missionGridOrThrow('glassbone-02'),
+    createSurveyGrid(missionSurveys['glassbone-02'].gridRows),
     { surface: 'courtyard', elevation: 0.24, buildable: false },
     {
       A1: { surface: 'dirt', elevation: 1.5, buildable: false },

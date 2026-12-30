@@ -442,7 +442,7 @@ test('later parts: every script and language file the game loads later is asked 
   }
   assert.equal(found, 6);
   const languages = sources['../src/i18n/index.ts'];
-  assert.match(languages, /keepTrying\(loader\)/);
+  assert.match(sources['../src/i18n/campaignArchive.ts'], /keepTrying\(loader\)/);
   assert.match(languages, /keepTrying\(localeJsonLoaders\[k\]\)/);
   assert.match(sources['../src/game/storageManager.ts'], /keepTrying\(\(\) => this\._startWorker\(\), 2\)/);
 });

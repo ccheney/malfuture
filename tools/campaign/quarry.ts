@@ -18,10 +18,11 @@ function battery({ sim, wait }: Pilot) {
     }
     const obstacle = sim.buildingById.get(target);
     if (!obstacle) continue;
-    if (!sim.getTeamFog(0).isWorldVisible(obstacle.x, obstacle.z)) {
+    const visible = () => !!sim.getTeamFog(0).isWorldVisible?.(obstacle.x, obstacle.z);
+    if (!visible()) {
       wait(() => sim.teams[0].powerCooldowns.recon_sweep <= 0, 1100);
       sim.castPower(0, 'recon_sweep', obstacle.x, obstacle.z);
-      wait(() => sim.getTeamFog(0).isWorldVisible(obstacle.x, obstacle.z), 40);
+      wait(visible, 40);
     }
     sim.issueAttack(gun.id, target);
     wait(() => obstacle.hp <= 0, 760);

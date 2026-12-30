@@ -8,7 +8,6 @@ import {
 } from '../game/campaign/checkpoints.js';
 import {
   createFreshCampaignProfileStore,
-  recordWorldPrologue,
   startCampaignRun,
   updateActiveRunCheckpoint,
   type CampaignProfileStore,
@@ -93,9 +92,6 @@ export class WarProgress {
       }
       writeTransientCampaign(this.storage, store, this.persisted);
     });
-  }
-  rememberPrologue() {
-    if (this.store) this.commit(recordWorldPrologue(this.store, 'complete', timestamp()));
   }
   prepare(id: CampaignHomeVisitId, choice: WarHomeChoice) {
     if (this.store) this.commit(chooseWarHome(this.store, id, choice, timestamp()));

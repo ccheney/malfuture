@@ -12,6 +12,7 @@
   text-align: left;
   letter-spacing: normal;
   text-transform: none;
+  overflow-wrap: anywhere;
   pointer-events: auto;
   contain: layout style;
 }
@@ -330,14 +331,11 @@
   text-transform: uppercase;
   letter-spacing: -0.035em;
 }
-.dwd-synopsis {
-  max-width: 53ch;
-  display: flex;
-  align-items: start;
-  flex-wrap: wrap;
-  gap: 8px;
+.dwd-headline .dwd-action {
+  justify-self: start;
 }
-.dwd-synopsis .dwd-copy {
+.dwd-headline .dwd-copy {
+  max-width: 53ch;
   color: #ecf3fc;
   font-size: clamp(16px, 1.25vw, 22px);
 }
@@ -563,6 +561,7 @@
   overscroll-behavior: contain;
 }
 .dwd-record-head {
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -587,8 +586,7 @@
   padding: 10px 0;
   border-top: 1px solid var(--dw-seam);
 }
-.dwd-take .dwd-label,
-.dwd-play {
+.dwd-take .dwd-label {
   color: var(--dw-amber);
 }
 .dwd-muted {
@@ -666,6 +664,10 @@
 .dwh-evidence .dwd-label {
   color: var(--dw-amber);
 }
+.dwh-evidence .dwd-choice-title {
+  display: block;
+  margin: 5px 0;
+}
 .dwh .dwd-action[data-visited='true'] {
   border-color: #bef69f70;
 }
@@ -734,7 +736,7 @@
   .dwd-detail {
     padding: 20px;
   }
-  .dwd-synopsis .dwd-copy {
+  .dwd-headline .dwd-copy {
     font-size: 15px;
   }
   .dwd .dwd-command {
@@ -871,6 +873,9 @@
   .dwd-short {
     position: relative;
     font-size: clamp(10px, 2.75vw, 15px);
+    text-align: center;
+    text-wrap: balance;
+    word-break: break-all;
     padding-bottom: 5px;
     letter-spacing: -0.04em;
   }
@@ -883,7 +888,7 @@
     overflow: visible;
     padding: 4px;
   }
-  .dwd-synopsis .dwd-copy {
+  .dwd-headline .dwd-copy {
     font-size: 15px;
   }
   .dwd-detail {
@@ -891,9 +896,6 @@
   }
   .dwd .dwd-route {
     font-size: clamp(25px, 7vw, 38px);
-  }
-  .dwd-synopsis {
-    max-width: 52ch;
   }
   .dwd .dwd-op {
     font-size: 24px;
@@ -944,6 +946,9 @@
     grid-row: 1;
     justify-content: center;
     min-width: 0;
+  }
+  .dwd-extra:empty {
+    display: none;
   }
   .dwd-extra .dwd-action {
     flex: auto;
@@ -1025,7 +1030,6 @@
   }
   .dwd-short {
     font-size: clamp(9px, 2.75vw, 10px);
-    white-space: nowrap;
     letter-spacing: -0.055em;
   }
 }
@@ -1051,6 +1055,7 @@
   flex-direction: column;
   flex: 1 1 100%;
   min-width: 0;
+  overflow-wrap: anywhere;
   gap: 10px;
 }
 .dw-preview-scene {

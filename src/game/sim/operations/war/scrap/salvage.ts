@@ -121,7 +121,7 @@ export const doubleOrNothing: OperationScript = {
   },
   step(b) {
     if (!works(b, 'yard').length) return b.fail('The last yard fell. The field furnace has gone cold.');
-    if (!works(b, 'extractor').length) return b.fail('The field smelter was destroyed. The loan is called in.');
+    if (!works(b, 'extractor').length) return b.fail('Field smelter destroyed.');
     contest(b);
     towChain(b);
     const hauled = b.n('smelted');

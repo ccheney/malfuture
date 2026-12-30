@@ -229,7 +229,3 @@ html[data-housing] dialog:modal:not(#skirmish-dialog) {
 html[data-housing] .cataclysm-cinema-banner {
   margin-top: var(--safe-top);
 }
-
-html[data-housing] .campaign-archive-drawer {
-  margin-top: var(--ui-top);
-}

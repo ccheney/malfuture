@@ -4,9 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <base href="/" />
-    <title>The Last District · Screening room</title>
+    <title>MALFUTURE · Screening room</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="styles/hud.css" />
+    <link rel="stylesheet" href="tools/campaign/stage.css" />
     <style>
       body {
         display: grid;
@@ -57,6 +58,41 @@
         padding: 7px 10px;
         border-radius: 0;
         max-width: 43vw;
+      }
+      dialog {
+        box-sizing: border-box;
+        width: min(620px, 94vw);
+        padding: 22px;
+        color: inherit;
+        background: #081421;
+        border: 1px solid #44657a;
+      }
+      dialog::backdrop {
+        background: #03090dd9;
+      }
+      dialog form {
+        display: grid;
+        gap: 14px;
+      }
+      dialog h2 {
+        margin: 0;
+        font: 600 20px var(--font-display);
+      }
+      dialog textarea {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 12px;
+        resize: vertical;
+        color: #f0f7ff;
+        background: #03070b;
+        border: 1px solid #3a5166;
+        font: 14px/1.4 var(--font-mono);
+      }
+      #problem {
+        color: #ffb596;
+      }
+      #problem:empty {
+        display: none;
       }
       main {
         min-height: 240px;
@@ -130,10 +166,27 @@
   </head>
   <body>
     <header>
-      <h1><b>The Last District</b>Screening room</h1>
+      <h1><b>MALFUTURE</b>Screening room</h1>
+      <button class="bt" id="edit" disabled>Edit shot list</button>
       <label>Scene<select id="scene" aria-label="Scene"></select></label>
       <label>Performance<select id="voice" aria-label="Performance"></select></label>
     </header>
+    <dialog id="editor" aria-labelledby="draft-title">
+      <form method="dialog">
+        <h2 id="draft-title">Shot list</h2>
+        <label>Open a local shot list<input type="file" id="import" accept=".json,application/json" /></label>
+        <label>Draft<textarea rows="12" id="draft" spellcheck="false" aria-describedby="presets"></textarea></label>
+        <small id="presets"
+          >Use open, commit, radio, signal, close or a custom art name. Set durationMs in milliseconds.</small
+        >
+        <output role="alert" id="problem"></output>
+        <nav>
+          <button class="bt pr" type="button" id="preview">Preview</button>
+          <button class="bt" type="button" id="export">Save JSON</button>
+          <button class="bt" type="submit">Close</button>
+        </nav>
+      </form>
+    </dialog>
     <main>
       <canvas width="1600" height="900" aria-label="Live 3D scene"></canvas>
       <p id="line" role="status">Preparing the city…</p>

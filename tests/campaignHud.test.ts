@@ -1451,14 +1451,13 @@ test('unseen moving target leaks ZERO position, identity, marker, or sound capti
   }
 });
 
-test('campaignHud.css enforces #06121a on cyan fills, non-color markers, [hidden], reduced motion, responsive layout, and hud.css cascade order', () => {
+test('campaignHud.css enforces #06121a on cyan fills, non-color markers, [hidden], reduced motion, responsive layout, and authoring-only imports', () => {
   const hudCss = readFileSync(join(ROOT, 'styles/hud.css'), 'utf8');
-  const chudIdx = hudCss.indexOf("@import './hud/campaignHud.css';");
-  const respIdx = hudCss.indexOf("@import './hud/responsive.css';");
-  assert.ok(chudIdx > 0, 'styles/hud.css must import ./hud/campaignHud.css');
-  assert.ok(chudIdx < respIdx, 'campaignHud.css must be imported before responsive.css');
+  const stageCss = readFileSync(join(ROOT, 'tools/campaign/stage.css'), 'utf8');
+  assert.ok(!hudCss.includes('campaignHud.css'));
+  assert.ok(stageCss.includes('/styles/campaignHud.css'));
 
-  const css = readFileSync(join(ROOT, 'styles/hud/campaignHud.css'), 'utf8');
+  const css = readFileSync(join(ROOT, 'tools/campaign/styles/campaignHud.css'), 'utf8');
   assert.ok(css.includes('#06121a'), 'campaignHud.css must enforce #06121a foreground ink on cyan fills');
   assert.ok(
     css.includes('display: none !important;'),

@@ -5,7 +5,7 @@ import { pentadCity, framePentad, pentadShot, platformShot } from '../src/engine
 import { stagePentadTraffic } from '../src/engine/render/pentadTraffic.js';
 import type { RenderMapLike } from '../src/engine/render/programsAndBuffers.js';
 import { generateMap } from '../src/game/mapGen.js';
-import { openPentad } from '../src/ui/pentadOpening.js';
+import { openPentad } from '../tools/campaign/pentadStage.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
 const home = { x: 270, z: 300, yaw: Math.PI / 4, height: 48 };
@@ -55,6 +55,14 @@ it('can pause, replay or skip the launch without a sound device, then restores t
       reducedMotion: false,
       map: { id: 'pentad_concourse' },
       volumes: {},
+      clips: ['platform', 'lift'].map((id) => ({
+        id,
+        path: '',
+        durationMs: id === 'lift' ? 30800 : 9000,
+        chimeAtMs: 0,
+        knockAtMs: 0,
+        cues: [],
+      })),
       complete,
     });
     const press = (label: string) => document.querySelector<HTMLButtonElement>('.cb-btn-' + label)!.click();

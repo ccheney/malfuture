@@ -72,14 +72,14 @@ export const returnFire = finalBattle({
         cell: 'E5',
         condition: controls,
         reason: 'Take range controls',
-        cost: 'Drive the flagship back through its own fleet.',
+        cost: 'Return fire on the flagship and its air cover.',
       },
       B: {
         label: 'Drop the arsenal',
         cell: 'D4',
         condition: hinges === 2,
         reason: 'Cut both hinges',
-        cost: 'Bury the brood and sever Triad from orbit.',
+        cost: 'Drop the arsenal on the brood at A4.',
       },
       pressure: countdown
         ? 'Flagship firing in ' + seconds(b.n('clock:pass'))
@@ -168,20 +168,20 @@ export const deadAir = finalBattle({
         cell: 'C1',
         condition: stable,
         reason: 'Seize or refit receiver',
-        cost: 'Keep the receiver and inherit the targeting lists.',
+        cost: 'Keep the receiver. Destroy the Ironbloom rail gun.',
       },
       B: {
         label: 'Sever the receiver',
         cell: 'C1',
         condition: west && east,
         reason: 'Take both fire controls',
-        cost: 'Crush the archive and erase every courier inside.',
+        cost: 'Destroy the receiver and both fire controls.',
       },
       pressure:
         c.owner === 2
           ? 'Auditor on the return line. Cut power at E5.'
           : original
-            ? 'The original turned Ironbloom against the Index.'
+            ? 'Ironbloom fire targets the Index receiver.'
             : forged
               ? 'The forgery diverted the opening salvo.'
               : 'Both batteries range the hospital.',

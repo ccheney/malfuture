@@ -1,6 +1,4 @@
 import { warSurvey } from './warSurvey.js';
-import { playWarFilm } from './deadWeightFilms.js';
-import { createWarFilmAudio } from '../engine/campaign/warSound.js';
 import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
 import {
   deskOperation as operationFor,
@@ -9,7 +7,6 @@ import {
   warCommand,
 } from '../i18n/deadWeight.js';
 import { type WarOperation } from '../game/campaign/deadWeight/book.js';
-import type { WarFilmRequest } from '../game/campaign/deadWeight/filmReels.js';
 import { type WarVisit } from '../game/campaign/deadWeight/preparations.js';
 import {
   chooseWarHome,
@@ -56,15 +53,11 @@ import {
   formatCampaignDifficultyLabel,
   mapGamepadStateToCampaignAction,
   type CampaignControllerAction,
-  type CampaignLaunchRequest,
-  type CampaignProfileStorageLike,
-  type FrontCampaignCallbacks,
-} from './frontCampaign.js';
+} from './campaignMenuShared.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike, FrontCampaignCallbacks } from './frontCampaign.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { portraitUrl } from './holoPortrait.js';
-import { prefersReducedMotion } from './introSettings.js';
 import { disposeDom, listenerOptions } from './lifetime.js';
-import { loadStoredSettings } from './settingsStore.js';
 
 type DeskLayer = 'archive' | 'reset' | 'replace' | 'briefing';
 type DeskOpen = { returnFocusTo?: HTMLElement | null; selectedCommandId?: CampaignCommandId };
@@ -87,7 +80,7 @@ export class DeadWeightDesk {
   );
   readonly btnReplayToggle = action(
     this,
-    word('openArchive'),
+    word('records'),
     () => this.toggleReplayDrawer(true),
     'dwd-action',
     'btn-campaign-archive'
@@ -124,8 +117,6 @@ export class DeadWeightDesk {
   private layerScope = {};
   private previousFocus: HTMLElement | null = null;
   private caller: HTMLElement | null = null;
-  private stopFilm: (() => void) | null = null;
-  private filmToken = 0;
   private busy = false;
   private opening: { command?: CampaignCommandId } | null = null;
   private transient = false;
@@ -341,10 +332,6 @@ export class DeadWeightDesk {
   close(options: { restoreFocus?: boolean } = {}) {
     ++this.generation;
     this.opening = null;
-    ++this.filmToken;
-    this.stopFilm?.();
-    this.stopFilm = null;
-    this.frame.inert = this.modal.inert = false;
     this.dismissLayer(false);
     this.cancelPad();
     this.root.hidden = true;
@@ -462,7 +449,6 @@ export class DeadWeightDesk {
     const op = this.op;
     const profile = this.profile;
     const run = profile.activeRun;
-    const route = warCommand(this.command);
     const accent = FACTION_BRIEF_META[this.command];
     this.root.style.setProperty('--dwd-color', accent.color);
     this.root.style.setProperty('--dwd-accent', accent.secondary);
@@ -494,7 +480,7 @@ export class DeadWeightDesk {
       b.dataset.won = String(completed);
       b.disabled = !unlocked;
       b.title = unlocked ? m.title : word('locked');
-      b.setAttribute('aria-label', [word('chapter'), m.index, b.title, completed ? word('completed') : ''].join(' '));
+      b.setAttribute('aria-label', [word('operation'), m.index, b.title, completed ? word('completed') : ''].join(' '));
       b.setAttribute('aria-pressed', String(op.id === m.id));
       b.tabIndex = op.id === m.id ? 0 : -1;
       b.addEventListener(
@@ -511,10 +497,8 @@ export class DeadWeightDesk {
     this.chapterRail.replaceChildren(...chapters);
     this.detail.style.setProperty('--dwd-art', campaignBackdrop(this.command));
     const top = node('div', 'dwd-headline');
-    top.append(tag(faction(this.command)), node('h1', 'dwd-route', route.title));
+    top.append(tag(word('operation') + ' ' + num(op.index) + ' / 09'), node('h1', 'dwd-route', faction(this.command)));
     const lead = node('div', 'dwd-caption');
-    const act = Math.floor((op.index - 1) / 3);
-    const intro = node('div', 'dwd-synopsis');
     const previous = preceding(profile, op.index);
     const migrated = !!this.data.legacyCampaign && profile.unlockedMissionIds.length > 1;
     const gap = op.index > 1 && !previous;
@@ -525,18 +509,16 @@ export class DeadWeightDesk {
         this.selectChapter(last as CampaignMissionIndex)
       );
       jump.dataset.warJump = String(last);
-      intro.append(node('p', 'dwd-copy', previousRun ? word('oldSave') : word('oldStart')), jump);
-    } else {
-      const copy = op.index === 1 ? route.intro : op.situation;
-      intro.append(node('p', 'dwd-copy', copy));
-      if (gap) {
-        const jump = action(scope, word('beginAgain'), () => this.selectChapter(1));
-        intro.append(tag(word('noBonus')), jump);
-      }
+      top.append(node('p', 'dwd-copy', previousRun ? word('oldSave') : word('oldStart')), jump);
+    } else if (gap) {
+      const jump = action(scope, word('beginAgain'), () => this.selectChapter(1));
+      top.append(tag(word('noBonus')), jump);
     }
-    top.append(intro);
-    const time = [word('day') + ' ' + num(op.day), op.location, op.battle];
-    lead.append(tag(time.join('   /   ')), node('h2', 'dwd-op', op.title), node('p', 'dwd-objective', op.objective));
+    lead.append(
+      tag(op.location + '   /   ' + op.battle),
+      node('h2', 'dwd-op', op.title),
+      node('p', 'dwd-objective', op.objective)
+    );
     this.detail.replaceChildren(top, lead);
     const branch = previous?.replay;
     const current = warHistory(profile, op.index);
@@ -553,22 +535,13 @@ export class DeadWeightDesk {
           this.selectChapter((op.index + 1) as CampaignMissionIndex, true)
         )
       );
-    } else {
-      const prologue = action(
-        scope,
-        '▶  ' + word('prologue'),
-        () => void this.playFilm({ id: commands[0].id, phase: 'prologue' }, prologue),
-        'dwd-action dwd-quiet',
-        'btn-war-prologue'
-      );
-      this.extra.append(prologue);
     }
     if (hasWarAccess(this.data, this.command)) {
       const skirmish = action(scope, word('fifthClaim'), () => this.pentad(), 'dwd-action', 'btn-war-pentad');
       skirmish.title = word('skirmish') + ' · ' + word('noStory');
       this.extra.append(skirmish);
     }
-    this.side.replaceChildren(tag(word('act') + ' ' + (act + 1) + '   /   ' + route.acts[act]));
+    this.side.replaceChildren(tag([warMode(op.mode), op.enemies.map(faction).join(' + ')].join('   /   ')));
     const visit = homeForChapter(this.command, op.index);
     const district = visit && profile.homeVisitStates[visit.id] !== 'locked' ? visit : undefined;
     if (branch) {
@@ -618,7 +591,6 @@ export class DeadWeightDesk {
 
   private plans(op: WarOperation) {
     const body = node('div', 'dwd-plans');
-    body.append(tag([warMode(op.mode), op.enemies.map(faction).join(' + ')].join('   /   ')));
     for (const key of ['A', 'B'] as const) {
       const plan = node('div', 'dwd-plan');
       plan.append(node('b', 'dwd-letter', key), node('p', 'dwd-copy', op.plans[key]));
@@ -639,7 +611,6 @@ export class DeadWeightDesk {
     );
     this.side.append(
       node('h3', 'dwd-district', visit.district),
-      tag(visit.title),
       call,
       refit(scope, this.profile, visit, (choice) => {
         const store = chooseWarHome(this.data, visit.id, choice, this.now());
@@ -802,14 +773,13 @@ export class DeadWeightDesk {
   }
 
   private archive(tab: WarArchiveTab) {
-    const box = this.openLayer('archive', word('openArchive'), this.btnReplayToggle);
+    const box = this.openLayer('archive', word('records'), this.btnReplayToggle);
     const view = buildWarArchive({
       scope: this.layerScope,
       store: this.data,
       command: this.command,
       tab,
       onTab: (next) => this.archive(next),
-      onFilm: (req, trigger) => void this.playFilm(req, trigger),
       onSelect: (op, fork) => {
         this.dismissLayer(false);
         this.command = op.commandId;
@@ -850,39 +820,8 @@ export class DeadWeightDesk {
     await pending;
   }
 
-  private playFilm(request: WarFilmRequest, trigger: HTMLButtonElement) {
-    if (this.stopFilm) return;
-    const token = ++this.filmToken;
-    const finish = () => {
-      if (token !== this.filmToken) return;
-      this.stopFilm = null;
-      this.frame.inert = !!this.layer;
-      this.modal.inert = false;
-      trigger.focus();
-    };
-    this.frame.inert = this.modal.inert = true;
-    this.stopFilm = () => {};
-    try {
-      const settings = loadStoredSettings();
-      const volume = () => (settings.sfxMuted ? 0 : settings.masterVol * settings.sfxVol);
-      const voice = () => (settings.voicesDisabled ? 0 : volume());
-      this.stopFilm = playWarFilm(this.root, {
-        ...request,
-        ...createWarFilmAudio(voice, volume),
-        reducedMotion:
-          settings.reducedMotionMode === 'auto' ? prefersReducedMotion() : settings.reducedMotionMode === 'on',
-        onFinish: finish,
-        onBack: finish,
-      });
-    } catch {
-      if (token !== this.filmToken) return;
-      finish();
-      trigger.textContent = word('playError');
-    }
-  }
-
   private onKey(event: KeyboardEvent) {
-    if (!this.isOpen || this.stopFilm) return;
+    if (!this.isOpen) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -904,14 +843,6 @@ export class DeadWeightDesk {
   }
 
   handleBackAction() {
-    if (this.stopFilm) {
-      ++this.filmToken;
-      this.stopFilm();
-      this.stopFilm = null;
-      this.frame.inert = !!this.layer;
-      this.modal.inert = false;
-      return;
-    }
     if (this.layer) this.dismissLayer();
     else this.close({ restoreFocus: true });
   }
@@ -927,7 +858,7 @@ export class DeadWeightDesk {
       this.handleBackAction();
       return;
     }
-    if (this.busy || this.stopFilm) return;
+    if (this.busy) return;
     const active = document.activeElement as HTMLButtonElement | null;
     const onCommand = !!active?.dataset?.campaignCommand;
     if (

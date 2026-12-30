@@ -1,9 +1,8 @@
 import { recordDispatch } from '../../../campaign/deadWeight/dispatchLog.js';
-import { LINES } from '../../../campaign/deadWeight/lines.js';
+import { fieldLine, LINES } from '../../../campaign/deadWeight/lines.js';
 import type { Battle } from './battle.js';
 
-// A line earned on the ground moves out of the victory reel. Conversations
-// about recovered evidence and outcomes stay in the film until they are true.
+// Transmit only when the corresponding combat event actually happens.
 function lifetime(b: Battle) {
   switch (b.op.code) {
     case 'I1':
@@ -88,9 +87,9 @@ export function fieldRadio(b: Battle) {
   if (b.ended) return;
   if (b.op.code === 'I2') return hotMetalRelay(b);
   if (b.flag('air') || b.now < 3 || !lifetime(b)) return;
-  const alt = b.op.code === 'I8' && b.past('I5', 'shelter') ? LINES.saved : undefined;
-  const voice = alt?.id ?? 'dw-radio-' + b.op.code;
-  recordDispatch(b.rt, { at: b.now, voice, message: alt?.text ?? b.op.radio.line });
-  b.set('air', voice);
+  const line = b.op.code === 'I8' && b.past('I5', 'shelter') ? LINES.saved : fieldLine('dw-radio-' + b.op.code);
+  if (!line) return;
+  recordDispatch(b.rt, { at: b.now, voice: line.id, message: line.text });
+  b.set('air', line.id);
   b.set('airTime', b.now);
 }

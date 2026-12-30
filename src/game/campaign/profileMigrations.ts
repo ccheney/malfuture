@@ -5,7 +5,7 @@
  * Pure deterministic module: zero DOM, storage, fs, net, engine, i18n, or wall-clock access.
  */
 
-import { CAMPAIGN_CATALOG, getCampaignBroadcast, getCampaignHomeVisit, getCampaignMission } from './catalog.js';
+import { isProfileBroadcast, profileHomeVisit, profileMission } from './profileMetadata.js';
 import { readWarHistory, WAR_REVISION } from './deadWeight/history.js';
 import {
   DEFAULT_PROFILE_TIMESTAMP_ISO,
@@ -408,7 +408,7 @@ function sanitizeActiveRun(
   rawRun: unknown,
   fallbackDifficulty: CampaignDifficultyId,
   fallbackIso: string,
-  catalog: CampaignCatalog,
+  catalog: CampaignCatalog | undefined,
   diagnostics: CampaignProfileDiagnostic[]
 ): CampaignActiveRunMarker | null {
   if (rawRun === null || rawRun === undefined) return null;
@@ -453,10 +453,10 @@ function sanitizeActiveRun(
       chapterIndex = parseMissionIndexFromId(commandId, mid) ?? 1;
     }
   } else if (kind === 'home_visit') {
-    const visit = getCampaignHomeVisit(rawScenario, catalog);
+    const visit = profileHomeVisit(rawScenario, catalog);
     if (visit && visit.commandId === commandId) {
       scenarioId = visit.id;
-      const unlockM = getCampaignMission(visit.unlockedAfterMissionId, catalog);
+      const unlockM = profileMission(visit.unlockedAfterMissionId, catalog);
       chapterIndex = unlockM?.index ?? 1;
     }
   } else if (rawScenario === CAMPAIGN_ENDING_ID) {
@@ -497,7 +497,7 @@ function hydrateCommandRecord(
   commandId: CampaignCommandId,
   raw: unknown,
   nowIso: string,
-  catalog: CampaignCatalog,
+  catalog: CampaignCatalog | undefined,
   diagnostics: CampaignProfileDiagnostic[],
   inWar: boolean
 ): CampaignCommandProfileRecord {
@@ -627,7 +627,7 @@ function hydrateCommandRecord(
   const homeVisitStates: Record<string, CampaignHomeVisitRecordState> = {};
   const homeVisitRecords: Record<string, CampaignHomeVisitRecord> = {};
   for (const visitId of listCommandHomeVisitIds(commandId)) {
-    const visitDef = getCampaignHomeVisit(visitId, catalog);
+    const visitDef = profileHomeVisit(visitId, catalog);
     const visitIndex = Number(visitId.slice(-1)) as CampaignHomeVisitIndex;
     const rawRec = rawVisitRecs[visitId];
     const recObj = isRecord(rawRec) ? rawRec : null;
@@ -709,9 +709,7 @@ function hydrateCommandRecord(
   const rawBroadcasts = raw.viewedBroadcastIds ?? raw.broadcasts;
   const viewedBroadcastIds = Array.isArray(rawBroadcasts)
     ? dedupeStrings(
-        rawBroadcasts.filter(
-          (v): v is CampaignBroadcastId => typeof v === 'string' && Boolean(getCampaignBroadcast(v, catalog))
-        )
+        rawBroadcasts.filter((v): v is CampaignBroadcastId => typeof v === 'string' && isProfileBroadcast(v, catalog))
       )
     : [];
   const localStoryFlags = sanitizeStoryFlags(raw.localStoryFlags ?? raw.storyFlags ?? raw.flags);
@@ -808,7 +806,7 @@ function hydrateCommandRecord(
 function hydrateFullStore(
   rawStore: Record<string, unknown>,
   nowIso: string,
-  catalog: CampaignCatalog,
+  catalog: CampaignCatalog | undefined,
   diagnostics: CampaignProfileDiagnostic[],
   archive = false
 ): CampaignProfileStore {
@@ -926,7 +924,7 @@ interface SinglePayloadAttempt {
   readonly diagnostics: readonly CampaignProfileDiagnostic[];
 }
 
-function tryParseSinglePayload(raw: string, nowIso: string, catalog: CampaignCatalog): SinglePayloadAttempt {
+function tryParseSinglePayload(raw: string, nowIso: string, catalog?: CampaignCatalog): SinglePayloadAttempt {
   const diagnostics: CampaignProfileDiagnostic[] = [];
   let parsed: unknown;
   try {
@@ -1188,7 +1186,7 @@ export function parseAndMigrateCampaignProfiles(
   options: ParseCampaignProfilesOptions = {}
 ): CampaignProfileParseResult {
   const nowIso = normalizeIsoTimestamp(options.nowIso, DEFAULT_PROFILE_TIMESTAMP_ISO);
-  const catalog = options.catalog ?? CAMPAIGN_CATALOG;
+  const catalog = options.catalog;
   const markInterrupted = options.markInterruptedRuns !== false;
   const hasPrimary = typeof rawPrimary === 'string' && rawPrimary.trim().length > 0;
   const hasBackup = typeof options.rawBackup === 'string' && options.rawBackup.trim().length > 0;

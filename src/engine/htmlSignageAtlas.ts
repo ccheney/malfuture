@@ -1019,7 +1019,7 @@ function personalizeStreetDisplay(tiles: SignageTileDescriptor[], st: SignageSta
   if (st.homeTitle) {
     const brand = getLocalizedSignageBrand(st.dominantFaction);
     const civic = tiles[2];
-    civic.kicker = t(`campaign.command.${st.dominantFaction}.home`, undefined, st.homeTitle).toUpperCase();
+    civic.kicker = t(`dw.${st.dominantFaction}.district`, undefined, st.homeTitle).toUpperCase();
     civic.title = t(`lore.faction.${st.dominantFaction}.short`, undefined, st.dominantFaction.toUpperCase());
     civic.sub = brand.slogan;
     if (st.dominantFaction === 'rustborn') civic.posterUrl = './assets/posters/poster_salvage_depot.png';

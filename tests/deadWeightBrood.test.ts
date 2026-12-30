@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { aliveBed, erupt, scorch } from '../src/game/sim/operations/war/brood/colony.js';
 import { advance, battle, order, runTrial, type Orders } from '../tools/deadWeightTrial.js';
@@ -88,6 +89,12 @@ test('C8 waiting for two spotted engines makes one market salvo hit both', () =>
   });
   assert.ok(first > 0 && second > first);
   assert.equal(b.flag('plan:C8'), 'A');
+  assert.deepEqual(
+    readFieldLog(b.rt)
+      .filter((e) => e.voice === 'dw-echo')
+      .map((e) => e.cell),
+    ['D4']
+  );
   assert.ok(!b.unit('bore') && !b.unit('cutter'));
 }, 20000);
 

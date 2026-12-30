@@ -1,11 +1,10 @@
-import { homeMapForVisit } from '../../campaign/content/homeMaps.js';
 import { visitForId } from '../../campaign/deadWeight/preparations.js';
-import { resolveAuthoredCampaignMapSpec } from '../../campaign/content/index.js';
 import type { WarOperation } from '../../campaign/deadWeight/book.js';
 import { departure } from '../../campaign/deadWeight/scenario.js';
 import { SURVEY_GRID_COORDS, type CampaignHomeVisitId, type SurveyGridCoord as Cell } from '../../campaign/types.js';
 import { warEnemyBases, warEnemyOrigins, warEnemyLanes } from '../../sim/operations/warEnemy/orders.js';
 import { loadCampaignMap } from './loader.js';
+import { battlefield, district } from './surveys/index.js';
 import type {
   CampaignMapSpec,
   CampaignCellSpec,
@@ -148,11 +147,9 @@ function ore(op: WarOperation, origin: Cell): CampaignStarterDepositSpec[] {
   return deposits;
 }
 
-// Keep the district's skyline, play bounds, landmarks and weather. Re-cut combat
-// approaches and remove old passenger routes, forbidden work zones and cargo pins.
-export function warMapSpec(op: WarOperation): CampaignMapSpec {
-  const original = resolveAuthoredCampaignMapSpec(op.id);
-  if (!original) throw new Error('Missing survey for ' + op.id);
+// Keep the district's skyline, play bounds, landmarks and weather.
+// The operation determines the combat lanes, bases and objective sites.
+export function warMapSpec(op: WarOperation, original = battlefield(op)): CampaignMapSpec {
   const origin = departure(op);
   const fronts = warEnemyOrigins(op);
   const blocked = new Set(hardCover[op.code] ?? []);
@@ -253,12 +250,11 @@ export function loadWarMap(op: WarOperation, seed: number): CampaignGameMap {
   return loadCampaignMap(warMapSpec(op), { seed });
 }
 
-// A district keeps its architecture. Only this visit's evidence is an
-// interaction target, even when the player returns through the archive.
-export function warHomeMapSpec(id: CampaignHomeVisitId): CampaignMapSpec {
+// A district keeps its architecture. Only the current visit's sites are targets.
+export function warHomeMapSpec(id: CampaignHomeVisitId, survey?: CampaignMapSpec): CampaignMapSpec {
   const visit = visitForId(id);
   if (!visit) throw new Error('Unknown district ' + id);
-  const terrain = homeMapForVisit(id);
+  const terrain = survey ?? district(visit);
   const cells = { ...terrain.cells };
   for (const coord of SURVEY_GRID_COORDS) {
     const cell = cells[coord];

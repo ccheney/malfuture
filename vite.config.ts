@@ -39,10 +39,14 @@ export function shouldCopyStaticAsset(
   if (name.endsWith('provenance.json')) return false;
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
-  // The previous campaign's stills remain available to older web clients.
-  // The desktop archive only reads the record. Shipping this extra 460 MiB
-  // also exceeds the object-file limit when Rust embeds the offline game.
-  if ((desktop || bundleLocale) && parts[0] === 'campaign' && parts[1] === 'broadcasts') return false;
+  // The screening tools read the archived art, narration and score from
+  // the source tree. No shipped game or asset version index uses those files.
+  if (
+    (parts[0] === 'campaign' && parts[1] === 'broadcasts') ||
+    ((parts[0] === 'music' || parts[0] === 'sfx') && parts[1] === 'campaign') ||
+    (parts[0] === 'sfx' && parts[1] === 'voices' && parts[3] === 'campaign')
+  )
+    return false;
   // Social preview images belong to the website. Desktop still needs all voices.
   if (desktop && parts[0] === 'og') return false;
   if (bundleLocale) {

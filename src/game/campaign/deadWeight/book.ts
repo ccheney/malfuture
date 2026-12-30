@@ -13,7 +13,6 @@ export interface WarOperation {
   readonly commandId: CampaignCommandId;
   readonly index: CampaignMissionIndex;
   readonly title: string;
-  readonly day: number;
   readonly location: string;
   readonly enemies: readonly CampaignCommandId[];
   readonly mode: WarMode;
@@ -23,15 +22,11 @@ export interface WarOperation {
   readonly plans: Readonly<Record<Plan, string>>;
   readonly stakes: string;
   readonly sectors: readonly WarSector[];
-  readonly radio: { readonly speaker: string; readonly line: string; readonly aftermath: string };
 }
 export interface WarCommand {
   readonly name: string;
   readonly title: string;
   readonly role: string;
-  readonly acts: readonly string[];
-  readonly intro: string;
-  readonly endings: Readonly<Record<Plan, { readonly title: string; readonly text: string }>>;
 }
 export const OPERATIONS: readonly WarOperation[] = chapters;
 export const COMMANDS: Readonly<Record<CampaignCommandId, WarCommand>> = commands;

@@ -10,17 +10,17 @@ import { listenerOptions } from './lifetime.js';
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
-import { COMMANDS, operationFor } from '../game/campaign/deadWeight/book.js';
 import { visitForId } from '../game/campaign/deadWeight/preparations.js';
 import { isCampaignCommandId } from '../game/campaign/profiles.js';
 import type { CampaignCommandId, CampaignHomeVisitId } from '../game/campaign/types.js';
 import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
-import { getLocalizedFactionName, getLocalizedMapName } from '../i18n/catalogFormat.js';
+import { getLocalizedMapName } from '../i18n/catalogFormat.js';
+import { deskOperation, localVisit, warCommand } from '../i18n/deadWeight.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 import { DeadWeightDesk } from './deadWeightDesk.js';
 import { campaignPreview } from './deadWeightDeskParts.js';
-import { type CampaignLaunchRequest, type CampaignProfileStorageLike } from './frontCampaign.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike } from './frontCampaign.js';
 import {
   FRONT_MENU_ACCENTS,
   FRONT_MENU_MODES,
@@ -36,7 +36,7 @@ export { FRONT_MENU_ACCENTS, FRONT_MENU_MODES };
 type MenuChoice = LobbyGameMode | 'guided' | 'campaign';
 export const TUTORIAL_SPOTLIGHT_KEY = 'malfuture.tutorialSpotlight.v1';
 export const CAMPAIGN_MENU_BRIEF_TAGLINE =
-  'Five armies fight over the Singularity Core. The fleet is falling. Chitin is eating through the bedrock. Whoever holds Pentad chooses where the weight lands.';
+  'Nine missions per faction. Replay a battle to try another plan and carry the result into the next mission.';
 const memory = createMemoryStorage();
 
 function shouldFeatureTutorial(): boolean {
@@ -230,12 +230,12 @@ function resolveActiveCampaignContinueMeta(
 ): { readonly commandLabel: string; readonly chapterLabel: string } | null {
   if (!runtime) return null;
   const scenarioId = String(runtime.scenarioId ?? runtime.definition?.id ?? '').trim();
-  const mission = scenarioId ? operationFor(scenarioId) : undefined;
+  const mission = scenarioId ? deskOperation(scenarioId) : undefined;
   const visit = !mission && scenarioId ? visitForId(scenarioId as CampaignHomeVisitId) : undefined;
   const rawCmd = mission?.commandId ?? visit?.commandId ?? runtime.definition?.commandId;
   const commandId: CampaignCommandId | null = isCampaignCommandId(rawCmd) ? rawCmd : null;
   const commandLabel = commandId
-    ? getLocalizedFactionName(commandId, COMMANDS[commandId].name).toUpperCase()
+    ? warCommand(commandId).name.toUpperCase()
     : t('uiFront.campaign.menuTitle', undefined, 'CAMPAIGN').toUpperCase();
 
   let chapterLabel: string;
@@ -246,7 +246,8 @@ function resolveActiveCampaignContinueMeta(
       `Chapter ${mission.index} · ${mission.title}`
     ).toUpperCase();
   } else if (visit) {
-    chapterLabel = `${visit.district.toUpperCase()} · ${visit.title.toUpperCase()}`;
+    const { district, title } = localVisit(visit);
+    chapterLabel = `${district.toUpperCase()} · ${title.toUpperCase()}`;
   } else if (runtime.definition?.title && runtime.definition.title.trim()) {
     chapterLabel = runtime.definition.title.trim().toUpperCase();
   } else {
@@ -610,7 +611,7 @@ export class FrontMenuController {
     }
     if (isCampaign) {
       if (this.briefKind) {
-        this.briefKind.textContent = t('uiFront.campaign.briefKind', undefined, 'STORY CAMPAIGN · 5 COMMANDS');
+        this.briefKind.textContent = t('uiFront.campaign.briefKind', undefined, 'CAMPAIGN · 5 FACTIONS');
       }
       if (this.briefName) {
         this.briefName.textContent = t('uiFront.campaign.title', undefined, 'DEAD WEIGHT');
@@ -622,7 +623,7 @@ export class FrontMenuController {
         this.briefPlayers.textContent = t('uiFront.campaign.briefPlayers', undefined, '1P SOLO');
       }
       if (this.briefMaps) {
-        this.briefMaps.textContent = t('uiFront.campaign.briefChapters', undefined, '45 MISSIONS · 15 HOME VISITS');
+        this.briefMaps.textContent = t('uiFront.campaign.briefChapters', undefined, '45 MISSIONS · 15 DISTRICT VISITS');
       }
       if (this.briefStrip && this.campaignDesk) {
         this.briefStrip.replaceChildren(

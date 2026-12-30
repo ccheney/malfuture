@@ -10,15 +10,24 @@
  * zero DOM, storage, fs, net, engine/render, ui, factionLore, or i18n imports.
  */
 
-import { operationFor } from '../deadWeight/book.js';
-import { FIELD_REVISION } from '../deadWeight/scenario.js';
-import { warMarkers } from '../deadWeight/fieldOrders.js';
+import { TILE_SIZE } from '../../../engine/math.js';
+import { bindMissionScript, type MarkerFog } from './missionScript.js';
+import { deployArchivedMission, stepArchivedMission } from '../../sim/archivedMissionRuntime.js';
+import { authoredDiscoveriesFor } from './authoredLookup.js';
+import {
+  isCampaignHomeVisitId,
+  objectiveDoneFlag,
+  resolveCampaignCellWorldCenter,
+  resolveEndingWhiteAndLatheCoords,
+  type CampaignWorldMarker,
+  type CampaignWorldMarkerTone,
+} from './fieldView.js';
+export * from './fieldView.js';
+export { registerAuthoredMissionDiscoveryLookup, type LiveAuthoredDiscoveryItem } from './authoredLookup.js';
 import { operationLosses } from './operationLosses.js';
-import { visitForId } from '../deadWeight/preparations.js';
 import { sideJobStory } from './sideJobStories.js';
 import { operationGoals } from '../../sim/operations/index.js';
 import { WATCHES, isDelivery, objectiveCoordVisitedFlag } from './fieldRules.js';
-import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
 import { CAMPAIGN_CATALOG, getCampaignHomeVisit } from '../catalog.js';
 import { getHomeOutingSpec, getWalkableHomeSpec, type CampaignHomeFavorEffect } from '../homes/index.js';
@@ -27,7 +36,6 @@ import {
   type CampaignCommandId,
   type CampaignHomeVisitId,
   type CampaignMissionDef,
-  type CampaignMissionId,
   type SurveyGridCoord,
   SURVEY_GRID_COORDS,
 } from '../types.js';
@@ -41,33 +49,7 @@ import type {
   CampaignSideJobRuntimeDef,
 } from './types.js';
 
-export type CampaignWorldMarkerTone = 'primary' | 'secondary' | 'side_job' | 'discovery' | 'extract';
-
-export interface CampaignWorldMarker {
-  /** Text before casing, resolved against the local HUD catalog. */
-  readonly sourceLabel?: string;
-  readonly evidenceKey?: string;
-  readonly id: string;
-  readonly coord: SurveyGridCoord;
-  readonly x: number;
-  readonly z: number;
-  readonly label: string;
-  readonly sublabel: string;
-  readonly tone: CampaignWorldMarkerTone;
-  /** Raise labels above tall mission structures so they remain clickable. */
-  readonly height?: number;
-  readonly urgent: boolean;
-}
-
-export function objectiveDoneFlag(objectiveId: string): string {
-  return `obj:${objectiveId}:done`;
-}
-
 export { objectiveCoordVisitedFlag };
-
-export function isCampaignHomeVisitId(scenarioId: string): boolean {
-  return scenarioId.includes(':home:') || /-visit-\d+$/.test(scenarioId);
-}
 
 function resolveHomeVisitTargetCoord(
   visitId: CampaignHomeVisitId,
@@ -88,34 +70,6 @@ function resolveEndingDockTarget(
   if (targets.length === 0) return null;
   const chosen = targets[targets.length - 1];
   return chosen ? { coord: chosen.coord, name: chosen.name } : null;
-}
-
-/**
- * True during zero-production / detachment-only campaign chapters (e.g. Chapter 1 and
- * walkable homes) where the player operates a small squad with no base economy, upkeep,
- * or skirmish worker-vs-combat selection split.
- */
-export function isCampaignDetachmentSelectionMode(sim: unknown): boolean {
-  const s = sim as {
-    campaignRuntime?: { definition?: { id?: string }; getFlag?(id: string): unknown } | null;
-    map?: { isCampaignMap?: boolean; campaign?: { starterBase?: unknown } } | null;
-  } | null;
-  if (!s?.campaignRuntime || !s.map?.isCampaignMap) return false;
-  const id = s.campaignRuntime.definition?.id ?? '';
-  if (s.campaignRuntime.getFlag?.('dw:revision') === FIELD_REVISION) return operationFor(id)?.mode === 'Detachment';
-  return !s.map.campaign?.starterBase || id === CAMPAIGN_ENDING_ID || isCampaignHomeVisitId(id);
-}
-
-export function resolveCampaignCellWorldCenter(
-  map: CampaignGameMap,
-  coord: SurveyGridCoord
-): { readonly x: number; readonly z: number } | null {
-  const cell = map.campaign?.cells?.[coord];
-  if (!cell) return null;
-  return {
-    x: (cell.center.tx + 0.5) * TILE_SIZE,
-    z: (cell.center.tz + 0.5) * TILE_SIZE,
-  };
 }
 
 function buildIronbloom01Discoveries(): CampaignDiscoveryDef[] {
@@ -150,28 +104,11 @@ function buildIronbloom01Discoveries(): CampaignDiscoveryDef[] {
   ];
 }
 
-export interface LiveAuthoredDiscoveryItem {
-  readonly id: string;
-  readonly coord: SurveyGridCoord;
-  readonly label: string;
-  readonly summary: string;
-}
-
-type AuthoredMissionDiscoveryLookup = (
-  missionId: CampaignMissionId
-) => readonly LiveAuthoredDiscoveryItem[] | null | undefined;
-
-let authoredMissionDiscoveryLookup: AuthoredMissionDiscoveryLookup | null = null;
-
-export function registerAuthoredMissionDiscoveryLookup(lookup: AuthoredMissionDiscoveryLookup): void {
-  authoredMissionDiscoveryLookup = lookup;
-}
-
 function buildAuthoredOrGenericDiscoveries(mission: CampaignMissionDef): CampaignDiscoveryDef[] {
   if (mission.id === 'ironbloom-01') {
     return buildIronbloom01Discoveries();
   }
-  const authoredDiscoveries = authoredMissionDiscoveryLookup?.(mission.id);
+  const authoredDiscoveries = authoredDiscoveriesFor(mission.id);
   if (authoredDiscoveries && authoredDiscoveries.length > 0) {
     return authoredDiscoveries.map((d) => ({
       id: d.id,
@@ -249,6 +186,14 @@ const CH2_BUILD_OBJECTIVE_IDS = new Set<string>([
 export interface BuildLiveCampaignScenarioOptions {
   readonly favorEffects?: readonly CampaignHomeFavorEffect[];
   readonly storyFlags?: Readonly<Record<string, boolean | string | number>>;
+}
+
+export function authoringScenario(definition: CampaignScenarioRuntimeDef) {
+  return bindMissionScript(definition, {
+    deploy: deployArchivedMission,
+    step: stepArchivedMission,
+    markers: archivedWorldMarkers,
+  });
 }
 
 export function buildLiveCampaignScenarioDef(
@@ -470,7 +415,7 @@ export function buildLiveCampaignScenarioDef(
     },
   };
 
-  return createRuntimeScenarioFromMission(mission, extensions);
+  return authoringScenario(createRuntimeScenarioFromMission(mission, extensions));
 }
 
 export function buildLiveHomeVisitScenarioDef(
@@ -495,7 +440,7 @@ export function buildLiveHomeVisitScenarioDef(
 
   const objectiveId = `${visitId}:obj:visit`;
   const completedFlag = `${visitId}:completed`;
-  return {
+  return authoringScenario({
     id: visitId,
     title,
     commandId,
@@ -549,7 +494,7 @@ export function buildLiveHomeVisitScenarioDef(
       },
       counters: {},
     },
-  };
+  });
 }
 
 export function buildLiveEndingScenarioDef(
@@ -565,7 +510,7 @@ export function buildLiveEndingScenarioDef(
     whiteLineCoord === latheCoord ? [whiteLineCoord] : [whiteLineCoord, latheCoord];
   const objectiveId = `${CAMPAIGN_ENDING_ID}:obj:dock`;
   const dockedFlag = `${CAMPAIGN_ENDING_ID}:docked`;
-  return {
+  return authoringScenario({
     id: CAMPAIGN_ENDING_ID,
     title: `${CAMPAIGN_CATALOG.ending.title} · ${road.roadName}`,
     commandId,
@@ -621,7 +566,7 @@ export function buildLiveEndingScenarioDef(
       },
       counters: {},
     },
-  };
+  });
 }
 
 function cellLabel(map: CampaignGameMap, coord: SurveyGridCoord): string {
@@ -629,28 +574,12 @@ function cellLabel(map: CampaignGameMap, coord: SurveyGridCoord): string {
   return (cell?.name || coord).toUpperCase();
 }
 
-export function resolveEndingWhiteAndLatheCoords(engine: CampaignScenarioEngine): {
-  readonly whiteCoord: SurveyGridCoord;
-  readonly latheCoord: SurveyGridCoord;
-} {
-  const flags = engine.getState().flags;
-  const whiteCoord =
-    (flags['ending:white_line_coord'] as SurveyGridCoord | undefined) ??
-    engine.definition.objectives[0]?.targetCoords?.[0] ??
-    'C3';
-  const latheCoord = (flags['ending:lathe_coord'] as SurveyGridCoord | undefined) ?? whiteCoord;
-  return { whiteCoord, latheCoord };
-}
-
-export function collectCampaignWorldMarkers(
+function archivedWorldMarkers(
   engine: CampaignScenarioEngine,
   map: CampaignGameMap,
-  fog?: { isWorldVisible?: (x: number, z: number) => boolean } | null
+  fog?: MarkerFog
 ): readonly CampaignWorldMarker[] {
   const state = engine.getState();
-  if (state.outcome !== 'running') return [];
-  if (state.flags['dw:revision']) return warMarkers(engine, map, fog);
-
   const markers: CampaignWorldMarker[] = [];
   const seenCoords = new Set<string>();
   const pushMarker = (
@@ -731,23 +660,6 @@ export function collectCampaignWorldMarkers(
       }
     }
 
-    return markers;
-  }
-
-  if (state.flags['dw:homeVisit']) {
-    const visit = visitForId(engine.definition.id as CampaignHomeVisitId);
-    visit?.evidence.forEach((spot, index) => {
-      if (!state.flags['dw:visited:' + spot.cell])
-        pushMarker(
-          'dw:site:' + spot.cell,
-          spot.cell,
-          spot.label,
-          spot.cell,
-          'secondary',
-          false,
-          'dw.' + visit.id + '.' + index + '.label'
-        );
-    });
     return markers;
   }
 

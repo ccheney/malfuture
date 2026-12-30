@@ -253,7 +253,9 @@ export class WarField {
     title.id = 'dwf-title';
     this.modal.setAttribute('aria-labelledby', title.id);
     text.append(
-      small(warCommand(op.commandId).name + '  /  ' + word('day') + ' ' + num(op.day) + '  /  ' + warMode(op.mode)),
+      small(
+        warCommand(op.commandId).name + '  /  ' + word('operation') + ' ' + num(op.index) + '  /  ' + warMode(op.mode)
+      ),
       title,
       node('p', 'dwf-objective', op.objective),
       node('p', 'dwf-copy', op.situation)
@@ -353,17 +355,15 @@ export class WarField {
     this.hide();
     this.overlay.hidden = false;
     this.modal.classList.add('is-result');
-    const op = this.op,
-      ending = op.index === 9 && won ? warCommand(op.commandId).endings[plan] : undefined;
-    const title = node('h1', 'dwf-title', ending?.title ?? op.title);
+    const op = this.op;
+    const title = node('h1', 'dwf-title', op.title);
     title.id = 'dwf-title';
     this.modal.setAttribute('aria-labelledby', title.id);
     this.modal.append(
-      small((won ? say('Victory') : say('Defeat')) + '  /  ' + op.location + '  /  ' + clock(elapsed)),
+      small((won ? say('Victory') + ' · ' + plan : say('Defeat')) + '  /  ' + op.location + '  /  ' + clock(elapsed)),
       title,
-      node('p', 'dwf-objective', won ? (ending?.text ?? op.radio.aftermath) : say(reason))
+      node('p', 'dwf-objective', won ? report || op.objective : say(reason))
     );
-    if (won && !ending && report) this.modal.append(node('p', 'dwf-copy', report));
     if (!won && this.current) this.modal.append(node('p', 'dwf-cost', this.current.metric));
     if (!saved) this.modal.append(node('p', 'dwf-cost', word('noSave')));
     if (!won) this.appendLog(this.modal);

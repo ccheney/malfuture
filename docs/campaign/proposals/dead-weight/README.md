@@ -2,7 +2,7 @@
 
 [Read the illustrated proposal](dead-weight.pdf) · [Explore the operation atlas](dead-weight-atlas.html)
 
-This is the original design treatment. See the [field guide](../../dead-weight/README.md) for the implemented rules, [battle tactics](../../dead-weight/operations.md) for the current routes and [verification](../../dead-weight/verification.md) for the playthrough results.
+This is the original design treatment. Its story and film plans are historical. The live game retains the missions and in-battle radio. See the [field guide](../../dead-weight/README.md) for the implemented rules, [battle tactics](../../dead-weight/operations.md) for the current routes and [verification](../../dead-weight/verification.md) for the playthrough results.
 
 The atlas opens offline in a browser. Spoilers for all five commands. Start with [the opening battle](#p30), [the train ambush](#p31) or [the five-army finale](#p37).
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, vi } from 'vite-plus/test';
+import { LINES, fieldLine } from '../src/game/campaign/deadWeight/lines.js';
 import { openWarStore, readTransientCampaign, recordWarVictory } from '../src/game/campaign/deadWeight/records.js';
 import { createFreshCampaignProfileStore } from '../src/game/campaign/profiles.js';
 import {
@@ -12,7 +13,7 @@ import type { CampaignLiveSimHandle } from '../src/ui/campaignSession.js';
 import { DeadWeightDesk } from '../src/ui/deadWeightDesk.js';
 import { missionRequest } from '../src/ui/deadWeightDeskModel.js';
 import { deskText } from '../src/ui/deadWeightDeskText.js';
-import * as films from '../src/ui/deadWeightFilms.js';
+import { WarField } from '../src/ui/warField.js';
 import { WarProgress } from '../src/ui/warProgress.js';
 import { createWarSession } from '../src/ui/warSession.js';
 import { advance, battle } from '../tools/deadWeightTrial.js';
@@ -50,6 +51,66 @@ function setup() {
   return { files, unreadable, adapter, storage, desk, session, fresh, existing, dispose };
 }
 
+test('deploy gives control immediately and nearby radio calls play in order across pauses', async () => {
+  const { storage, fresh, dispose } = setup();
+  const game = battle('I1');
+  const live = game.sim as unknown as CampaignLiveSimHandle;
+  const parent = document.createElement('div');
+  const voices: string[] = [];
+  const controller = createWarSession({
+    parentEl: parent,
+    storageManager: storage,
+    startCampaignMatch: () => live,
+    getSim: () => live,
+    closeFrontMenu: () => {},
+    openCampaignDesk: () => {},
+    setPaused: (value) => controller.setPaused(value),
+    issueFieldOrder: () => false,
+    voiceOutput(faction) {
+      voices.push(faction);
+      return undefined;
+    },
+  });
+  const caption = () => parent.querySelector('.dwf-caption')?.textContent;
+  const frames = (count: number) => {
+    for (let i = 0; i < count; i++) controller.syncFrame(live, 0.25);
+  };
+  try {
+    await controller.launch(missionRequest(fresh.commands.ironbloom, game.op));
+    assert.equal(controller.isOverlayBlockingInput(), true);
+    assert.equal(parent.querySelector('.dw-film'), null);
+    assert.deepEqual(voices, []);
+    parent.querySelector<HTMLButtonElement>('.chud-btn-deploy')!.click();
+    assert.equal(controller.isOverlayBlockingInput(), false);
+    advance(game, 0.2);
+    frames(1);
+    assert.match(caption()!, /Shoot the ones with the dishes/);
+    // Trigger a relay and a simultaneous imitation before the initial order ends.
+    game.say('B3', LINES.recall);
+    game.say('D3', LINES.echo);
+    game.cue('load');
+    frames(1);
+    controller.setPaused(true);
+    frames(32);
+    assert.deepEqual(voices, ['ironbloom']);
+    controller.setPaused(false);
+    frames(11);
+    assert.match(caption()!, /B3 · Foreman/);
+    frames(10);
+    assert.match(caption()!, /Tik/);
+    assert.deepEqual(voices, ['ironbloom', 'ironbloom', 'chitin']);
+    advance(game);
+    game.say('C4', fieldLine('dw-radio-G3')!);
+    frames(1);
+    controller.teardown();
+    frames(40);
+    assert.equal(voices.length, 3);
+  } finally {
+    controller.teardown();
+    dispose();
+  }
+});
+
 test('a failed read cannot replace a campaign with a blank profile or an older backup', async () => {
   const { files, unreadable, storage, desk, session, fresh, existing, dispose } = setup();
   try {
@@ -71,10 +132,12 @@ test('a failed read cannot replace a campaign with a blank profile or an older b
     await desk.open();
     await desk.setDifficulty('hard');
     desk.close();
-    await session.load();
+    const temp = await session.load();
     assert.ok(session.temporary);
     unreadable.clear();
-    session.rememberPrologue();
+    const game = battle('R1');
+    const request = missionRequest(temp.commands.rustborn, game.op);
+    session.victory(game.op, request, 'A', { 'dw:plan:R1': 'A' }, 40);
     await session.flush();
     assert.deepEqual(files, before);
     await desk.open({ selectedCommandId: 'ironbloom' });
@@ -125,13 +188,13 @@ test('a failed victory write after a 20 Hz checkpoint survives returning to the 
   }
 });
 
-for (const next of ['film', 'desk', 'restart'] as const) {
-  test(`a pending victory is committed before ${next} and cannot start a stale film`, async () => {
+for (const next of ['result', 'desk', 'restart'] as const) {
+  test(`a pending victory is committed before ${next} and cannot show stale results`, async () => {
     const { storage, adapter, session, dispose } = setup();
     const writing = Promise.withResolvers<void>();
     const allowWrite = Promise.withResolvers<void>();
     const returned = Promise.withResolvers<void>();
-    const film = vi.spyOn(films, 'playWarFilm').mockReturnValue(() => {});
+    const result = vi.spyOn(WarField.prototype, 'outcome');
     const game = battle('R1');
     const live = game.sim as unknown as CampaignLiveSimHandle;
     const controller = createWarSession({
@@ -163,20 +226,20 @@ for (const next of ['film', 'desk', 'restart'] as const) {
       advance(game, 0.1);
       controller.syncFrame(live, 0.1);
       await writing.promise;
-      assert.equal(film.mock.calls.length, 0);
+      assert.equal(result.mock.calls.length, 0);
       if (next === 'desk') controller.returnToCampaignDesk();
       const restart = next === 'restart' ? controller.restartCurrentChapter() : undefined;
       allowWrite.resolve();
       if (next === 'desk') await returned.promise;
       else if (restart) await restart;
-      else await vi.waitFor(() => assert.equal(film.mock.calls[0]?.[1].phase, 'aftermath'));
+      else await vi.waitFor(() => assert.deepEqual(result.mock.calls[0]?.slice(0, 2), [true, 'B']));
       const saved = (await storage.loadCampaignProfiles()).store.commands.rustborn;
       assert.equal(saved.missionRecords['rustborn-01'].war?.first.flags['dw:plan:R1'], 'B');
-      assert.equal(film.mock.calls.length, next === 'film' ? 1 : 0);
+      assert.equal(result.mock.calls.length, next === 'result' ? 1 : 0);
     } finally {
       allowWrite.resolve();
       controller.teardown();
-      film.mockRestore();
+      result.mockRestore();
       dispose();
     }
   });

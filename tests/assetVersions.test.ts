@@ -69,7 +69,10 @@ test('a changed file gets a new version and every other file keeps its own', () 
     for (const folder of ['lobby-bg', 'logos', 'music', 'portraits', 'posters', 'sfx'])
       write(`${folder}/a.mp3`, folder);
     write('portraits/source.png', 'not shipped');
+    write('campaign/dead-weight/orders.mp3', 'orders');
+    write('campaign/gallery/survey.webp', 'survey');
     write('campaign/broadcasts/scene.webp', 'scene');
+    write('sfx/campaign/intro.mp3', 'effect');
     write('music/campaign/theme.mp3', 'theme');
     write('sfx/voices/en/campaign/line.mp3', 'line');
     write('sfx/voices/en/campaign/broadcasts/intro.mp3', 'intro');
@@ -77,22 +80,21 @@ test('a changed file gets a new version and every other file keeps its own', () 
       for (const line of ['hello', 'bye']) write(`sfx/voices/${bank}/${line}.mp3`, bank + line);
     const before = hashAssets(dir);
     assert.deepEqual(Object.keys(before), [
-      'campaign/broadcasts',
+      'campaign/dead-weight',
+      'campaign/gallery',
       'lobby-bg/a.mp3',
       'logos/a.mp3',
       'music/a.mp3',
-      'music/campaign/theme.mp3',
       'portraits/a.mp3',
       'posters/a.mp3',
       'sfx/a.mp3',
       'sfx/voices/de/chitin',
       'sfx/voices/en/aurelia',
-      'sfx/voices/en/campaign/broadcasts',
-      'sfx/voices/en/campaign',
       'sfx/voices/en/chitin',
     ]);
     for (const version of Object.values(before)) assert.match(version, /^[A-Za-z0-9_-]{6}$/);
 
+    write('campaign/gallery/survey.webp', 'new map');
     write('campaign/broadcasts/scene.webp', 'updated scene');
     write('music/a.mp3', 'new take');
     write('sfx/voices/en/campaign/broadcasts/intro.mp3', 'new intro');
@@ -101,12 +103,7 @@ test('a changed file gets a new version and every other file keeps its own', () 
     write('sfx/voices/en/aurelia/.DS_Store', 'left by the Finder');
     const after = hashAssets(dir);
     const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
-    assert.deepEqual(changed, [
-      'campaign/broadcasts',
-      'music/a.mp3',
-      'sfx/voices/en/campaign/broadcasts',
-      'sfx/voices/en/chitin',
-    ]);
+    assert.deepEqual(changed, ['campaign/gallery', 'music/a.mp3', 'sfx/voices/en/chitin']);
 
     // A page from either release, asking the other for its own version, gets an answer the browser may not keep.
     for (const [page, server] of [
@@ -140,8 +137,8 @@ test('a web build versions every sound, track and picture the game loads by name
 
   const voices = globSync('sfx/voices/*/{aurelia,chitin,glassbone,ironbloom,rustborn}/*.mp3', { cwd: ASSETS });
   assert.ok(voices.length > 1800);
-  const campaign = globSync('**/campaign/**/*.{webp,mp3}', { cwd: ASSETS });
-  assert.ok(campaign.length > 1200);
+  const campaign = globSync('campaign/{dead-weight,gallery}/*.{webp,mp3}', { cwd: ASSETS });
+  assert.equal(campaign.length, 120, '60 field recordings and 60 mission or district images');
   const addresses = [
     ...Object.values(SFX_MANIFEST).flatMap((entry) => entry.urls),
     ...Object.values(SOUND_BED_URLS),

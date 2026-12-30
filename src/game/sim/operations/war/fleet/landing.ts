@@ -54,7 +54,7 @@ export const landing: OperationScript = {
     b.scan('D2', 12);
   },
   step(b) {
-    if (!b.owns('launch')) return b.fail('The launch is under. Second company went down with it.');
+    if (!b.owns('launch')) return b.fail('Launch and second company lost.');
     const down = b.count(batteries);
     if (down === 2) {
       const intact = b.owns('pier');
@@ -166,8 +166,7 @@ export const brownout: OperationScript = {
     b.scan('E1', 13, 12);
   },
   step(b) {
-    if (!collectors.some((key) => b.owns(key)))
-      return b.fail('Both collector housings are gone. The tugs are falling.');
+    if (!collectors.some((key) => b.owns(key))) return b.fail('Both collector housings lost.');
     const left = b.clock('shift', 0);
     const cooldown = 'Switching in ' + seconds(left);
     if (b.flag('grid') !== 'hold' && b.action('harden', 'Harden collectors', 'B2', !left, cooldown)) redirect(b, true);

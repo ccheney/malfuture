@@ -21,7 +21,7 @@ import {
   type CampaignPowerId,
   type CampaignRosterSimLike,
 } from '../../game/campaign/chapterRoster.js';
-import { isCampaignDetachmentSelectionMode } from '../../game/campaign/runtime/index.js';
+import { isCampaignDetachmentSelectionMode } from '../../game/campaign/runtime/fieldView.js';
 import { isCampaignConvoyUnit } from '../../game/campaign/deadWeight/convoy.js';
 import { UPKEEP_GRACE_SEC, upkeepFactor } from '../../game/sim/upkeep.js';
 import { STARSHIP_PHASE_LABELS } from '../../game/entityStats.js';

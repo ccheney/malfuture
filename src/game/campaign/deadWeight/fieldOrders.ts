@@ -1,6 +1,6 @@
 import type { CampaignScenarioEngine } from '../runtime/scenarioEngine.js';
 import type { SurveyGridCoord as Cell } from '../types.js';
-import type { CampaignWorldMarker } from '../runtime/liveMissionBuilder.js';
+import type { CampaignWorldMarker } from '../runtime/fieldView.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
 import { FIELD_REVISION } from './scenario.js';
 

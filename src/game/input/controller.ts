@@ -22,7 +22,7 @@ import {
   getRememberedTechLandmark,
 } from '../fogMemory.js';
 import { isGauntletCombatOrSpecialistUnit } from '../tacticalGauntletSystem.js';
-import { isCampaignDetachmentSelectionMode } from '../campaign/runtime/liveMissionBuilder.js';
+import { isCampaignDetachmentSelectionMode } from '../campaign/runtime/fieldView.js';
 import { isCampaignConvoyUnit } from '../campaign/deadWeight/convoy.js';
 import { pickMapObjectAtScreen } from '../mapObjects.js';
 import { isTauriRuntime } from '../../net/tauriRuntime.js';

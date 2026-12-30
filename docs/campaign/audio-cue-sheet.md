@@ -63,7 +63,7 @@ From [What survives a second viewing](notes.md#what-survives-a-second-viewing) a
 
 ### The Fifth Claim
 
-The [in-engine opening](../../src/ui/pentadOpening.ts) plays seven [English recordings](../../assets/sfx/voices/en/campaign/pentad/) outside the illustrated storyboard. Erin opens and closes the scene. The five Legends speak in the same voices as their field appearances. [The casting records](../../tools/voice-scripts/pentad.json) and [mastering script](../../tools/master-pentad-audio.py) preserve the takes and processing.
+The [Pentad camera rig](../../tools/campaign/pentadStage.ts) accepts a new sequence. Its retired opening used seven [English recordings](../../assets/sfx/voices/en/campaign/pentad/) outside the illustrated storyboard. Erin opens and closes the scene. The five Legends speak in the same voices as their field appearances. [The casting records](../../tools/voice-scripts/pentad.json) and [mastering script](../../tools/master-pentad-audio.py) preserve the takes and processing.
 
 [The two sound effects](../../tools/master-orbital-ascent.py) follow the camera. The train decelerates over the last 4.5 seconds of the approach. The launch starts 10.8 seconds into the final narration, as the engineer seats the Core. After the wind falls away, the three notes return over the wide shot of Pentad and Vesper.
 

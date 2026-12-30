@@ -1,0 +1,1210 @@
+{
+  "ironbloom": {
+    "seed": 35101,
+    "theme": "triad_foundry",
+    "footprint": { "widthTiles": 150, "heightTiles": 141 },
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "receding_city",
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "time_office_south_lane",
+          "name": "Entrance Lane South",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 3
+        },
+        {
+          "id": "time_office_north_unlit",
+          "name": "North Kiln Window Road",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "cells": {
+      "A1": ["North window lane", "street", 0.24, { "tags": ["unlit_car_route"] }],
+      "B1": [
+        "Bus dispatch booth",
+        "courtyard",
+        0.24,
+        { "tags": ["bus_booth"], "props": [{ "type": "streetLamp", "u": 0.14, "v": 0.14, "yaw": 0 }] }
+      ],
+      "C1": [
+        "Freight lift",
+        "courtyard",
+        0.24,
+        { "landmarkKind": "base", "tags": ["fixed_landmark", "departure_bay", "apron"] }
+      ],
+      "D1": ["Enamel kiln press", "courtyard", 0.24, { "tags": ["kiln_press"] }],
+      "E1": ["Kiln service ramp", "street", 0.24, { "tags": ["service_ramp"] }],
+      "A2": ["Canteen awning", "courtyard", 0.24, { "tags": ["canteen_singer"] }],
+      "B2": ["Blue time rack", "courtyard", 0.24, { "tags": ["fixed_landmark", "roster_board"] }],
+      "C2": ["Enamel kiln window", "street", 0.24, { "tags": ["fixed_landmark", "tomorrows_work"] }],
+      "D2": ["Request plate & shutter", "street", 0.24, { "tags": ["request_plate", "kiln_shutter"] }],
+      "E2": ["Upper tram steps", "courtyard", 0.24, { "infantryOnly": true, "tags": ["tram_steps", "walkway"] }],
+      "A3": [
+        "Canteen & kettle bar",
+        "courtyard",
+        0.24,
+        { "tags": ["canteen", "kettle"], "props": [{ "type": "marketStall", "u": 0.14, "v": 0.16, "yaw": 0 }] }
+      ],
+      "B3": ["Ticket office glass", "courtyard", 0.24, { "tags": ["ticket_window", "clock_punch"] }],
+      "C3": [
+        "High hopper stool",
+        "street",
+        0.24,
+        { "landmarkKind": "scene", "tags": ["fixed_landmark", "hopper_stool", "floor_slats"] }
+      ],
+      "D3": ["Open gate chevrons", "street", 0.24, { "tags": ["job_accept_spot", "open_gate_chevrons"] }],
+      "E3": [
+        "Alley laundry court",
+        "courtyard",
+        0.24,
+        { "infantryOnly": true, "tags": ["public_line", "alley_laundry", "walkway"] }
+      ],
+      "A4": ["Cold baths", "courtyard", 0.24, { "tags": ["cold_baths"] }],
+      "B4": ["West junction alley", "street", 0.24, { "tags": ["junction_west"] }],
+      "C4": [
+        "Entrance lane & plates",
+        "street",
+        0.24,
+        { "tags": ["entrance_lane", "counterweight_grate", "ore_cart_plates"] }
+      ],
+      "D4": ["East junction alley", "street", 0.24, { "tags": ["junction_east", "folding_chairs"] }],
+      "E4": ["Alley incinerator bay", "courtyard", 0.24, { "infantryOnly": true, "tags": ["incinerator", "walkway"] }],
+      "A5": ["Bath handwheel court", "courtyard", 0.24, { "tags": ["handwheel"] }],
+      "B5": [
+        "South canteen steps",
+        "courtyard",
+        0.24,
+        { "tags": ["canteen_steps"], "props": [{ "type": "cyberCrateCluster", "u": 0.14, "v": 0.84, "yaw": 0 }] }
+      ],
+      "C5": ["Espalier fruit tree", "street", 0.24, { "tags": ["fixed_landmark", "fruit_tree", "apron"] }],
+      "D5": ["Boot fence line", "street", 0.24, { "tags": ["boot_fence"] }],
+      "E5": ["South lodging steps", "courtyard", 0.24, { "tags": ["lodging_steps"] }]
+    },
+    "closedBoundaries": [
+      { "from": "D1", "to": "E1", "kind": "fence", "thicknessTiles": 1 },
+      { "from": "D5", "to": "E5", "kind": "fence", "thicknessTiles": 1 }
+    ],
+    "roads": [
+      {
+        "id": "time-office-entrance-lane",
+        "name": "Entrance Lane under the Time Office",
+        "cls": "arterial",
+        "cells": ["C1", "C2", "C3", "C4", "C5"],
+        "widthTiles": 5,
+        "vehicleLane": true,
+        "convoyApronCells": ["C1", "C5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "kiln-service-loop",
+        "name": "Kiln Service Ramp Loop",
+        "cls": "track",
+        "cells": ["C5", "D5", "D4", "D3", "D2", "C2"],
+        "widthTiles": 4,
+        "vehicleLane": false
+      },
+      {
+        "id": "canteen-and-booth-lane",
+        "name": "Canteen & Ticket Booth Walk",
+        "cls": "track",
+        "cells": ["B1", "B2", "B3", "B4", "C4"],
+        "widthTiles": 4,
+        "vehicleLane": false
+      }
+    ],
+    "crossings": [
+      {
+        "id": "tram-steps-upper",
+        "name": "Tram steps to alley laundry",
+        "kind": "alley",
+        "from": "E2",
+        "to": "E3",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "tram-steps-lower",
+        "name": "Alley laundry to incinerator bay",
+        "kind": "alley",
+        "from": "E3",
+        "to": "E4",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "service-ramp-gate",
+        "name": "Kiln service ramp crossing",
+        "kind": "ramp",
+        "from": "D2",
+        "to": "E1",
+        "widthTiles": 4
+      },
+      {
+        "id": "cold-bath-passage",
+        "name": "Cold baths handwheel court",
+        "kind": "path",
+        "from": "A4",
+        "to": "A5",
+        "widthTiles": 4
+      }
+    ],
+    "starterIncome": [],
+    "factionSpawns": [
+      {
+        "id": "time-office-spawn",
+        "team": 0,
+        "faction": "ironbloom",
+        "role": "player",
+        "coord": "C3",
+        "facingYaw": 0,
+        "movementClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      }
+    ],
+    "accessTargets": [],
+    "minWalkwayWidthTiles": 2,
+    "forceNight": false,
+    "stages": [
+      { "id": "campaign_ironbloom_home_time_office_post_m1" },
+      { "id": "campaign_ironbloom_home_time_office_post_m4" },
+      { "id": "campaign_ironbloom_home_time_office_post_m7", "forceNight": true }
+    ]
+  },
+  "glassbone": {
+    "seed": 35201,
+    "theme": "blackout_megaplex",
+    "forceNight": false,
+    "neonRain": true,
+    "footprint": { "widthTiles": 148, "heightTiles": 176 },
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "receding_city",
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "garment_upper_stair",
+          "name": "Upper Garment Ward",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        },
+        {
+          "id": "tram_terminus_west",
+          "name": "Garment Ward Tramway",
+          "edge": "west",
+          "anchorCoord": "A3",
+          "widthTiles": 3
+        },
+        {
+          "id": "canal_south_lane",
+          "name": "Canal Storefront Lane",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "cells": {
+      "A1": [
+        "North Platform End",
+        "street",
+        0.24,
+        {
+          "tags": ["platform_end", "pell_post_m5"],
+          "props": [{ "type": "vertSignTower", "u": 0.14, "v": 0.14, "yaw": 0 }]
+        }
+      ],
+      "B1": ["West Tenement Roof", "courtyard", 0.24, { "tags": ["tenement_north"] }],
+      "C1": [
+        "Piano Teacher Sign & Drying Sheets",
+        "courtyard",
+        0.32,
+        { "landmarkKind": "scene", "tags": ["piano_ad", "drying_sheets", "public_stair_top"] }
+      ],
+      "D1": [
+        "Loom District Eaves",
+        "courtyard",
+        0.48,
+        { "tags": ["loom_district"], "props": [{ "type": "alleyWeaveMill", "u": 0.84, "v": 0.14, "yaw": 0 }] }
+      ],
+      "E1": ["Upper Roof Window & Mast Crown", "courtyard", 0.78, { "tags": ["roof_window", "mast"] }],
+      "A2": [
+        "Tram Timetable Stop",
+        "street",
+        0.24,
+        {
+          "landmarkKind": "base",
+          "tags": ["departure_bay", "timetable", "apron"],
+          "props": [{ "type": "campaign_sign_civic_stop", "u": 0.14, "v": 0.16, "yaw": 0 }]
+        }
+      ],
+      "B2": ["Rain Mailbox Landing", "courtyard", 0.24, { "tags": ["rain_mailbox"] }],
+      "C2": [
+        "Rain-Fed Letter Chute",
+        "courtyard",
+        0.24,
+        {
+          "landmarkKind": "junction",
+          "tags": ["job_accept_spot", "letter_chute"],
+          "props": [{ "type": "campaign_paint_loading_bay", "u": 0.84, "v": 0.16, "yaw": 0 }]
+        }
+      ],
+      "D2": ["North Mast Fitting Bay", "courtyard", 0.52, { "tags": ["fitting_bay_north"] }],
+      "E2": [
+        "Upper Fallen Mast & First Aerial",
+        "courtyard",
+        0.78,
+        { "tags": ["fallen_mast", "aerial_1"], "props": [{ "type": "skybridgeTwin", "u": 0.86, "v": 0.14, "yaw": 0 }] }
+      ],
+      "A3": ["Tram Terminus & Pell’s Chair", "street", 0.24, { "tags": ["tram_terminus", "pell_chair"] }],
+      "B3": [
+        "Dead-Letter Office & Mail-Stack Seat",
+        "courtyard",
+        0.24,
+        { "tags": ["roster_board", "mail_stack", "empty_seat"] }
+      ],
+      "C3": ["Boardinghouse Narrow Passage", "courtyard", 0.24, { "tags": ["boardinghouse_passage", "short_route"] }],
+      "D3": [
+        "Steaming Pressing Room & Hot Drain",
+        "courtyard",
+        0.24,
+        { "tags": ["pressing_room", "hot_drain", "hot_press"] }
+      ],
+      "E3": [
+        "Mid Mast Lookout & Drying Mats",
+        "courtyard",
+        0.78,
+        { "tags": ["fallen_mast", "drying_mats", "aerial_2", "mast_lookout"] }
+      ],
+      "A4": ["West Canal Steps Plaque", "street", 0.24, { "tags": ["stair_candidate_1"] }],
+      "B4": [
+        "Record Shop Canal Steps",
+        "street",
+        0.24,
+        {
+          "tags": ["stair_candidate_2", "record_shop"],
+          "props": [{ "type": "alleyRecordStall", "u": 0.14, "v": 0.16, "yaw": 0 }]
+        }
+      ],
+      "C4": [
+        "Tiled Public Stair & Windows",
+        "street",
+        0.24,
+        { "tags": ["public_line", "public_stair", "tenement_windows"] }
+      ],
+      "D4": [
+        "South Fitting Bay & East Steps",
+        "courtyard",
+        0.48,
+        { "tags": ["fitting_bay_south", "stair_candidate_3"] }
+      ],
+      "E4": [
+        "Lower Mast Ramp & Canal Staircase",
+        "courtyard",
+        0.56,
+        { "tags": ["fallen_mast", "aerial_3", "stair_candidate_4"] }
+      ],
+      "A5": ["Chalk Bay One — West Storefront", "street", 0.24, { "tags": ["chalk_slot_0", "apron"] }],
+      "B5": ["Chalk Bay Two — Rail & Curb", "street", 0.24, { "tags": ["chalk_slot_1"] }],
+      "C5": [
+        "South Storefront Lane & Projection Apron",
+        "street",
+        0.24,
+        { "landmarkKind": "district", "tags": ["tomorrows_work", "chalk_slot_2", "projector_apron"] }
+      ],
+      "D5": ["Chalk Bay Four — Dry Cleaner Awning", "street", 0.24, { "tags": ["chalk_slot_3"] }],
+      "E5": [
+        "Chalk Bay Five — South Lane Door & Lift",
+        "street",
+        0.24,
+        { "tags": ["chalk_slot_4", "wooden_hand_door", "apron"] }
+      ]
+    },
+    "closedBoundaries": [],
+    "roads": [
+      {
+        "id": "tram-terminus-lane",
+        "name": "West Tram Terminus Lane",
+        "cls": "arterial",
+        "cells": ["A1", "A2", "A3", "A4", "A5"],
+        "widthTiles": 5,
+        "vehicleLane": true,
+        "convoyApronCells": ["A2", "A5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "south-storefront-lane",
+        "name": "South Storefront Lane",
+        "cls": "arterial",
+        "cells": ["A5", "B5", "C5", "D5", "E5"],
+        "widthTiles": 5,
+        "vehicleLane": true,
+        "convoyApronCells": ["A5", "E5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "office-cross-lane",
+        "name": "Ironing Shop Cross Lane",
+        "cls": "track",
+        "cells": ["A3", "B3", "C3", "D3"],
+        "widthTiles": 4
+      }
+    ],
+    "crossings": [
+      {
+        "id": "public-stair-c5-c4",
+        "name": "Public Stair Lower Run",
+        "kind": "path",
+        "from": "C5",
+        "to": "C4",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "boardinghouse-c4-c3",
+        "name": "Boardinghouse Doorway",
+        "kind": "alley",
+        "from": "C4",
+        "to": "C3",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "public-stair-c3-c2",
+        "name": "Public Stair Chute Approach",
+        "kind": "path",
+        "from": "C3",
+        "to": "C2",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "public-stair-c2-c1",
+        "name": "Public Stair Piano Ad Run",
+        "kind": "path",
+        "from": "C2",
+        "to": "C1",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "mast-ramp-d2-e2",
+        "name": "Fallen Mast North Ramp",
+        "kind": "ramp",
+        "from": "D2",
+        "to": "E2",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "mast-span-e2-e3",
+        "name": "Fallen Mast Mid Span",
+        "kind": "ramp",
+        "from": "E2",
+        "to": "E3",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "mast-span-e3-e4",
+        "name": "Fallen Mast South Ramp",
+        "kind": "ramp",
+        "from": "E3",
+        "to": "E4",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "mast-foot-e4-d4",
+        "name": "Fallen Mast South Fitting Exit",
+        "kind": "ramp",
+        "from": "E4",
+        "to": "D4",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      },
+      {
+        "id": "mast-crown-e2-e1",
+        "name": "Upper Roof Window Approach",
+        "kind": "ramp",
+        "from": "E2",
+        "to": "E1",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "air"]
+      }
+    ],
+    "starterIncome": [],
+    "factionSpawns": [
+      {
+        "id": "glassbone-home-office",
+        "team": 0,
+        "faction": "glassbone",
+        "role": "player",
+        "coord": "B3",
+        "facingYaw": 3.141592653589793,
+        "movementClasses": ["infantry", "wheeled", "hover"]
+      }
+    ],
+    "accessTargets": [],
+    "minWalkwayWidthTiles": 2,
+    "noBuildReason": "walkable_home_no_construction",
+    "stages": [
+      { "id": "glassbone-home" },
+      { "id": "glassbone-home-after_m4" },
+      { "id": "glassbone-home-after_m7", "names": { "C5": "Blank Projection Apron & Slide Projector" } }
+    ]
+  },
+  "chitin": {
+    "seed": 35301,
+    "theme": "acid_marsh",
+    "forceNight": true,
+    "footprint": { "widthTiles": 174, "heightTiles": 174 },
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.65,
+      "slopeElevation": 1.55,
+      "offstageDestinations": [
+        {
+          "id": "caldera_expedition_trail",
+          "name": "Expedition Way Out",
+          "edge": "south",
+          "anchorCoord": "A5",
+          "widthTiles": 3
+        },
+        {
+          "id": "outer_lantern_apron",
+          "name": "Outer Shed-Leg Apron",
+          "edge": "south",
+          "anchorCoord": "B5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "cells": {
+      "A1": ["North Shed Rib Arch", "courtyard", 1.12, { "tags": ["elder_shell_inanimate"] }],
+      "B1": ["Nursery Cradle Alcove", "courtyard", 1.12, { "tags": ["nursery_cradle"] }],
+      "C1": [
+        "Shifting Blue Pump Moon",
+        "courtyard",
+        1.12,
+        {
+          "landmarkKind": "scene",
+          "tags": ["blue_pump_moon", "right_eye_anchor"],
+          "props": [{ "type": "campaign_lamp_service_lit", "u": 0.16, "v": 0.16, "yaw": 0 }]
+        }
+      ],
+      "D1": ["Upper Breathing Wall Rim", "courtyard", 1.12, { "tags": ["breathing_wall"] }],
+      "E1": [
+        "East Crawl Wall — Hole One",
+        "courtyard",
+        1.12,
+        { "infantryOnly": true, "tags": ["crawl_wall", "wall_hole_1"] }
+      ],
+      "A2": [
+        "Overhead Foot Shadow Sill",
+        "courtyard",
+        0.88,
+        { "tags": ["overhead_shadow_sill"], "props": [{ "type": "sporeFern", "u": 0.18, "v": 0.18, "yaw": 0 }] }
+      ],
+      "B2": ["West Shell Rib", "courtyard", 0.88, { "tags": ["shell_rib"] }],
+      "C2": [
+        "Tall Hanging Memory Library",
+        "courtyard",
+        0.88,
+        { "landmarkKind": "junction", "tags": ["roster_board", "hanging_library"] }
+      ],
+      "D2": ["North Laundry Line Anchor", "courtyard", 0.88, { "tags": ["laundry_lines_north"] }],
+      "E2": [
+        "East Crawl Wall — Hole Two",
+        "courtyard",
+        0.88,
+        { "infantryOnly": true, "tags": ["crawl_wall", "wall_hole_2"] }
+      ],
+      "A3": ["Living Chair & Nicest Things Corner", "courtyard", 0.64, { "tags": ["living_chair", "nicest_things"] }],
+      "B3": ["Warm Pot Hearth West", "courtyard", 0.64, { "tags": ["pot_hearth", "fire_source"] }],
+      "C3": [
+        "Central Sloped Floor & Four Pots",
+        "courtyard",
+        0.64,
+        { "tags": ["sloped_floor", "four_pots"], "props": [{ "type": "marshFungus", "u": 0.18, "v": 0.82, "yaw": 0 }] }
+      ],
+      "D3": ["East Wall Crawl Approach", "courtyard", 0.64, { "tags": ["crawl_approach"] }],
+      "E3": [
+        "East Crawl Wall — Hole Three & Tin Cup",
+        "courtyard",
+        0.64,
+        { "infantryOnly": true, "tags": ["crawl_wall", "wall_hole_3", "tin_cup"] }
+      ],
+      "A4": [
+        "Expedition Rest Terrace",
+        "dirt",
+        0.4,
+        { "tags": ["expedition_west"], "props": [{ "type": "bushMoss", "u": 0.18, "v": 0.2, "yaw": 0 }] }
+      ],
+      "B4": ["Forecourt Current Wash", "courtyard", 0.4, { "tags": ["floor_current", "laundry_lines_mid"] }],
+      "C4": ["Five Dripping Laundry Lines", "courtyard", 0.4, { "tags": ["laundry_lines_south", "floor_current"] }],
+      "D4": [
+        "East Crawl Wall & Spoon Slope",
+        "courtyard",
+        0.4,
+        {
+          "tags": ["job_accept_spot", "spoon_slope"],
+          "props": [{ "type": "campaign_paint_loading_bay", "u": 0.82, "v": 0.18, "yaw": 0 }]
+        }
+      ],
+      "E4": [
+        "East Crawl Wall — Hole Four",
+        "courtyard",
+        0.4,
+        { "infantryOnly": true, "tags": ["crawl_wall", "wall_hole_4"] }
+      ],
+      "A5": [
+        "Expedition Fence West (Way Out)",
+        "street",
+        0.18,
+        {
+          "landmarkKind": "base",
+          "tags": ["departure_bay", "way_out", "apron"],
+          "props": [{ "type": "campaign_sign_civic_stop", "u": 0.16, "v": 0.18, "yaw": 0 }]
+        }
+      ],
+      "B5": ["Outer Shed-Leg Doorway & Lanterns", "street", 0.18, { "tags": ["tomorrows_work", "outer_door"] }],
+      "C5": [
+        "Left-Bowled Spoon Fence & Cork Drain",
+        "street",
+        0.18,
+        { "landmarkKind": "district", "tags": ["public_line", "spoon_pile", "cork_drain", "apron"] }
+      ],
+      "D5": ["Toe-End Return Apron", "street", 0.18, { "tags": ["toe_apron", "apron"] }],
+      "E5": [
+        "East Crawl Wall — Hole Five & Far Door",
+        "courtyard",
+        0.18,
+        { "infantryOnly": true, "tags": ["crawl_wall", "wall_hole_5", "neighbor_door"] }
+      ]
+    },
+    "closedBoundaries": [
+      { "from": "D1", "to": "E1", "kind": "fence", "thicknessTiles": 1 },
+      { "from": "D2", "to": "E2", "kind": "fence", "thicknessTiles": 1 },
+      { "from": "D5", "to": "E5", "kind": "fence", "thicknessTiles": 1 }
+    ],
+    "roads": [
+      {
+        "id": "toe-fence-apron",
+        "name": "South Toe Fence & Drain Walk",
+        "cls": "arterial",
+        "cells": ["A5", "B5", "C5", "D5"],
+        "widthTiles": 5,
+        "vehicleLane": true,
+        "convoyApronCells": ["A5", "D5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "central-slope-spine",
+        "name": "Central Sloped Spine",
+        "cls": "track",
+        "cells": ["C1", "C2", "C3", "C4", "C5"],
+        "widthTiles": 4
+      }
+    ],
+    "crossings": [
+      {
+        "id": "crawl-entry-d3-e3",
+        "name": "East Wall Crawl Entry",
+        "kind": "alley",
+        "from": "D3",
+        "to": "E3",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "crawl-entry-d4-e4",
+        "name": "Lower Crawl Wall Opening",
+        "kind": "alley",
+        "from": "D4",
+        "to": "E4",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "wall-run-e1-e2",
+        "name": "Wall Hole One to Two",
+        "kind": "alley",
+        "from": "E1",
+        "to": "E2",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "wall-run-e2-e3",
+        "name": "Wall Hole Two to Three",
+        "kind": "alley",
+        "from": "E2",
+        "to": "E3",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "wall-run-e3-e4",
+        "name": "Wall Hole Three to Four",
+        "kind": "alley",
+        "from": "E3",
+        "to": "E4",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      },
+      {
+        "id": "wall-run-e4-e5",
+        "name": "Wall Hole Four to Five",
+        "kind": "alley",
+        "from": "E4",
+        "to": "E5",
+        "widthTiles": 3,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "hover", "air"]
+      }
+    ],
+    "starterIncome": [],
+    "factionSpawns": [
+      {
+        "id": "chitin-home-hall",
+        "team": 0,
+        "faction": "chitin",
+        "role": "player",
+        "coord": "C3",
+        "facingYaw": 0,
+        "movementClasses": ["infantry", "hover"]
+      }
+    ],
+    "accessTargets": [],
+    "minWalkwayWidthTiles": 2,
+    "noBuildReason": "chitin_home_no_construction",
+    "stages": [
+      { "id": "chitin-home" },
+      { "id": "chitin-home-after_m4" },
+      { "id": "chitin-home-after_m7", "names": { "C4": "Postman’s Laundry Dance Floor" } }
+    ]
+  },
+  "aurelia": {
+    "seed": 35401,
+    "theme": "solarpunk",
+    "footprint": { "widthTiles": 180, "heightTiles": 150 },
+    "outerWorld": {
+      "defaultStyle": "water",
+      "west": "water",
+      "south": "water",
+      "north": "receding_city",
+      "east": "receding_city",
+      "waterElevation": -0.84,
+      "cityElevation": 0.28,
+      "offstageDestinations": [
+        {
+          "id": "au_east_drop_lane",
+          "name": "East Harbor Drop Lane",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "widthTiles": 4
+        },
+        {
+          "id": "au_north_pier_channel",
+          "name": "North Quay Pier",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        },
+        {
+          "id": "au_west_open_channel",
+          "name": "West Open Salt Channel",
+          "edge": "west",
+          "anchorCoord": "A3",
+          "surface": "water",
+          "widthTiles": 5
+        }
+      ]
+    },
+    "cells": {
+      "A1": ["Pier Table One (Cloud Guest)", "courtyard", 0.28, { "tags": ["pier", "room_service", "table_cloud"] }],
+      "B1": ["Dry Alley Doors 1–2", "street", 0.28, { "tags": ["dry_alley", "night_audit", "day_room"] }],
+      "C1": [
+        "Briefing Lifts Behind Desk",
+        "courtyard",
+        0.28,
+        { "tags": ["departure_bay", "lifts", "apron"], "landmarkKind": "junction" }
+      ],
+      "D1": ["Dry Alley Doors 3–4", "street", 0.28, { "tags": ["dry_alley", "night_audit", "night_room"] }],
+      "E1": ["North Drop Apron", "street", 0.28, { "tags": ["drop_lane", "apron"] }],
+      "A2": ["Pier Table Two (Bread Basket)", "courtyard", 0.28, { "tags": ["pier", "room_service", "table_bread"] }],
+      "B2": ["Turning Laundry Wash Deck", "courtyard", 0.28, { "tags": ["pier", "laundry_wash", "egg_hazard"] }],
+      "C2": ["North Pier Promenade", "street", 0.28, { "tags": ["pier", "night_audit_start"] }],
+      "D2": [
+        "Pier Table Three (Wedding Party)",
+        "courtyard",
+        0.28,
+        { "tags": ["pier", "room_service", "table_wedding"] }
+      ],
+      "E2": ["East Drop Lane North (Skimmer Pad)", "street", 0.28, { "tags": ["drop_lane", "neighbor_vehicle"] }],
+      "A3": [
+        "West Orbital Picture Windows",
+        "courtyard",
+        0.28,
+        {
+          "tags": ["public_line", "orbital_windows"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "harborQuayWall", "u": 0.1, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "B3": ["Incoming Board & Inspection Frame", "courtyard", 0.28, { "tags": ["roster_board", "june_frame"] }],
+      "C3": [
+        "Fixed Brass Reception Desk",
+        "courtyard",
+        0.28,
+        {
+          "tags": ["spawn", "job_accept_spot", "guest_register", "apron"],
+          "landmarkKind": "base",
+          "props": [{ "type": "hologramProjectorPad", "u": 0.5, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "D3": ["Gale Green Chair Counter End", "courtyard", 0.28, { "tags": ["gale_chair", "counter_end"] }],
+      "E3": [
+        "East Salt Quay Drop Lane",
+        "street",
+        0.28,
+        {
+          "tags": ["tomorrows_work", "drop_lane", "apron"],
+          "landmarkKind": "junction",
+          "props": [{ "type": "supplyHelipad", "u": 0.5, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "A4": ["Draining Piano Steps", "courtyard", 0.28, { "tags": ["piano_steps", "tide_steps"] }],
+      "B4": ["Tide-Lined Lobby Carpet", "courtyard", 0.28, { "tags": ["tide_carpet", "forecourt"] }],
+      "C4": ["Folding Shopfront Arch", "street", 0.28, { "tags": ["south_lane", "shopfront"] }],
+      "D4": [
+        "Hotel Awning & Carpet Roll Bay",
+        "courtyard",
+        0.28,
+        {
+          "tags": ["carpet_roll", "tractor_bay"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "neonLanternArch", "u": 0.5, "v": 0.2, "yaw": 0 }]
+        }
+      ],
+      "E4": ["Sideways Glass Department Store", "street", 0.28, { "tags": ["dept_store_detour", "jewelry_counter"] }],
+      "A5": [
+        "Open Salt Channel",
+        "deep_water",
+        -0.84,
+        {
+          "tags": ["open_channel", "water"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "floatingChannelBuoy", "u": 0.45, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "B5": [
+        "Salt Quay Revolving Door",
+        "courtyard",
+        0.28,
+        {
+          "tags": ["revolving_door", "fourth_breakfast"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "crosswalkSignalArch", "u": 0.5, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "C5": ["South Boat Ramp Curve", "street", 0.28, { "tags": ["boat_ramp", "apron"] }],
+      "D5": [
+        "Viaduct Return Grating",
+        "street",
+        0.55,
+        {
+          "tags": ["viaduct_grating", "carpet_crossing"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "highwayGantrySpan", "u": 0.5, "v": 0.5, "yaw": 1.5707963267948966 }]
+        }
+      ],
+      "E5": [
+        "Viaduct Lamp Stump",
+        "courtyard",
+        0.8,
+        {
+          "tags": ["viaduct_lamp", "sweeper_pickup", "apron"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "highwayLightPylon", "u": 0.88, "v": 0.14, "yaw": 0 }]
+        }
+      ]
+    },
+    "closedBoundaries": [
+      { "from": "A5", "to": "A4", "kind": "deep_water", "thicknessTiles": 1 },
+      { "from": "A5", "to": "B5", "kind": "deep_water", "thicknessTiles": 1 }
+    ],
+    "roads": [
+      {
+        "id": "au-forecourt-spine",
+        "name": "Brass Desk Forecourt Spine",
+        "cls": "arterial",
+        "cells": ["C5", "C4", "C3", "C2", "C1"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["C5", "C1"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "au-east-drop-road",
+        "name": "East Quay Drop Lane",
+        "cls": "arterial",
+        "cells": ["E5", "E4", "E3", "E2", "E1"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["E5", "E1"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "au-boat-ramp-viaduct",
+        "name": "Boat Ramp to Viaduct Stump",
+        "cls": "arterial",
+        "cells": ["C5", "D5", "E5"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["C5", "E5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "au-dry-alley-north",
+        "name": "North Dry Alley",
+        "cls": "arterial",
+        "cells": ["A1", "B1", "C1", "D1", "E1"],
+        "widthTiles": 5,
+        "vehicleLane": true,
+        "convoyApronCells": ["A1", "E1"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "au-north-pier-deck",
+        "name": "North Pier Breakfast Deck",
+        "cls": "track",
+        "cells": ["A2", "B2", "C2", "D2"],
+        "widthTiles": 4
+      },
+      {
+        "id": "au-lobby-counter-cross",
+        "name": "Lobby Window-to-Quay Crossway",
+        "cls": "track",
+        "cells": ["A3", "B3", "C3", "D3", "E3"],
+        "widthTiles": 4
+      },
+      {
+        "id": "au-revolving-door-curve",
+        "name": "Revolving Door Apron",
+        "cls": "track",
+        "cells": ["B5", "C5"],
+        "widthTiles": 4
+      }
+    ],
+    "crossings": [
+      {
+        "id": "au-pier-tables-walk",
+        "name": "North Pier Table Walk",
+        "kind": "path",
+        "from": "A2",
+        "to": "A1",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      },
+      {
+        "id": "au-piano-steps-ramp",
+        "name": "Draining Piano Steps Ramp",
+        "kind": "ramp",
+        "from": "A4",
+        "to": "B4",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      },
+      {
+        "id": "au-sideways-store-slope",
+        "name": "Sideways Department Store Slope",
+        "kind": "ramp",
+        "from": "D4",
+        "to": "E4",
+        "widthTiles": 5,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      }
+    ],
+    "starterIncome": [],
+    "factionSpawns": [
+      {
+        "id": "aurelia-home-desk",
+        "team": 0,
+        "faction": "aurelia",
+        "role": "player",
+        "coord": "C3",
+        "facingYaw": 3.141592653589793,
+        "movementClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      }
+    ],
+    "accessTargets": [],
+    "minWalkwayWidthTiles": 2,
+    "forceNight": false,
+    "neonRain": false,
+    "noBuildReason": "walkable_home_forecourt",
+    "stages": [
+      { "id": "campaign_aurelia_home_desk_with_a_view_post_m1" },
+      { "id": "campaign_aurelia_home_desk_with_a_view_post_m4" },
+      { "id": "campaign_aurelia_home_desk_with_a_view_post_m7", "forceNight": true, "neonRain": true }
+    ]
+  },
+  "rustborn": {
+    "seed": 35501,
+    "theme": "rustbasin",
+    "footprint": { "widthTiles": 180, "heightTiles": 163 },
+    "outerWorld": {
+      "defaultStyle": "offstage_road",
+      "north": "offstage_road",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "south": "slopes",
+      "slopeElevation": 1.5,
+      "cityElevation": 0.26,
+      "offstageDestinations": [
+        {
+          "id": "rb_west_salt_highway",
+          "name": "West Salt Highway",
+          "edge": "west",
+          "anchorCoord": "A3",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb_east_franchise_road",
+          "name": "East Franchise Highway",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb_north_frontage_arterial",
+          "name": "North Frontage Road",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "cells": {
+      "A1": ["Streaming Sand Verge West", "dirt", 0.26, { "tags": ["highway_verge", "streaming_sand"] }],
+      "B1": ["Franchise Office Frontage", "street", 0.26, { "tags": ["franchise_office", "visit_3"] }],
+      "C1": [
+        "Open Highway Rear Wall",
+        "street",
+        0.26,
+        {
+          "tags": ["tomorrows_work", "open_back_wall", "apron"],
+          "landmarkKind": "junction",
+          "props": [{ "type": "highwayGantrySpan", "u": 0.5, "v": 0.2, "yaw": 0 }]
+        }
+      ],
+      "D1": ["Toll Plaza North Return", "street", 0.26, { "tags": ["toll_plaza", "frontage_loop"] }],
+      "E1": ["Fast-Car Mail Pullout", "street", 0.26, { "tags": ["pullout_layby", "wrong_signature", "apron"] }],
+      "A2": ["Luggage Belt Sign Track", "dirt", 0.26, { "tags": ["belt_sign", "windows"] }],
+      "B2": [
+        "White Mirror-Board Office",
+        "courtyard",
+        0.26,
+        {
+          "tags": ["white_boards", "speed_match"],
+          "props": [{ "type": "vendingKioskRow", "u": 0.14, "v": 0.16, "yaw": 0 }]
+        }
+      ],
+      "C2": [
+        "Passenger Door Briefing Speaker",
+        "courtyard",
+        0.26,
+        { "tags": ["departure_bay", "flatbed", "loose_speaker"], "landmarkKind": "junction" }
+      ],
+      "D2": [
+        "Printed Street Sign Fork",
+        "street",
+        0.26,
+        {
+          "tags": ["dual_street_signs", "printed_address"],
+          "props": [{ "type": "cantileverSignMast", "u": 0.85, "v": 0.15, "yaw": 0 }]
+        }
+      ],
+      "E2": [
+        "Neighbor Land-Train Pullout",
+        "dirt",
+        0.26,
+        {
+          "tags": ["neighbor_vehicle", "land_train"],
+          "props": [{ "type": "convoyWreckTruck", "u": 0.86, "v": 0.16, "yaw": 1.5707963267948966 }]
+        }
+      ],
+      "A3": ["Developer Tray & West Shoulder", "dirt", 0.26, { "tags": ["developer_tray", "wet_earth", "apron"] }],
+      "B3": ["Lift & White Axle Sheet", "courtyard", 0.26, { "tags": ["roster_board", "flatbed", "wrong_axle"] }],
+      "C3": [
+        "Twin-Flatbed Garage Floor",
+        "courtyard",
+        0.26,
+        {
+          "tags": ["spawn", "flatbed", "visor_cupboard", "apron"],
+          "landmarkKind": "base",
+          "props": [{ "type": "fuelCanopyBay", "u": 0.15, "v": 0.15, "yaw": 0 }]
+        }
+      ],
+      "D3": ["Coil Side Door & Belt Rack", "courtyard", 0.26, { "tags": ["public_line", "flatbed", "coil_door"] }],
+      "E3": ["East Highway Service Apron", "street", 0.26, { "tags": ["service_apron", "apron"] }],
+      "A4": ["Tarped Howitzer Flatbed", "dirt", 0.26, { "tags": ["neighbor_vehicle", "howitzer"] }],
+      "B4": ["Frontage Camera Loop", "street", 0.26, { "tags": ["wheeled_backdrop", "camera_rig"] }],
+      "C4": ["Sunday Rolling Kitchen Lane", "street", 0.26, { "tags": ["kitchen_lane", "ramp_apron"] }],
+      "D4": ["Backdrop Curtain Drop Zone", "street", 0.26, { "tags": ["painted_horizon", "garden_fence_curtain"] }],
+      "E4": ["Convoy Front Doors Lane", "street", 0.26, { "tags": ["minted_doors", "burnt_sugar_stove"] }],
+      "A5": [
+        "Ticket Booth & Brass Teeth",
+        "courtyard",
+        0.26,
+        {
+          "tags": ["ticket_booth", "brass_teeth", "apron"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "highwayTollBooth", "u": 0.14, "v": 0.84, "yaw": 0 }]
+        }
+      ],
+      "B5": ["Two-Headed Cement Giraffe", "courtyard", 0.26, { "tags": ["cement_giraffe", "tail_counterweight"] }],
+      "C5": [
+        "Lowered Service Loading Ramps",
+        "street",
+        0.26,
+        {
+          "tags": ["job_accept_spot", "loading_ramps", "apron"],
+          "landmarkKind": "junction",
+          "props": [{ "type": "crosswalkSignalArch", "u": 0.5, "v": 0.5, "yaw": 0 }]
+        }
+      ],
+      "D5": ["Cement Camel & Horse Arch", "courtyard", 0.26, { "tags": ["cement_camel_horse", "burnt_sugar_bend"] }],
+      "E5": [
+        "Straw-Hatted Alligator Jaws",
+        "courtyard",
+        0.26,
+        {
+          "tags": ["alligator_jaws", "postman_keys_bag", "apron"],
+          "landmarkKind": "scene",
+          "props": [{ "type": "highwayLightPylon", "u": 0.88, "v": 0.86, "yaw": 0 }]
+        }
+      ]
+    },
+    "closedBoundaries": [],
+    "roads": [
+      {
+        "id": "rb-garage-center-highway",
+        "name": "Twin-Flatbed Center Apron",
+        "cls": "arterial",
+        "cells": ["C5", "C4", "C3", "C2", "C1"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["C5", "C1"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "rb-animal-park-strip",
+        "name": "Roadside Attraction Strip",
+        "cls": "arterial",
+        "cells": ["A5", "B5", "C5", "D5", "E5"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["A5", "E5"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "rb-frontage-photo-loop",
+        "name": "Frontage Camera Loop",
+        "cls": "arterial",
+        "cells": ["B4", "C4", "D4", "E4", "E3", "E2", "E1", "D1", "C1", "B1", "B2"],
+        "widthTiles": 6,
+        "vehicleLane": true,
+        "convoyApronCells": ["B4", "E1"],
+        "minConvoyApronTiles": 4
+      },
+      {
+        "id": "rb-flatbed-cross-deck",
+        "name": "Flatbed Service Crossway",
+        "cls": "track",
+        "cells": ["A3", "B3", "C3", "D3", "E3"],
+        "widthTiles": 4
+      }
+    ],
+    "crossings": [
+      {
+        "id": "rb-loading-ramp-west",
+        "name": "West Loading Ramp Walk",
+        "kind": "ramp",
+        "from": "C4",
+        "to": "B4",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      },
+      {
+        "id": "rb-franchise-arch-cut",
+        "name": "Franchise Office Archway",
+        "kind": "path",
+        "from": "D2",
+        "to": "E2",
+        "widthTiles": 4,
+        "publicWalkway": true,
+        "allowedClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      }
+    ],
+    "starterIncome": [],
+    "factionSpawns": [
+      {
+        "id": "rustborn-garage-bay",
+        "team": 0,
+        "faction": "rustborn",
+        "role": "player",
+        "coord": "C3",
+        "facingYaw": 0,
+        "movementClasses": ["infantry", "wheeled", "tracked", "hover", "amphibious", "air"]
+      }
+    ],
+    "accessTargets": [],
+    "minWalkwayWidthTiles": 2,
+    "noBuildReason": "rolling_garage_service_yard",
+    "stages": [
+      { "id": "campaign_rustborn_home_rolling_garage_post_m1" },
+      { "id": "campaign_rustborn_home_rolling_garage_post_m4" },
+      {
+        "id": "campaign_rustborn_home_rolling_garage_post_m7",
+        "names": { "D2": "Printed Sign Fork (Route 04)", "B3": "Lift & Rolled Empty Axle Sheet" }
+      }
+    ]
+  }
+}

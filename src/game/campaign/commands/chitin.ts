@@ -4,6 +4,7 @@
  * Operations: docs/campaign/operations/chitin/{01..09,home}.md
  */
 
+import { missionSurveys } from '../missionSurveys.js';
 import { createCommandHome, createCommandMission, type CampaignCommandDef } from '../types.js';
 
 export const CHITIN_COMMAND: CampaignCommandDef = {
@@ -66,14 +67,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [8, 12],
       location: 'Twin Seep Caldera',
       districtTitle: 'The crescents',
-      footprint: [65, 65],
-      gridRows: [
-        ['Dead pine', 'Root comb', 'Six mouths', 'Coral trees', 'Survey tent'],
-        ['Fir saddle', 'Western eye', 'Thin ramp', 'Eastern eye', 'Loom moss'],
-        ['Ragged green', 'Water', 'Bare cut', 'Water', 'Scent patch'],
-        ['Old fox', 'Survey reel', 'Pegs', 'Bitter leaves', 'Fallen drill'],
-        ['Mud fan', 'Orange stain', 'Spring', 'Small cave', 'Glass bank'],
-      ],
+      ...missionSurveys['chitin-01'],
       skirmishEchoMapId: 'twin_seep_caldera',
       base: ['none', 0, 0, 'Six Mantis Stalkers; no production'],
       objectives: [
@@ -131,14 +125,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [14, 20],
       location: 'The calving beds',
       districtTitle: 'A fork for every mouth',
-      footprint: [90, 85],
-      gridRows: [
-        ['Moss cup', 'West family', 'North trail', 'East family', 'White pump'],
-        ['Left pocket', 'Outer rib', 'Nexus', 'Outer rib', 'Right pocket'],
-        ['Fir', 'Nursery', 'Bowl', 'Wall sieve', 'Nursery green'],
-        ['Hungry family', 'Scoop', 'Tail', 'Empty kitchen', 'Feet'],
-        ['Tide pools', 'Drop', 'Turnstiles', 'Shallows', 'Tide pools'],
-      ],
+      ...missionSurveys['chitin-02'],
       base: ['yard', 2500, 0, 'Brood Nexus, surviving Stalkers (padded to 4), prepaid Bio-Sac bud'],
       objectives: [
         [
@@ -199,14 +186,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [22, 28],
       location: 'Vitrix Basin',
       districtTitle: 'Tongues of green',
-      footprint: [115, 110],
-      gridRows: [
-        ['West flags', 'Fleet scales', 'Reserve gate', 'Fleet scales', 'White bed'],
-        ['First clutch', 'West comb', 'First stop', 'Hatching trays', 'Shelf ramp'],
-        ['Vent', 'Braid', 'Second clutch', 'Cutoff', 'Third clutch'],
-        ['Stone road', 'Tasting bar', 'Descent', 'Milk carts', 'Empty beds'],
-        ['Scrap basin', 'Nexus', 'Local green', 'Horn bend', 'Dry sieve'],
-      ],
+      ...missionSurveys['chitin-03'],
       skirmishEchoMapId: 'vitrix_basin',
       base: ['working_yard', 3500, 320, 'Working yard equivalent, Incubator, six Stalkers'],
       objectives: [
@@ -264,14 +244,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [21, 26],
       location: 'Neon Undercity',
       districtTitle: 'A lung with a shopping district built over it',
-      footprint: [115, 105],
-      gridRows: [
-        ['Truck ramp', 'Old union', 'Change room', 'Lift shop', 'Pipe heap'],
-        ['West fan', 'Wool gallery', 'Number line', 'Bottle gallery', 'East fan'],
-        ['Carpet row', 'Staff gate', 'Fern lobby', 'Canteen', 'Dry cleaner'],
-        ['Scrap', 'Works', 'South fan', 'Tenements', "Cutters' camp"],
-        ['Deep green', 'Drain', 'Low steps', 'Movie house', 'Upper road'],
-      ],
+      ...missionSurveys['chitin-04'],
       skirmishEchoMapId: 'neon_undercity',
       base: [
         'works',
@@ -347,14 +320,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [27, 36],
       location: 'The salt gardens',
       districtTitle: 'The turning garden',
-      footprint: [125, 125],
-      gridRows: [
-        ['Abandoned drill', 'Outer rain', 'Custody road', 'Enamel cliffs', 'Copper hedge'],
-        ['Red landing', 'West bed', 'North turn', 'East bed', 'Reclaimer'],
-        ['Scrap shelf', 'Voltaic', 'Heart', 'Green mouth', 'Roadstead'],
-        ['Salt train', 'Factory ledge', 'South bed', 'Hook path', 'Reed ferry'],
-        ['Green inlet', 'District', 'Biopsy pier', 'Sap works', 'South ford'],
-      ],
+      ...missionSurveys['chitin-05'],
       base: ['district', 5200, 1500, 'District, eight Stalkers, four Scorpids, two Crushers in water'],
       objectives: [
         [
@@ -411,14 +377,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [22, 31],
       location: 'Slag Delta, south instrument',
       districtTitle: 'Where a river used to run',
-      footprint: [135, 115],
-      gridRows: [
-        ['Survey hut', 'North ford', 'Marker post', 'Fish auction', 'Old canal'],
-        ['Warm ward', 'Red channel', 'Brace camp', 'Eel nursery', 'Low intake'],
-        ['West spur', 'South scale', 'Shared ward', 'Ferry trail', 'Salt shelf'],
-        ['Root bridge', 'Blue channel', 'Small ward', 'Bell pile', 'Sluice ramp'],
-        ['Green', 'District', 'Mud turn', 'Scrap', 'High limestone'],
-      ],
+      ...missionSurveys['chitin-06'],
       skirmishEchoMapId: 'slag_delta',
       base: [
         'district',
@@ -492,14 +451,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [27, 34],
       location: 'The filter run',
       districtTitle: 'The two halves of an animal',
-      footprint: [145, 120],
-      gridRows: [
-        ['Flood garden', 'West pump', 'Stone rim', 'East pump', 'Work huts'],
-        ['Willow stand', 'Fen shelf', 'Lower stairs', 'Copper shelf', 'Ore pit'],
-        ['Filter mouth', 'Green', 'Old root', 'Scrap', 'Dry mouth'],
-        ['Nest basin', 'Cattails', 'Workshop', 'Pressure tank', 'Nest terrace'],
-        ['Sand tooth', 'West bed', 'Citadel', 'East bed', 'Air shaft'],
-      ],
+      ...missionSurveys['chitin-07'],
       usesAirlift: true,
       base: [
         'citadel',
@@ -562,14 +514,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [34, 44],
       location: 'Twin Seep, the deep entrance',
       districtTitle: 'Inside the lower jaw',
-      footprint: [175, 160],
-      gridRows: [
-        ['First crack', 'Two lakes', 'Cutting camp', 'Convoy turn', 'Moving wall'],
-        ['Old fox', 'Spring', 'Market berm', 'Tar pits', 'Glass road'],
-        ['West gang', 'Ash steps', 'Middle gang', 'Hollow', 'East gang'],
-        ['West gate', 'West ledge', 'Dry parade', 'East ledge', 'East gate'],
-        ['Low mouth', 'Warm scrap', 'Citadel', 'Rain beds', 'Lower mouth'],
-      ],
+      ...missionSurveys['chitin-08'],
       base: [
         'citadel',
         6500,
@@ -631,14 +576,7 @@ export const CHITIN_COMMAND: CampaignCommandDef = {
       durationMinutes: [24, 32],
       location: 'Under Pentad',
       districtTitle: 'The throat',
-      footprint: [160, 75],
-      gridRows: [
-        ['Old stairs', 'Clear water', 'Wash drum', 'Leak', 'First light'],
-        ['Change house', 'Thick root', 'Gravel', 'Sump', 'Haul ramp'],
-        ['Plate', 'Nursery strip', 'Drain lip', 'Narrow bridge', 'Upper plate'],
-        ['Citadel', 'Cartway', 'Rich vein', 'Marks', 'Road drain'],
-        ['Scrap', 'Feed chute', 'Coal lift', 'Guard mouth', 'Fell light'],
-      ],
+      ...missionSurveys['chitin-09'],
       base: [
         'citadel_t4',
         5800,

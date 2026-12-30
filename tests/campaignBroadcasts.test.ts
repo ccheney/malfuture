@@ -553,14 +553,13 @@ test('cinematics default to the current spoken phrase and honor subtitle and mot
   }
 });
 
-test('campaignBroadcast.css enforces #06121a on cyan fills, reduced-motion overrides, and proper hud.css cascade position', () => {
+test('campaignBroadcast.css enforces #06121a on cyan fills, reduced-motion overrides, and a tool-only cascade', () => {
   const hudCss = readFileSync(join(ROOT, 'styles/hud.css'), 'utf8');
-  const cbIdx = hudCss.indexOf("@import './hud/campaignBroadcast.css';");
-  const respIdx = hudCss.indexOf("@import './hud/responsive.css';");
-  assert.ok(cbIdx > 0, 'styles/hud.css must import ./hud/campaignBroadcast.css');
-  assert.ok(cbIdx < respIdx, 'campaignBroadcast.css must be imported before responsive.css');
+  const stageCss = readFileSync(join(ROOT, 'tools/campaign/stage.css'), 'utf8');
+  assert.ok(!hudCss.includes('campaignBroadcast.css'));
+  assert.ok(stageCss.includes('/styles/campaignBroadcast.css'));
 
-  const css = readFileSync(join(ROOT, 'styles/hud/campaignBroadcast.css'), 'utf8');
+  const css = readFileSync(join(ROOT, 'tools/campaign/styles/campaignBroadcast.css'), 'utf8');
   assert.ok(css.includes('#06121a'), 'campaignBroadcast.css must use #06121a text on cyan fills');
   assert.ok(css.includes('prefers-reduced-motion: reduce'), 'campaignBroadcast.css must honor prefers-reduced-motion');
   assert.ok(css.includes('.is-reduced-motion'), 'campaignBroadcast.css must support explicit reduced-motion class');

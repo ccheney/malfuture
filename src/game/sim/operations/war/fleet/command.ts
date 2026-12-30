@@ -111,7 +111,7 @@ function beam(b: Battle, tower: SimBuildingState, stage: number) {
   }
   if (stage === 3 && !b.flag('lance') && b.action('lance', 'Cut the siege ring', 'D2', ready, 'Beam charging')) {
     b.set('lance', true);
-    b.say(tower, 'Orris has the first corridor. Burn clear across it.', 'load');
+    b.say(tower, 'Spire beam sweeping from A2 to E2.', 'load');
   }
   if (!b.flag('lance')) return;
   const left = b.clock('cut', 6, lit(tower) && !b.player.lowPower);

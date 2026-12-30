@@ -366,7 +366,7 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
     storage.destroy();
   });
 
-  test('4. Asset loading without generation services: all 96 MP3s, 3 provenance JSONs, and 15 props exist locally', () => {
+  test('4. Archived audio, provenance and props remain available to the local authoring tools', () => {
     // 11 Score tracks
     assert.equal(CAMPAIGN_SCORE_TRACKS.length, 11);
     for (const track of CAMPAIGN_SCORE_TRACKS) {
@@ -375,8 +375,8 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged score MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 100_000, `Unexpectedly small score MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja'), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), false);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja'), false);
     }
 
     // 45 SFX, ambience & chime tracks
@@ -387,11 +387,11 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged SFX MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 20_000, `Unexpectedly small SFX MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'de'), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), false);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'de'), false);
     }
 
-    // 75 Voice MP3s: copied for web & en desktop, pruned cleanly for non-en slim desktop
+    // 75 original performances are only used in the authoring tools.
     assert.equal(ALL_PACKAGED_CAMPAIGN_VOICE_PATHS.length, 75);
     assert.equal(CAMPAIGN_VOICE_LINES.length, 75);
     for (const relPath of ALL_PACKAGED_CAMPAIGN_VOICE_PATHS) {
@@ -399,8 +399,8 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged voice MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 10_000, `Unexpectedly small voice MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'en'), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR), false);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'en'), false);
       assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja'), false);
     }
 

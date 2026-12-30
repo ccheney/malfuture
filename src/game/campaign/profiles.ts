@@ -8,9 +8,11 @@
  * Pure state layer: zero DOM, storage, fs, net, engine, i18n, or wall-clock access.
  */
 
+import factionData from '../data/factions.json';
 import { earnedMemento, type Memento } from '../legendRoster.js';
 import type { WarMissionHistory, WAR_REVISION } from './deadWeight/history.js';
-import { CAMPAIGN_CATALOG, getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from './catalog.js';
+import { LEGACY_FREIGHT_CARDS } from './legacyFreightCards.js';
+import { listCommandHomeVisitIds, listCommandMissionIds, profileHomeVisit, profileMission } from './profileMetadata.js';
 import {
   CAMPAIGN_COMMAND_ORDER,
   CAMPAIGN_DIFFICULTY_ORDER,
@@ -352,21 +354,7 @@ export function dedupeStrings<T extends string>(items: readonly T[]): readonly T
   return out;
 }
 
-export function listCommandMissionIds(commandId: CampaignCommandId): readonly CampaignMissionId[] {
-  const ids: CampaignMissionId[] = [];
-  for (let i = 1; i <= 9; i++) {
-    ids.push(makeMissionId(commandId, i as CampaignMissionIndex));
-  }
-  return ids;
-}
-
-export function listCommandHomeVisitIds(commandId: CampaignCommandId): readonly CampaignHomeVisitId[] {
-  return [
-    `${commandId}-visit-1` as CampaignHomeVisitId,
-    `${commandId}-visit-2` as CampaignHomeVisitId,
-    `${commandId}-visit-3` as CampaignHomeVisitId,
-  ];
-}
+export { listCommandMissionIds, listCommandHomeVisitIds };
 
 export function parseMissionIndexFromId(commandId: CampaignCommandId, missionId: string): CampaignMissionIndex | null {
   const prefix = `${commandId}-0`;
@@ -420,9 +408,9 @@ export function resolveHistoricalChapterPlans(
 
 export function resolveMissionHistoricalPlans(
   missionId: CampaignMissionId,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): CampaignChapterPlans {
-  const mission = getCampaignMission(missionId, catalog);
+  const mission = profileMission(missionId, catalog);
   if (!mission) {
     throw new CampaignProfileError('INVALID_MISSION', `Unknown campaign mission "${String(missionId)}".`);
   }
@@ -431,13 +419,13 @@ export function resolveMissionHistoricalPlans(
 
 export function resolveHomeVisitHistoricalChapterIndex(
   visitId: CampaignHomeVisitId,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): { readonly commandId: CampaignCommandId; readonly chapterIndex: CampaignMissionIndex } {
-  const visit = getCampaignHomeVisit(visitId, catalog);
+  const visit = profileHomeVisit(visitId, catalog);
   if (!visit) {
     throw new CampaignProfileError('INVALID_HOME_VISIT', `Unknown campaign home visit "${String(visitId)}".`);
   }
-  const unlockMission = getCampaignMission(visit.unlockedAfterMissionId, catalog);
+  const unlockMission = profileMission(visit.unlockedAfterMissionId, catalog);
   const chapterIndex =
     unlockMission?.index ?? CAMPAIGN_HOME_VISIT_UNLOCK_MISSIONS[visit.visitIndex - 1] ?? (1 as CampaignMissionIndex);
   return { commandId: visit.commandId, chapterIndex };
@@ -445,7 +433,7 @@ export function resolveHomeVisitHistoricalChapterIndex(
 
 export function resolveHomeVisitHistoricalPlans(
   visitId: CampaignHomeVisitId,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): {
   readonly commandId: CampaignCommandId;
   readonly chapterIndex: CampaignMissionIndex;
@@ -504,10 +492,10 @@ export function resolvePlaySessionPlans(
   target:
     | { readonly kind: 'mission'; readonly missionId: CampaignMissionId }
     | { readonly kind: 'home_visit'; readonly visitId: CampaignHomeVisitId },
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): CampaignPlaySessionRoster {
   if (target.kind === 'mission') {
-    const mission = getCampaignMission(target.missionId, catalog);
+    const mission = profileMission(target.missionId, catalog);
     if (!mission) {
       throw new CampaignProfileError('INVALID_MISSION', `Unknown campaign mission "${String(target.missionId)}".`);
     }
@@ -820,7 +808,7 @@ export function setCommandDifficulty(
 export function startCampaignRun(
   store: CampaignProfileStore,
   input: StartCampaignRunInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): StartCampaignRunResult {
   if (!isCampaignCommandId(input.commandId)) {
     throw new CampaignProfileError('INVALID_COMMAND', `Unknown campaign command "${String(input.commandId)}".`);
@@ -834,7 +822,7 @@ export function startCampaignRun(
   let activePlans: CampaignChapterPlans;
 
   if (input.kind === 'mission') {
-    const mission = getCampaignMission(input.scenarioId, catalog);
+    const mission = profileMission(input.scenarioId, catalog);
     if (!mission) {
       throw new CampaignProfileError('INVALID_MISSION', `Unknown campaign mission "${String(input.scenarioId)}".`);
     }
@@ -851,7 +839,7 @@ export function startCampaignRun(
     isReplay = profile.completedMissionIds.includes(mission.id);
     activePlans = resolveHistoricalChapterPlans(input.commandId, chapterIndex);
   } else if (input.kind === 'home_visit') {
-    const visit = getCampaignHomeVisit(input.scenarioId, catalog);
+    const visit = profileHomeVisit(input.scenarioId, catalog);
     if (!visit) {
       throw new CampaignProfileError(
         'INVALID_HOME_VISIT',
@@ -1026,9 +1014,9 @@ export function clearActiveRun(
 export function recordMissionVictory(
   store: CampaignProfileStore,
   input: RecordMissionVictoryInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): RecordMissionVictoryResult {
-  const mission = getCampaignMission(input.missionId, catalog);
+  const mission = profileMission(input.missionId, catalog);
   if (!mission) {
     throw new CampaignProfileError('INVALID_MISSION', `Unknown campaign mission "${String(input.missionId)}".`);
   }
@@ -1185,7 +1173,7 @@ function resolveHomeVisitContext(
   expectedCommandId: CampaignCommandId | undefined,
   timestampIso: string | undefined,
   requireState: 'unlocked' | 'archived',
-  catalog: CampaignCatalog
+  catalog?: CampaignCatalog
 ): {
   readonly commandId: CampaignCommandId;
   readonly visitId: CampaignHomeVisitId;
@@ -1195,7 +1183,7 @@ function resolveHomeVisitContext(
   readonly historicalChapterIndex: CampaignMissionIndex;
   readonly historicalPlans: CampaignChapterPlans;
 } {
-  const visit = getCampaignHomeVisit(visitId, catalog);
+  const visit = profileHomeVisit(visitId, catalog);
   if (!visit) {
     throw new CampaignProfileError('INVALID_HOME_VISIT', `Unknown campaign home visit "${String(visitId)}".`);
   }
@@ -1293,7 +1281,7 @@ function commitHomeVisitUpdate(params: {
 export function recordHomeVisitChoice(
   store: CampaignProfileStore,
   input: RecordHomeVisitChoiceInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): RecordHomeVisitResult {
   const ctx = resolveHomeVisitContext(store, input.visitId, input.commandId, input.timestampIso, 'unlocked', catalog);
 
@@ -1358,7 +1346,7 @@ export function recordHomeVisitChoice(
 export function declineHomeVisit(
   store: CampaignProfileStore,
   input: DeclineHomeVisitInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): RecordHomeVisitResult {
   const ctx = resolveHomeVisitContext(store, input.visitId, input.commandId, input.timestampIso, 'unlocked', catalog);
 
@@ -1399,7 +1387,7 @@ export function declineHomeVisit(
 export function revisitHomeVisit(
   store: CampaignProfileStore,
   input: RevisitHomeVisitInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): RecordHomeVisitResult {
   const ctx = resolveHomeVisitContext(store, input.visitId, input.commandId, input.timestampIso, 'archived', catalog);
 
@@ -1477,10 +1465,10 @@ export function buildFreightManifestCard(
     readonly heardOptionIds?: readonly string[];
     readonly replayCount?: number;
   } = {},
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): CampaignFreightManifestCard | null {
   if (!isCampaignCommandId(commandId)) return null;
-  const road = catalog.ending.roadChoices[commandId];
+  const road = (catalog?.ending.roadChoices ?? LEGACY_FREIGHT_CARDS)[commandId];
   const opt = road.options.find((o) => o.id === optionId);
   if (!opt) return null;
   const recordedAtIso = normalizeIsoTimestamp(options.recordedAtIso);
@@ -1490,7 +1478,7 @@ export function buildFreightManifestCard(
     ...(options.heardOptionIds ?? []).filter((id) => road.options.some((o) => o.id === id)),
   ]);
   return {
-    endingId: catalog.ending.id,
+    endingId: catalog?.ending.id ?? CAMPAIGN_ENDING_ID,
     commandId,
     roadName: road.roadName,
     gridCoord: road.gridCoord,
@@ -1516,7 +1504,7 @@ export function buildFreightManifestCard(
 export function recordLastFreightCard(
   store: CampaignProfileStore,
   input: RecordLastFreightCardInput,
-  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+  catalog?: CampaignCatalog
 ): RecordLastFreightCardResult {
   if (!isCampaignCommandId(input.commandId)) {
     throw new CampaignProfileError('INVALID_COMMAND', `Unknown campaign command "${String(input.commandId)}".`);
@@ -1641,7 +1629,7 @@ export function summarizeCampaignProfiles(
     const visitStates = Object.values(profile.homeVisitStates);
     out[commandId] = {
       commandId,
-      name: getCampaignCommand(commandId).name,
+      name: factionData.definitions[commandId].name,
       completedMissions: profile.completedMissionIds.length,
       totalMissions: 9,
       highestUnlockedChapter: resolveHighestUnlockedChapterIndex(commandId, profile.unlockedMissionIds),

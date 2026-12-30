@@ -643,6 +643,9 @@ describe('Issue #336: Campaign command desk from main menu', () => {
 
       (btnCampaign as unknown as FrontFakeElement).dispatchEvent('pointerenter');
       assert.equal(btnOpenCampaignBrief.hidden, false);
+      assert.equal(dom.get('front-brief-kind').textContent, 'CAMPAIGN · 5 FACTIONS');
+      assert.equal(dom.get('front-brief-maps').textContent, '45 MISSIONS · 15 DISTRICT VISITS');
+      assert.match(dom.get('front-brief-tag').textContent, /Replay a battle/);
       const strip = dom.get('front-brief-strip');
       const preview = strip.querySelector('[data-preview-command="chitin"]')!;
       preview.dispatchEvent('pointerenter');
@@ -661,6 +664,9 @@ describe('Issue #336: Campaign command desk from main menu', () => {
         );
         assert.ok(card && !card.hidden && !card.disabled);
         card.click();
+        assert.equal(campaignDesk.root.querySelector('#btn-war-prologue'), null);
+        assert.ok(campaignDesk.root.querySelector('.dwd-objective')!.textContent);
+        assert.equal(campaignDesk.root.querySelectorAll('.dwd-plan').length, 2);
         campaignDesk.btnPrimary.click();
       }
       assert.deepEqual(
@@ -887,7 +893,12 @@ describe('Issue #336: Campaign command desk from main menu', () => {
   });
 
   test('verifies small (980x640 / 1024x720) and wide (1920x1080 / 2560x1440) layout CSS, #06121a cyan contrast, and reduced motion', async () => {
-    const frontCss = readRepoFile('styles', 'hud', 'frontMenu.css');
+    const liveCss = readRepoFile('styles', 'hud', 'frontMenu.css');
+    const frontCss = readRepoFile('tools', 'campaign', 'styles', 'campaignMenu.css');
+    assert.doesNotMatch(liveCss, /\.fcmp-/);
+    assert.match(liveCss, /#front-menu\[data-campaign-open='true'\]/);
+    assert.match(readRepoFile('tools', 'campaign', 'stage.css'), /styles\/campaignMenu\.css/);
+    assert.match(frontCss, /\.fcmp-film\s*\{/);
 
     // Wide & small responsive breakpoints for #front-campaign
     assert.match(frontCss, /@media \(min-width: 1680px\)[\s\S]*?\.fcmp-workspace/);
@@ -900,13 +911,15 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     assert.match(frontCss, /\.fcmp-rec-chip\s*\{[^}]*background:\s*var\(--voltaic\);[^}]*color:\s*#06121a;/);
 
     // Explicit [hidden] rules win over display
-    assert.match(frontCss, /#front-campaign\[hidden\]/);
+    assert.match(liveCss, /#front-campaign\[hidden\]/);
     assert.match(frontCss, /\.fcmp-replay\[hidden\]/);
     assert.match(frontCss, /\.fcmp-reset-confirm\[hidden\]/);
 
     // Reduced-motion gating covers #front-campaign in both media query and explicit root attribute
-    assert.match(frontCss, /:where\(:root:not\(\[data-reduced-motion='false'\]\)\) #front-campaign/);
-    assert.match(frontCss, /:root\[data-reduced-motion='true'\] #front-campaign/);
+    for (const css of [liveCss, frontCss]) {
+      assert.match(css, /:where\(:root:not\(\[data-reduced-motion='false'\]\)\) #front-campaign/);
+      assert.match(css, /:root\[data-reduced-motion='true'\] #front-campaign/);
+    }
 
     // Functional rendering parity across small (980x640, 1024x720) and wide (1920x1080, 2560x1440) viewports
     for (const vp of [

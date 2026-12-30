@@ -20,7 +20,7 @@ import {
   type CampaignMissionIndex,
 } from './types.js';
 import { createCampaignEventBus, type CampaignEventBus, type CampaignEventLog } from './events.js';
-import { CAMPAIGN_ENDING } from './ending.js';
+import { LEGACY_FREIGHT_CARDS } from './legacyFreightCards.js';
 import { dedupeStrings, isCampaignCommandId, isCampaignMissionIndex } from './profiles.js';
 import type { CampaignKnowledgeWorld } from './knowledgeGate.js';
 import {
@@ -76,7 +76,7 @@ const VALID_SIDE_JOB_ABANDON_REASONS: ReadonlySet<CampaignSideJobAbandonReason> 
 ]);
 
 export const ALL_VALID_CAMPAIGN_LIFT_OPTION_IDS: ReadonlySet<string> = new Set(
-  Object.values(CAMPAIGN_ENDING.roadChoices).flatMap((road) => road.options.map((opt) => opt.id))
+  Object.values(LEGACY_FREIGHT_CARDS).flatMap((road) => road.options.map((opt) => opt.id))
 );
 
 export function isSafeCampaignIdentifier(raw: unknown, maxLen = 96): raw is string {
@@ -97,7 +97,7 @@ export function findCampaignLiftOption(
   commandId: CampaignCommandId,
   optionId: string
 ): { readonly roadName: string; readonly optionId: string; readonly label: string } | null {
-  const road = CAMPAIGN_ENDING.roadChoices[commandId];
+  const road = LEGACY_FREIGHT_CARDS[commandId];
   if (!road) return null;
   const found = road.options.find((opt) => opt.id === optionId);
   if (!found) return null;

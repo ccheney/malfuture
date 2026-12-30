@@ -1,7 +1,7 @@
 // Exercise the actual clock and graphics pipeline. With --built (serves dist) or a local preview URL,
 // validate the optimized bundle. Without either, also intercept development draws.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import {
@@ -151,7 +151,7 @@ async function verifyRememberedSetup(cdp) {
   assert.match(shown[2], /Helios Commons/);
   console.log("Remembered setup", shown[2]);
 }
-// A production build must be playable from the menu, including the film and the mission itself.
+// A production build goes from the command desk straight to tactical orders.
 async function verifyCampaign(cdp) {
   await cdp.eval("document.getElementById('btn-setup-back').click()");
   await click(cdp, "#btn-front-campaign");
@@ -159,9 +159,8 @@ async function verifyCampaign(cdp) {
   assert.equal(await cdp.eval("document.querySelectorAll('#campaign-command-rail button:enabled').length"), 5);
   await click(cdp, '[data-campaign-command="ironbloom"]');
   await click(cdp, "#btn-campaign-primary");
-  await waitFor(cdp, "document.querySelector('.cb-story #game-canvas')?.checkVisibility()", 20000, "opening film");
-  await click(cdp, ".cb-story .cb-btn-skip"); // World prologue
-  await click(cdp, ".cb-story .cb-btn-skip"); // Faction opening
+  await waitFor(cdp, "document.querySelector('.chud-btn-deploy')?.checkVisibility()", 20000, "tactical orders");
+  assert.equal(await cdp.eval("document.querySelector('.cb-story, .dw-film') === null"), true);
   await click(cdp, ".chud-btn-deploy");
   const sim = "window.__MALFUTURE__.getSim()";
   await waitFor(cdp, `${sim}?.tick > 5`, 10000, "campaign clock");
@@ -219,6 +218,17 @@ async function verifyLostBase(cdp) {
 const TYPES = { html: "text/html", js: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", wasm: "application/wasm" };
 async function serveDist() {
   const dist = path.join(ROOT, "dist");
+  const assets = path.join(dist, "assets");
+  const entries = await readdir(assets, { recursive: true });
+  for (const entry of entries) {
+    const name = entry.split(path.sep).join("/");
+    assert.doesNotMatch(name, /^(campaign\/broadcasts|music\/campaign|sfx\/(voices\/[^/]+\/)?campaign)(\/|$)/);
+    if (name.endsWith(".js") || name.endsWith(".css")) {
+      const source = await readFile(path.join(assets, entry), "utf8");
+      assert.ok(!/campaign-broadcast-stage|dw-film|dw-end-IA|dw-open-I1\b|of-01-red-bathing-cap/.test(source),
+        "Archived campaign material in " + entry);
+    }
+  }
   const built = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
     const file = path.join(dist, pathname === "/" ? "index.html" : decodeURIComponent(pathname));

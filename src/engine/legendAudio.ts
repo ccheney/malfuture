@@ -6,7 +6,14 @@ import type { AudioEngine } from './audio.js';
 
 type Mixer = Pick<
   AudioEngine,
-  'ctx' | 'voiceGain' | 'sfxGain' | 'announcing' | 'muted' | 'legendVoiceEnabled' | 'setVoiceDucking'
+  | 'ctx'
+  | 'voiceGain'
+  | 'sfxGain'
+  | 'announcing'
+  | 'muted'
+  | 'legendVoiceEnabled'
+  | 'setVoiceDucking'
+  | 'factionVoiceOutput'
 >;
 type Cue = 'select' | 'alternate' | 'awaken' | 'signature';
 type Pending = { cue: Cue; until: number };
@@ -28,8 +35,8 @@ function fadeOut(track: Playing | undefined) {
   track.source.stop(now + 0.05);
 }
 
-// The character treatments are baked into the English masters. The original
-// performance and both versions of Tik stay at the same playback speed.
+// The masters contain the character performances, including both versions
+// of Tik. In a mission the radio applies the same faction chain as field calls.
 export class LegendAudio {
   private readonly mixer: Mixer;
   private readonly clips = new Map<string, Promise<AudioBuffer | null>>();
@@ -93,7 +100,7 @@ export class LegendAudio {
     if (faction === 'chitin') keys.push(...selectionCues.map((cue) => voiceKey(faction, cue, true)));
     for (const key of keys) void this.clip(key, ctx);
   }
-  private play(key: string, bus: Bus, volume: number, delay = 0) {
+  private play(key: string, bus: Bus, volume: number, delay = 0, transmitter?: FactionId, selectionAt?: number) {
     const ctx = this.mixer.ctx;
     if (!ctx) return;
     const token = this.soundToken;
@@ -112,13 +119,23 @@ export class LegendAudio {
         return;
       if (bus === 'voice' && (!this.mixer.legendVoiceEnabled || this.mixer.announcing)) return;
       if ((key.endsWith('-select') || key.endsWith('-alternate')) && !this.selected) return;
+      let route;
+      if (transmitter) {
+        try {
+          route = this.mixer.factionVoiceOutput(transmitter);
+        } catch {
+          return;
+        }
+        if (!route || route.context !== ctx) return;
+      }
       this.stop(bus);
       const source = ctx.createBufferSource(),
         gain = ctx.createGain();
       source.buffer = buffer;
+      if (route) source.playbackRate.value = route.playbackRate;
       gain.gain.value = volume;
       source.connect(gain);
-      gain.connect(out);
+      gain.connect(route?.bus ?? out);
       this.playing[bus] = { source, gain };
       if (bus === 'voice') this.mixer.setVoiceDucking(true, { sfxFactor: 0.8, musicFactor: 0.72 });
       source.onended = () => {
@@ -130,11 +147,15 @@ export class LegendAudio {
         gain.disconnect();
       };
       source.start(ctx.currentTime + delay);
+      if (selectionAt !== undefined) {
+        this.alternate = !this.alternate;
+        this.lastSelection = selectionAt;
+      }
     });
   }
   // Compare scalar copies of the last authoritative state. A guest gets a new
   // object on each snapshot. A refused order, pause or restored save is silent.
-  sync(l: Legend | undefined, selected: boolean, enabled: boolean, now: number) {
+  sync(l: Legend | undefined, selected: boolean, enabled: boolean, now: number, inMission = false) {
     if (!l) {
       if (this.id || this.faction) this.reset();
       return;
@@ -175,10 +196,13 @@ export class LegendAudio {
     }
     if (announcing) return;
     this.pending = undefined;
-    if (selection) {
-      this.alternate = !this.alternate;
-      this.lastSelection = now;
-    }
-    this.play(voiceKey(l.faction, cue, !!l.core), 'voice', 0.87, selection ? 0 : 0.11);
+    this.play(
+      voiceKey(l.faction, cue, !!l.core),
+      'voice',
+      0.87,
+      selection ? 0 : 0.11,
+      inMission ? l.faction : undefined,
+      selection ? now : undefined
+    );
   }
 }

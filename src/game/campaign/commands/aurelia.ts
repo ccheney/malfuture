@@ -4,6 +4,7 @@
  * Operations: docs/campaign/operations/aurelia/{01..09,home}.md
  */
 
+import { missionSurveys } from '../missionSurveys.js';
 import { createCommandHome, createCommandMission, type CampaignCommandDef } from '../types.js';
 
 export const AURELIA_COMMAND: CampaignCommandDef = {
@@ -66,14 +67,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [8, 13],
       location: 'Sunken Harbor',
       districtTitle: 'The grand entrance',
-      footprint: [75, 65],
-      gridRows: [
-        ['West wall', 'Number Nine cut', 'Gate house', 'Fair steps', 'Market roofs'],
-        ['Rescue basin', 'Pilot light', 'Sluice apron', 'Berth six', 'Crane seat'],
-        ['Mud lane', 'Pillars', 'Open water', 'Empty pier', 'Hotel ramp'],
-        ['Lectern', 'Near ramp', 'Last span', 'Break', 'Slip hotel'],
-        ['Freight shed', 'Gold launch', 'Tall standards', 'Hotel boats', 'Steam quay'],
-      ],
+      ...missionSurveys['aurelia-01'],
       skirmishEchoMapId: 'sunken_harbor',
       base: ['none', 0, 0, 'Two Outrider Coupes; no production'],
       objectives: [
@@ -138,14 +132,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [15, 19],
       location: 'Helios Commons',
       districtTitle: 'Two houses under one tree',
-      footprint: [80, 85],
-      gridRows: [
-        ['Sun stairs', 'West beds', 'Water wheel', 'East beds', 'Creeper bridge'],
-        ['Steps', 'Warm house', 'Tree', 'Cold house', 'Arcades'],
-        ['Guest pier', 'Trellis', 'Fountain', 'Sundial', "Visitors' path"],
-        ['Green seam', 'Pottery walk', 'Citadel', 'Service street', 'Tea pavilion'],
-        ['Weir', 'Intake', 'Shuttle stop', 'Bird baths', 'Canal'],
-      ],
+      ...missionSurveys['aurelia-02'],
       base: ['yard', 2500, 0, 'Bare Directorate Citadel, borrowed Coupe, leaf cart, waived first micro-reactor'],
       objectives: [
         [
@@ -208,14 +195,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [20, 26],
       location: 'Vitrix Basin',
       districtTitle: 'The top of the bowl',
-      footprint: [120, 125],
-      gridRows: [
-        ['Sunken rail', 'Wash gantry', 'Reserve cells', 'Pumice', 'Depot viaduct'],
-        ['Wrecks', 'Black dock', 'Headquarters', 'Green', 'Old tram'],
-        ['West weigh', 'Scales', 'Convoy gate', 'East weigh', 'White shelf'],
-        ['Old fan', 'First cut', 'Crossover', 'Troughs', 'Last stop'],
-        ['Braid', 'Mud', 'Second bed', 'Drain', 'Claw road'],
-      ],
+      ...missionSurveys['aurelia-03'],
       skirmishEchoMapId: 'vitrix_basin',
       base: ['working_yard', 3800, 390, 'Working yard and Security Chassis Bay, four Enforcers, Coupe'],
       objectives: [
@@ -273,14 +253,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [23, 29],
       location: 'The harbor exchange',
       districtTitle: 'A debt with its own wheels',
-      footprint: [125, 120],
-      gridRows: [
-        ['District site', 'High water', 'Seal works', 'Laundry towers', 'Free exit'],
-        ['Green bank', 'Dock', 'Intake', 'Bank house', 'Tollhouse'],
-        ['Pier toll', 'Open sea', 'Fish toll', 'Open sea', 'Church toll'],
-        ['Convoy entry', 'Tide stairs', 'Free span', 'Bridge wheel', 'Last booth'],
-        ['Road camp', 'Salvage', 'Cold rooms', 'Wet market', 'Sawtooth turn'],
-      ],
+      ...missionSurveys['aurelia-04'],
       base: ['works', 3900, 850, 'Works, one stores building, two Coupes, four Enforcers'],
       objectives: [
         [
@@ -344,14 +317,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [27, 36],
       location: 'Pentad Ringline',
       districtTitle: 'The station an hour before closing',
-      footprint: [145, 135],
-      gridRows: [
-        ['West road', 'White ward', 'Throat', 'Advance board', 'Depot'],
-        ['Long stairs', 'Mail shed', 'Switch', 'Relief loop', 'Hotel'],
-        ['Power', 'Transfer', 'Staff arcade', 'Transfer', 'Arcade exit'],
-        ['Side gate', 'Blue', 'District', 'Amber', 'Pump'],
-        ['Scrap', 'West lift', 'Green', 'East lift', 'Empty garden'],
-      ],
+      ...missionSurveys['aurelia-05'],
       skirmishEchoMapId: 'maglev_ringline',
       base: [
         'district',
@@ -419,14 +385,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [26, 37],
       location: 'Terrace Mesa',
       districtTitle: 'The notch in the horizon',
-      footprint: [165, 150],
-      gridRows: [
-        ['Rock wind', 'Ledger road', 'High square', 'Rim vent', 'Weather office'],
-        ['Folded rail', 'Fence', 'Long stairs', 'Dust scar', 'Depot'],
-        ['West square', 'Black mesa', 'Sun square', 'Cracked road', 'Test convoy'],
-        ['Short cut', 'Rise', 'Catch terrace', 'Lower vents', 'Green'],
-        ['Freight shed', 'Alloy', 'Citadel', 'Camp', 'Caravan road'],
-      ],
+      ...missionSurveys['aurelia-06'],
       skirmishEchoMapId: 'terrace_mesa',
       base: [
         'citadel',
@@ -490,14 +449,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [30, 38],
       location: 'Helios Commons',
       districtTitle: 'The sundial',
-      footprint: [150, 150],
-      gridRows: [
-        ['Co-op', 'Green', 'Ringline', 'Upper docks', 'Cold stairs'],
-        ['Maker yard', 'Tool lift', 'North steps', 'Charge hall', 'Government pier'],
-        ['Scrap', 'West steps', 'Dial', 'East steps', 'Broadcast court'],
-        ['Cypress bank', 'Warm house', 'Wheel', 'Cold house', 'Nursery lane'],
-        ['Lower canal', 'Guest pier', 'Citadel', 'Private clinic', 'Weir'],
-      ],
+      ...missionSurveys['aurelia-07'],
       usesAirlift: true,
       base: [
         'citadel',
@@ -562,14 +514,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [30, 40],
       location: 'Descent Yards',
       districtTitle: 'The high tide mark',
-      footprint: [145, 135],
-      gridRows: [
-        ['Weather flags', 'Flight school', 'Fleet office', 'Private roof', 'Departure'],
-        ['Outer pad', 'Roof garden', 'Relay roof', 'Walled court', 'Last cradle'],
-        ['Green', 'Dispatch pad', 'Open well', 'Filing annex', 'Record office'],
-        ['Citadel', 'Freight throat', 'Main ramp', 'Lift shed', 'Crew walk'],
-        ['Scrap', 'Face shop', 'Shunter', 'Low ramp', 'Cloud motors'],
-      ],
+      ...missionSurveys['aurelia-08'],
       usesAirlift: true,
       base: [
         'citadel_t4',
@@ -633,14 +578,7 @@ export const AURELIA_COMMAND: CampaignCommandDef = {
       durationMinutes: [24, 32],
       location: 'The public pier',
       districtTitle: 'Where the money went',
-      footprint: [150, 115],
-      gridRows: [
-        ['Stair road', 'High rooms', 'Aquarium', 'Resort pier', 'Fleet berth'],
-        ['Heavy toll', 'Hotel gate', 'Banquet room', 'Laundry mouth', 'Crane road'],
-        ['Striker plate', 'Apron light', 'Deep water', 'Gatehouse', 'Road end'],
-        ['Inner light', 'Broken sea wall', 'Buoy line', 'Fishing stage', 'Truck plate'],
-        ['Gate 47', 'Reed shoal', 'Supply float', 'Citadel', 'Green'],
-      ],
+      ...missionSurveys['aurelia-09'],
       usesAirlift: true,
       base: [
         'citadel_t4',

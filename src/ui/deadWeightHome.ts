@@ -6,7 +6,7 @@ import { visitForId, type WarHomeChoice, type WarEvidence } from '../game/campai
 import type { CampaignLiveSimHandle } from './campaignSession.js';
 import { disposeDom, listenerOptions } from './lifetime.js';
 import { deskText as word } from './deadWeightDeskText.js';
-import { action, node, refit, tag } from './deadWeightDeskParts.js';
+import { action, node, num, refit, tag } from './deadWeightDeskParts.js';
 
 interface WarHomeOptions {
   sim: CampaignLiveSimHandle;
@@ -20,15 +20,18 @@ interface WarHomeOptions {
 export function mountWarHome(parent: HTMLElement, options: WarHomeOptions): { sync(): void; dispose(): void } {
   const { visitId, profile, sim, map } = options;
   const source = visitForId(visitId);
-  const visit = source && localVisit(source);
-  if (!visit) throw new Error('Unknown district.');
+  if (!source) throw new Error('Unknown district.');
+  const visit = localVisit(source);
   const scope = {};
   const root = node('aside', 'dwh');
   root.id = 'war-home';
   root.dataset.warCommand = visit.commandId;
   root.setAttribute('aria-label', visit.district);
   const panel = node('div', 'dwh-panel');
-  panel.append(tag(visit.district), node('h2', 'dwh-title', visit.title));
+  panel.append(
+    tag(word('operation') + ' ' + num(visit.chapter) + ' · ' + word('optional')),
+    node('h2', 'dwh-title', visit.district)
+  );
   const available = profile.homeVisitStates[visitId] === 'available';
   const line = node('div', 'dwh-evidence');
   line.setAttribute('aria-live', 'polite');
@@ -37,7 +40,12 @@ export function mountWarHome(parent: HTMLElement, options: WarHomeOptions): { sy
   const rows = new Map<SurveyGridCoord, HTMLButtonElement>();
   function show(spot: WarEvidence) {
     selected = spot.cell;
-    line.replaceChildren(tag(spot.speaker), node('p', 'dwd-copy', spot.line));
+    const choice = visit.choices[spot.choice];
+    line.replaceChildren(
+      tag(spot.cell + ' · ' + spot.label),
+      node('strong', 'dwd-choice-title', choice.title),
+      node('p', 'dwd-copy', choice.effect)
+    );
     line.hidden = false;
     for (const [cell, row] of rows) row.setAttribute('aria-pressed', String(cell === spot.cell));
   }

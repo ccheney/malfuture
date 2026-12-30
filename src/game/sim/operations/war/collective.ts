@@ -175,7 +175,7 @@ const auction: OperationScript = {
       b.add('banked', 1);
       b.strike('lot0');
       b.spawn(1, 'C3', ['tank']);
-      b.say('C3', 'Lot one paid. The next buyer brought a turret.', 'tow');
+      b.say('C3', 'Voice rack purchased. Enemy tank at C3.', 'tow');
       orderWarGroup(b.sim, 1, 'C3', 'defend');
     }
     // The sale moves if the lift buyer goes silent. A successful raid at

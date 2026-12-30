@@ -74,7 +74,7 @@ import { bindSettingsTabs } from '../settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from '../frontViewHost.js';
 import { FrontMenuController } from '../frontMenu.js';
 import { legendBadge } from '../legendHud.js';
-import { type CampaignLaunchRequest, type CampaignProfileStorageLike } from '../frontCampaign.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike } from '../frontCampaign.js';
 import { FrontMultiplayerController } from '../frontMultiplayer.js';
 import { FrontRoomController } from '../frontRoom.js';
 import { FrontSetupController } from '../frontSetup.js';

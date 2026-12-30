@@ -18,8 +18,8 @@ import {
 import type { CampaignLaunchRequest } from './frontCampaign.js';
 import { deskText as word } from './deadWeightDeskText.js';
 
-// A retained chapter unlock can lead straight to an earned ending. The
-// command rail measures victories in this campaign, independently of rewards.
+// A retained unlock can let a player win operation 09 first. The command
+// rail still counts victories in this campaign independently of rewards.
 export function allChaptersWon(profile: CampaignCommandProfileRecord) {
   return profile.endingCompleted && profile.completedMissionIds.length === 9;
 }
@@ -53,8 +53,7 @@ export function deskModel(store: CampaignProfileStore, selected: CampaignCommand
   };
 }
 
-/** A retained chapter unlock is permission to start there, not the next chapter in
- * the new story. Continue an actual run first, otherwise offer the earliest gap. */
+/** Resume an active run first, otherwise offer the earliest unplayed operation. */
 export function continueAt(profile: CampaignCommandProfileRecord): CampaignMissionIndex {
   const run = profile.activeRun;
   if (
@@ -151,7 +150,5 @@ export function planOf(result: WarVictory, op: WarOperation) {
 
 export function recordLine(result: WarVictory, op: WarOperation) {
   const plan = planOf(result, op);
-  if (result.ending) return warCommand(op.commandId).endings[result.ending].title;
-  if (plan) return warResult(op, plan, result.flags) || op.radio.aftermath;
-  return op.objective;
+  return plan ? plan + ' · ' + (warResult(op, plan, result.flags) || op.objective) : op.objective;
 }

@@ -86,7 +86,7 @@ function custody(b: Battle) {
     if (b.visible(runner)) b.mark('runner', true, 'Stolen cradle');
     else b.pin(retreat, 'Intercept escape', 'primary', true);
     if (b.travel('runner', [via, retreat], false, 18)) {
-      if (!b.disabled(depot)) b.fail('A rival army extracted the cradle. The road fleet is trapped.');
+      if (!b.disabled(depot)) b.fail('Enemy forces extracted the cradle.');
       else b.strike(runner);
     }
     return;

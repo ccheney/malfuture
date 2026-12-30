@@ -177,7 +177,7 @@ export class LegendHud {
     }
     const l = sim?.legends?.get(team);
     const selected = !!l?.id && selectedIds.length === 1 && selectedIds[0] === l.id;
-    this.comms.sync(l, selected, enabled, sim?.time ?? 0);
+    this.comms.sync(l, selected, enabled, sim?.time ?? 0, !!sim?.campaignRuntime);
     this.hero = l;
     this.enabled = !!l && enabled;
     // Rewriting an unchanged attribute still restyles the element, and this runs every frame.
@@ -199,9 +199,7 @@ export class LegendHud {
       if (state === 'active' && this.state === 'awaken') this.controls.toast(reportText('Awakening interrupted'));
     }
     this.state = state;
-    const story = sim.legends.appearance(l);
-    const intro =
-      !!story && !!u && !selected && now - Number(sim.campaignRuntime?.getFlag('legend:arrival') ?? -99) < 14;
+    const guest = sim.legends.appearance(l);
     const socket = selected ? sim.legends.socket(l) : undefined;
     const time = l.channel
       ? countdown(l.channel.ends, now)
@@ -237,7 +235,7 @@ export class LegendHud {
     const count = sim.relics.relics.filter((r) => r.socketTeam === team).length;
     const sig = [
       l.faction,
-      intro,
+      guest?.mission,
       l.style,
       hp,
       status,
@@ -283,10 +281,9 @@ export class LegendHud {
     };
     if (!u) {
       text('Field recovery · Sapper nearby for 8s');
-      if (!story || sim.legends.yard(team)) action(4, 'Rebuild at Yard · 450 VTX', !rebuild);
+      if (!guest || sim.legends.yard(team)) action(4, 'Rebuild at Yard · 450 VTX', !rebuild);
       return;
     }
-    if (story && intro) text(story.opening);
     if (!selected) return;
     if (this.confirm) {
       text(
@@ -309,12 +306,13 @@ export class LegendHud {
       action(-2, 'Cancel');
       return;
     }
-    text((story?.role ?? memory) + (l.faction === 'rustborn' ? ' · ' + l.parts + '/6 parts' : ''));
+    const detail = [guest ? '' : memory, l.faction === 'rustborn' ? l.parts + '/6 parts' : ''].filter(Boolean);
+    if (detail.length) text(detail.join(' · '));
     def.actions.forEach((name, i) => {
       if (i === def.actions.length - 1 && !sim.legends.signatureAvailable(l)) return;
       action(i, name + (cds[i] ? ' · ' + cds[i] + 's' : ''), !!cds[i] || !allowed[i], def.tips[i]);
     });
-    if (!story && !l.core && sim.mutators.relics !== false)
+    if (!guest && !l.core && sim.mutators.relics !== false)
       action(
         3,
         'Awaken · 1 Core',

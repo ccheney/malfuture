@@ -39,7 +39,6 @@ export function frame(bindings: GameBindings, now: number): void {
     ambience,
     audio,
     camera,
-    campaignFilm,
     cataclysmLabelEl,
     cataclysmOverlayEl,
     cataclysmSubtitleEl,
@@ -237,8 +236,6 @@ export function frame(bindings: GameBindings, now: number): void {
     if (!live.disasterCameraPose) live.disasterCameraPose = beginDisasterCameraPose(camera);
     const takeoverRunning = !uiState.paused && !live.dialogs.isAnyModalOpen();
     stepDisasterCameraPose(live.disasterCameraPose, activeCin, camera, rawDt, takeoverRunning);
-  } else if (live.pentad) {
-    live.pentad.tick(rawDt, uiState.paused || live.dialogs.isAnyModalOpen() || document.hidden);
   } else if (live.activeIntro && !live.loadingScreenHoldsIntro && !uiState.paused && !live.dialogs.isAnyModalOpen()) {
     live.activeIntro.elapsed += rawDt;
     const tSec = live.activeIntro.elapsed;
@@ -886,11 +883,7 @@ export function frame(bindings: GameBindings, now: number): void {
     now,
     paused: uiState.paused,
     debriefOpen: Boolean(live.sim?.gameOver && live.dialogs?.endgameDialog?.open),
-    live:
-      netSession.isOnline() ||
-      Boolean(live.activeSeekToken) ||
-      campaignFilm.showing ||
-      (import.meta.env.DEV && live.devReviewActive),
+    live: netSession.isOnline() || Boolean(live.activeSeekToken) || (import.meta.env.DEV && live.devReviewActive),
     animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(live.renderer?.catchingUp),
     view: camera.viewProj,
     state: frameState,
@@ -1020,11 +1013,11 @@ export function frame(bindings: GameBindings, now: number): void {
     // Drawn once for each new match, so the minimap is ready when the stage lifts.
     const drawMaps = drawFrame && (!covered || live.coveredSim !== live.sim);
     live.coveredSim = covered ? live.sim : null;
-    if (drawFrame && !live.activeSeekToken && !campaignFilm.render()) {
+    if (drawFrame && !live.activeSeekToken) {
       // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
       if (!live.dialogs?.lobbyStage?.covering) {
         live.renderer?.render(
-          live.pentad?.scenery ?? (cityFrame(live.sim, renderSim) as unknown as RenderSimulationLike),
+          cityFrame(live.sim, renderSim) as unknown as RenderSimulationLike,
           camera as unknown as RenderCameraLike,
           renderUiStateObj as unknown as RenderUiStateLike,
           timeSec,

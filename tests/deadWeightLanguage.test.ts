@@ -3,9 +3,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { test } from 'vite-plus/test';
 import { warTakes } from '../src/engine/campaign/warTakes.js';
 import { COMMANDS, OPERATIONS } from '../src/game/campaign/deadWeight/book.js';
+import { FIELD_LINES, fieldLine } from '../src/game/campaign/deadWeight/lines.js';
 import { WAR_VISITS } from '../src/game/campaign/deadWeight/preparations.js';
 import { warMapSpec, warHomeMapSpec } from '../src/game/map/campaign/warMap.js';
-import { localOperation, warResult } from '../src/i18n/deadWeight.js';
+import { localLine, localOperation, warResult } from '../src/i18n/deadWeight.js';
 import { setActiveCatalog } from '../src/i18n/format.js';
 import { SUPPORTED_LOCALES } from '../src/i18n/types.js';
 import { reportTerm, reportText } from '../src/i18n/warReports.js';
@@ -31,7 +32,6 @@ test('the live campaign refers to the same object on every surface and has no ar
       stakes: op.stakes,
       situation: op.situation,
       ...op.plans,
-      aftermath: op.radio.aftermath,
     })) {
       assert.equal(canonical['dw.' + op.code + '.' + key], text, op.code + ' ' + key);
     }
@@ -77,19 +77,21 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
         assert.equal(reportTerm(sample(template)).key, key);
         assert.equal(reportText(sample(template)), sample(reports[key]), locale + ' ' + key);
       }
+      const captions = Object.keys(story).filter((key) => key.startsWith('dw.cue.'));
+      assert.equal(captions.length, FIELD_LINES.length);
+      for (const cue of FIELD_LINES) {
+        const copy = localLine(cue);
+        const speaker = cue.speaker.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        assert.equal(copy.speaker, story['dw.speaker.' + speaker], cue.id);
+        assert.equal(copy.text, story['dw.cue.' + cue.id], cue.id);
+      }
       for (const op of OPERATIONS) {
         const copy = localOperation(op);
         assert.equal(copy.title, story['dw.' + op.code + '.title']);
-        assert.equal(copy.radio.line, story['dw.cue.dw-radio-' + op.code]);
         for (const path of ['A', 'B'] as const) {
           const line = warResult(copy, path, {});
-          assert.equal(
-            line,
-            op.index === 9
-              ? story['dw.' + op.commandId + '.' + path + '.text']
-              : results['dw.report.' + op.code + path],
-            op.code
-          );
+          assert.ok(line, op.code + path);
+          assert.equal(line, results['dw.report.' + op.code + path], op.code);
           if (Object.hasOwn(resultKeys, op.code)) {
             const key = resultKeys[op.code as keyof typeof resultKeys];
             const withAsset = (value: boolean) =>
@@ -128,10 +130,13 @@ test('the packaged score, field effects and every spoken caption agree with the 
   for (const { key, prompt, take, durationMs } of manifest.audio) {
     assert.ok(take && prompt);
     verify(key, durationMs);
-    if (key.startsWith('dw-')) assert.equal(canonical['dw.cue.' + key], prompt, key);
+    if (key.startsWith('dw-')) {
+      assert.equal(canonical['dw.cue.' + key], prompt, key);
+      assert.equal(fieldLine(key)?.text, prompt, key);
+    }
   }
-  assert.equal(manifest.audio.filter((a) => a.key.startsWith('dw-')).length, 253);
-  assert.equal(paths.size, 269);
+  assert.equal(manifest.audio.filter((a) => a.key.startsWith('dw-')).length, FIELD_LINES.length);
+  assert.equal(paths.size, FIELD_LINES.length + 11 + 5);
   assert.deepEqual([...paths].sort(), Object.keys(warTakes).sort());
   assert.deepEqual(
     readdirSync(dir)

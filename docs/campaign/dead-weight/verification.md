@@ -1,43 +1,39 @@
-# Dead Weight · Implementation and verification
+# Campaign verification
 
-[Field guide](README.md) · [Battle tactics and spoilers](operations.md) · [Design treatment](../proposals/dead-weight/README.md) · [Recording ledger](audio.json)
+Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. The result appears once the game knows whether it saved the victory. The service record stores both final plans, mission times and the district choices.
 
-The main menu opens the Command Desk. A new profile can choose any of the five commands. Each has nine operations and two possible final orders. There are 30 base battles, six fixed detachments, six battles where the means of production are at stake and three mobile operations. Nineteen battles have multiple enemy commands. The final battle of the Chitin campaign puts all five armies on one map.
+## Checks on the mission-only build
 
-## What ran
-
-| Check | Observed result | What it establishes |
+| Scope | Result | What the check establishes |
 | --- | --- | --- |
-| Repository | `bun run verify:all` passed | 3,397 tests in 374 files, 18 desktop release checks, 41 compiled WebGL2 shaders and zero duplicate blocks reported. Formatting, types, lint, production build and session checks passed. |
-| Individual battles | 540 of 540 successful routes | 45 battles × 2 plans × 3 difficulties × 2 weather settings. Each won on the requested plan from a standalone start. |
-| Checkpoint comparisons | 1,346 restores across the 540 routes | 672 with weather and 674 without. Each run with restores agreed with a separate continuous run on the outcome, tick and compared combat state. |
-| Nine-chapter campaigns | 360 of 360 runs, 3,240 victories | Reloaded campaign profiles between operations. Tested both refits, skipping, mixed decisions and continuing along a replay. Counts include repeated paths under different settings. |
-| Opening orders | Zero wins in 270 idle and 1,176 single-order trials | Tested the initial force against each distinct opening marker on all three difficulties with weather on and off. Each trial was bounded. Other shortcuts could exist. |
-| Production build in Chrome | 90 of 90 Standard missions | Ten complete paths from the desk, 15 district visits with both sites, 15 refits from the desk, ten ending replays and ten launches of The Fifth Claim. |
-| One Chrome profile | 45 wins and five alternate finales, ten recorded endings | Earned both outcomes at every socket. Reloaded the page, checked the count and opened each specific recording from the War Archive. |
-| Front menu in Chrome | All 40 command and language pairs at 961 × 600 | Previewed each order, opened the matching command and returned focus to the same portrait. Also checked 1024 × 768, 1280 × 720, 1440 × 900, arrow navigation and backing out while loading. The site-wide mobile screen replaces the desktop UI at widths of 960 pixels or less. |
-| Recovery in Chrome | Passed on Ironbloom 1B | Muted sound and music, saved after the first kill, reopened the game, lost the bunker, retried, won, then reloaded during the film. Chapter 2 was available. |
-| Text and audio | Eight text catalogs matched by key, 269 MP3s decoded | Five instrumental scores, 253 English voice takes and 11 effects. File durations matched the ledger. No unresolved English field templates appeared in the route or opening trials. |
-| Desktop | macOS arm64 release binary built, 24 Rust tests passed | Played 18 missions through the desktop web assets in Chrome, including the Ironbloom and Chitin B endings and archive launches. |
-| macOS WebView | 50 victories, ten endings | In a separate instrumented Tauri build, read the saved record after each win and checked both final orders for each command. Opened both films for every command. The hidden private WebView used simulated foreground visibility and frame callbacks. |
+| Repository | `bun run verify:all` passed | 3,411 tests in 377 files, 18 release checks, 41 compiled WebGL2 shaders, zero duplicate blocks and a browser session on the production build. |
+| Maps | 45 operations and 15 districts | The specifications, including optional values, and every data field in the loaded maps matched the previous campaign. See [survey checks](../../../tests/deadWeightSurveys.test.ts). |
+| Individual battles | 540 victories | Both plans on all three difficulties, with and without weather. Checkpoint restores agreed with uninterrupted runs on plan, simulation tick, units, buildings and resources. |
+| Prior build comparison | 46,795 samples across 540 paired runs | Compared against `e59edc63` at each pilot decision and on completion. Ticks, plan, outcome, checkpoint times, resources, unit positions, health, targets and building progress matched. |
+| Checkpoints | 1,346 reloads | 672 with weather and 674 without. |
+| Nine-operation campaigns | 360 campaigns and 3,240 victories | Saved profiles between operations, first victories, replay branches, both refits, skipped refits and mixed plans. |
+| Opening shortcuts | Zero wins | 270 idle trials and 1,176 single attack-move trials. The observation windows are bounded. |
+| Production browser paths | 90 victories | All 45 missions under both plans. All checkpoint counts matched. A repeat of I1B finished eight ticks earlier. Both builds reproduced the same two finishes at the corresponding order times. All 40 paired input schedules matched. Also tested the 15 district visits and ten launches of The Fifth Claim. |
+| Shared browser profile | 50 victories | Completed five campaigns, reversed the last decision in each, reloaded and checked all ten distinct results in the service record. |
+| Recovery | Ironbloom 1B | Muted audio, saved after first contact, reloaded, lost the bunker, retried, won, then reloaded at the result. Mission 2 was available. |
+| Menu and localization | Eight languages and five display sizes | 1,920 layout checks across the desk, orders, district and result screens. Text checks cover captions, plans, objectives, consequences and live reports. |
+| Recordings | 60 field assets | FFmpeg decoded 44 English transmissions, five scores and eleven effects. All measured durations were within 1 ms of the ledger. Web and desktop copies matched byte for byte. |
+| Faction processing | Five vocoders | Every field call produced a signal distinct from a dry recording at the same pitch. The browser checked captions against the adjusted duration, pause, mute, volume, slow loading, cancellation and hostile transmissions. Separate tests exercise guest voices, sound effects and the announcement queue. |
+| Authoring | Standalone WebGL preview | The editor opened on a silent draft. Invalid input, custom shots, identical words from different speakers, shot stepping, timing and a round trip to archived performances were exercised. Unit tests cover 225 camera presets. |
 
-The positive trials use scripted tactics and know the mission layout. They advance the real simulation and issue orders. The Chrome checks use visible controls for deployment, home visits, results and the archive, inject a test pilot inside each battle and advance the simulation in fixed steps. They skip films. Two recordings use the normal game clock and sound. **Punch In** uses the regular camera, selection, movement and attack controls. **Open the Sky** follows a Chitin B campaign through its five-army finale. The scripted pilot issues orders during the fight while the camera follows the pins. The recording includes the final transfer, ending and archive. A separate pause check staged a field order, opened and dismissed Orders, and released the hopper only on resume.
+The I1B recovery check includes a real reload, defeat and retry. The browser can advance between clicks. Starting the recovery pilot on tick 1 gave a victory at tick 555. Starting on tick 2 gave a victory at tick 547. Both behaviors occurred in both builds.
 
-These checks establish winnable paths and catch regressions. First-time comprehension, enjoyment, difficulty for human players and native-language quality remain unmeasured. The instrumented WebView run is separate from the ordinary release build. The local Apple Silicon preview uses a separate application identifier, an ad hoc signature and no updater. Its bundle passed `codesign --verify --deep --strict`. Distribution signing, notarization, installed updates, Windows and Linux are outside these checks.
+The scripted pilots know the layout. They issue orders and advance the actual simulation. These checks establish winnable routes and detect changes in behavior. Human playtests still matter for balance, clarity and the sound of a mix on different speakers.
 
-<details>
-<summary>Show the restored ending archive · spoilers</summary>
-
-![The War Archive with ten of ten opposing accounts after reloading](endings.jpg)
-
-</details>
+![Service record after reloading ten final victories](victories.jpg)
 
 ## Repeat the checks
 
-Run from the repository root with dependencies installed. The focused suite exercises field behavior, recovery, the desk, cinematics, sound and localized content. The full repository check also covers unrelated modes, shaders, release rules and the production build.
+Run from the repository root after `bun install`. Close any existing local development server before starting the audio verifier, which opens its own temporary browser profile and server.
 
 ```sh
-bun run test tests/deadWeight*.test.ts
+bun run test tests/deadWeight*.test.ts tests/legendAudio.test.ts tests/campaignShotList.test.ts tests/pentadOpening.test.ts
+node tools/verify-field-voices.mjs
 bun run verify:all
 ```
 
@@ -80,7 +76,7 @@ The [opening test](../../../tools/deadWeightOpenings.ts) waits a second for depl
 
 ### Browser and desktop
 
-[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five armies in one profile and verifies both endings after a cold reload. Set `CHROME_BIN` if auto-discovery cannot find Chrome or Chromium. The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
+[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five armies in one profile and verifies both final victories for each command after a cold reload. Set `CHROME_BIN` if auto-discovery cannot find Chrome or Chromium. The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
 
 ```sh
 node tools/verify-dead-weight.mjs I --plan=B
@@ -90,7 +86,7 @@ node tools/verify-dead-weight.mjs http://127.0.0.1:5394
 node tools/verify-dead-weight.mjs http://127.0.0.1:5394 --shared
 ```
 
-With the desktop prerequisites installed, use a separate checkout or stop the web preview before replacing its output. Both builds include the current campaign audio. Desktop and single-locale builds omit the previous campaign’s large picture cuts. The regular web build retains those pictures for older clients.
+With the desktop prerequisites installed, use a separate checkout or stop the web preview before replacing its output. Both builds include the current campaign audio. Web, desktop and single-language builds omit the historical films, voices, score and picture cuts. The [screening room](../../../tools/campaign/README.md) reads its reference media directly from the checkout.
 
 ```sh
 cargo test --offline --locked --manifest-path src-tauri/Cargo.toml
@@ -102,19 +98,25 @@ bun run tauri:build --no-bundle
 | Changing this part of the game | Start here | Keep in sync |
 | --- | --- | --- |
 | Orders and terrain | [Operation catalog](../../../src/game/campaign/deadWeight/book.ts), [dispatches](../../../src/game/campaign/deadWeight/dispatches.ts), [map loader](../../../src/game/map/campaign/warMap.ts) | Stable mission IDs, cells, teams, starting roster, map sites, legal actions and the translated briefing. |
-| Live battle | [Scenario](../../../src/game/campaign/deadWeight/scenario.ts), [operation scripts](../../../src/game/sim/operations/war/index.ts), [battle helpers](../../../src/game/sim/operations/war/battle.ts) | Team 0 is the player. The remaining seats are enemies of one another. A mission resolves through simulation results. Camera cuts and button presses cannot award victory. |
+| Live battle | [Scenario](../../../src/game/campaign/deadWeight/scenario.ts), [operation scripts](../../../src/game/sim/operations/war/index.ts), [battle helpers](../../../src/game/sim/operations/war/battle.ts) | Team 0 is the player. The remaining seats are enemies of one another. A mission resolves through simulation results. |
 | Opposition | [Enemy commands](../../../src/game/sim/operations/warEnemy/index.ts), [sight](../../../src/game/sim/operations/warEnemy/intel.ts), [supply](../../../src/game/sim/operations/warEnemy/supply.ts) | The campaign issues its own orders instead of running the skirmish commander. Check sight per army, spending, reserves and what happens after the enemy loses its factory. |
 | Battlefield controls | [Field report](../../../src/game/campaign/deadWeight/fieldOrders.ts), [HUD](../../../src/ui/warField.ts), [order handling](../../../src/game/sim/netCommands.ts), [payload checks](../../../src/net/netSync.ts) | The HUD reads the report. Only a current, available order can occupy the pending slot. Simulate the underlying event again after pause and on retry. Moving targets must disappear from live tracking under fog. |
 | Singularity Core | [Custody](../../../src/game/sim/operations/war/pentad/custody.ts), [orders](../../../src/game/sim/operations/war/pentad/transfer.ts), [tests](../../../tests/deadWeightFinales.test.ts) | Keep one physical device. Test a drop, enemy recovery, a contested socket, interrupted power, cancellation and both final commitments. Campaign custody cannot be spent on production. |
-| Film and sound | [Film scripts](../../../src/game/campaign/deadWeight/filmReels.ts), [scene geometry](../../../src/engine/render/story/war/index.ts), [playback](../../../src/ui/deadWeightFilms.ts), [mix](../../../src/engine/campaign/warMix.ts) | Keep cue IDs, spoken copy, take durations, captions, outcome variants, skip behavior and reduced motion together. Check that a heard radio line does not play twice. |
-| Returning to the desk | [Session](../../../src/ui/warSession.ts), [writes](../../../src/ui/warProgress.ts), [records](../../../src/game/campaign/deadWeight/records.ts), [migration](../../../src/game/campaign/profileMigrations.ts) | Verify the first win, replay, alternate carryover, legacy access and both endings after a cold reload. Preserve progress if a write fails. |
+| Field audio | [Recordings](../../../src/game/campaign/deadWeight/lines.ts), [triggers](../../../src/game/sim/operations/war/radio.ts), [mixer](../../../src/engine/campaign/warSound.ts), [vocoder](../../../src/engine/audio/vocoder.ts) | Route each take by the transmitting faction, including hostile intercepts and mimicry. Radio follows playback time and captions survive mute. A restored checkpoint must stay silent until the next new event. |
+| Returning to the desk | [Session](../../../src/ui/warSession.ts), [writes](../../../src/ui/warProgress.ts), [records](../../../src/game/campaign/deadWeight/records.ts), [migration](../../../src/game/campaign/profileMigrations.ts) | Verify the first win, replay, alternate carryover, legacy access and both final plans after a cold reload. Preserve progress if a write fails. |
 
 ### Save and replay boundaries
 
 - The live field revision is `dead-weight-1`. The profile revision is `dead-weight/1`. Old mission IDs still identify the same chapter positions. The earlier campaign record and checkpoint are retained with the migrated profile. An old checkpoint cannot resume into different objectives.
 - A migrated unlock gives access without awarding a victory. The next mission imports only results and plan choices from the selected command’s history plus the applicable home refit. A direct jump without a preceding record starts with ordinary forces.
 - Saves and full snapshots carry campaign state. Guest projections exclude private enemy orders, the full terrain record and the global wreck sequence. The campaign remains single-player. See [terrain](../../../tests/deadWeightTerrain.test.ts), [wreck identity](../../../tests/deadWeightDebris.test.ts), [army state](../../../tests/deadWeightArmies.test.ts) and [storage recovery](../../../tests/deadWeightRecovery.test.ts).
-- The match replay simulation version advances to `2.21.0`. Chitin no longer receives an invisible regeneration tick through pavement. This also affects skirmish. Recordings made under earlier rules can diverge. This compatibility warning is separate from replaying chapters in the War Archive.
+- The match replay simulation version advances to `2.21.0`. Chitin no longer receives an invisible regeneration tick through pavement. This also affects skirmish. Recordings made under earlier rules can diverge. This compatibility warning is separate from replaying chapters in the service record.
+
+## Radio and archival boundaries
+
+The [recording ledger](audio.json) and [durations](../../../src/engine/campaign/warTakes.ts) cover the packaged field files. Thirty-six voice takes already played during missions. Eight short tactical takes now play as control passes to the player in I1, I4, G4, C2, C4, A3, R4 and R6. Players can read the same essential information in orders with sound off.
+
+Keep archived catalogs, translated transcripts, authored mission logic, voice performances and staging styles on the tool side of the build. A profile can still identify an old checkpoint or choice. The game never needs to mount a film to recognize that record. Use the [screening room](../../../tools/campaign/README.md) for new shots.
 
 ## Human playtest plan
 

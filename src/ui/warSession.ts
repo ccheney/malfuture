@@ -2,7 +2,7 @@ import { readFieldLog } from '../game/campaign/deadWeight/dispatchLog.js';
 import { reportText } from '../i18n/warReports.js';
 import type { CampaignSessionController, CampaignSessionHost, CampaignLiveSimHandle } from './campaignSession.js';
 import type { CampaignLaunchRequest } from './frontCampaign.js';
-import type { CampaignHomeVisitId } from '../game/campaign/types.js';
+import type { CampaignHomeVisitId, SurveyGridCoord } from '../game/campaign/types.js';
 import { warCommand, localOperation, localLine, preparationFor, warResult } from '../i18n/deadWeight.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import { OPERATIONS, operationFor, type WarOperation, type Plan } from '../game/campaign/deadWeight/book.js';
@@ -10,14 +10,18 @@ import { warSeed, departure, warScenario, type WarFlags } from '../game/campaign
 import { warCarryover } from '../game/campaign/deadWeight/records.js';
 import { buildWarHomeScenario } from '../game/campaign/deadWeight/home.js';
 import { fieldReport } from '../game/campaign/deadWeight/fieldOrders.js';
-import { FEATURED_LINES } from '../game/campaign/deadWeight/lines.js';
+import { deploymentCalls, fieldLine, type FieldLine } from '../game/campaign/deadWeight/lines.js';
 import { mapCampaignDifficultyToAi } from '../game/campaign/finale/pentadSkirmish.js';
 import { loadCampaignMap } from '../game/map/campaign/loader.js';
 import { warHomeMapSpec, loadWarMap } from '../game/map/campaign/warMap.js';
-import { createWarFilmAudio, createWarScore, type WarAudioOutput } from '../engine/campaign/warSound.js';
+import {
+  createWarFieldAudio,
+  createWarScore,
+  type WarAudioOutput,
+  type WarVoiceOutput,
+} from '../engine/campaign/warSound.js';
 import { battleMix } from '../engine/campaign/warMix.js';
 import { CAMPAIGN_COMMANDS, type CampaignCommandId } from '../engine/campaign/audioTypes.js';
-import { playWarFilm, type WarFilmRequest } from './deadWeightFilms.js';
 import { mountWarHome } from './deadWeightHome.js';
 import { WarProgress } from './warProgress.js';
 import { WarField } from './warField.js';
@@ -26,6 +30,8 @@ interface WarHost extends CampaignSessionHost {
   issueFieldOrder(order: string): boolean;
   frameDeployment?(x: number, z: number, height: number): void;
   syncWorkshopSelection?(): void;
+  voiceOutput?(faction: CampaignCommandId): WarVoiceOutput | undefined;
+  setFieldVoiceActive?(active: boolean): void;
   musicOutput?(): WarAudioOutput | undefined;
   selectionHeat?(): number | null;
 }
@@ -44,14 +50,12 @@ const caption: Record<string, string> = {
   flight: 'Aircraft overhead',
 };
 
-/** A session owns exactly one field and one transport. Films borrow the
- * existing renderer with the world paused. No live timers in cinematics. */
 export function createWarSession(host: WarHost): CampaignSessionController {
   const progress = new WarProgress(host.storageManager);
   let request: CampaignLaunchRequest | undefined, op: WarOperation | undefined;
   let field: WarField | undefined, home: ReturnType<typeof mountWarHome> | undefined;
   let sim: CampaignLiveSimHandle | null = null;
-  let film: (() => void) | undefined, score: ReturnType<typeof createWarScore> | undefined;
+  let score: ReturnType<typeof createWarScore> | undefined;
   let song: CampaignCommandId | undefined;
   let paused = false,
     playing = false,
@@ -59,20 +63,24 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     generation = 0;
   let volumes = host.getAudioSettings?.() ?? {};
   let subtitles = host.isSoundCaptionsEnabled?.() ?? false;
-  let reduced = host.isReducedMotion?.() ?? false;
   let lastReport = '',
     lastCue = '',
     subtitle = '',
     until = 0,
     wall = 0;
   let call = '',
-    lastAir = '',
-    heard = '',
+    lastLog = '',
+    heardThrough = -1,
     airEnd = 0;
+  // Radio follows playback time. At high simulation speeds the next relay
+  // can arrive while a previous voice is still on the air.
+  const pending: { line: FieldLine; cell?: SurveyGridCoord }[] = [];
   const output = () => (volumes.muted ? 0 : (volumes.master ?? 1));
-  const audio = createWarFilmAudio(
+  const audio = createWarFieldAudio(
     () => output() * (volumes.voice ?? 1),
-    () => output() * (volumes.sfx ?? 1)
+    () => output() * (volumes.sfx ?? 1),
+    host.voiceOutput,
+    host.setFieldVoiceActive
   );
   function selectSong(id: CampaignCommandId) {
     score?.dispose();
@@ -84,19 +92,29 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     );
   }
   function resetDisplay() {
-    lastReport = lastCue = subtitle = call = lastAir = heard = '';
+    lastReport = lastCue = subtitle = call = lastLog = '';
+    heardThrough = -1;
     until = airEnd = 0;
+    pending.length = 0;
   }
-  function intercept(id: string) {
-    if (id === 'dw-radio-' + op?.code && op) return { id, speaker: op.radio.speaker, text: op.radio.line };
-    return FEATURED_LINES.find((c) => c.id === id);
+  function transmit(line: FieldLine, cell?: SurveyGridCoord) {
+    if (call) {
+      pending.push({ line, cell });
+      return;
+    }
+    audio.onCue(line);
+    const spoken = localLine(line);
+    call = (cell ? cell + ' · ' : '') + spoken.speaker + ' · ' + spoken.text;
+    // Both the speech and its caption follow elapsed playback time at any game speed.
+    airEnd =
+      wall + Math.max(2.5, (audio.durationMs(line.id) ?? 0) / 1000 + 0.3, Array.from(spoken.text).length * 0.046);
   }
   function dispatches() {
     const engine = sim?.campaignRuntime;
     return !engine
       ? []
       : readFieldLog(engine).map((item) => {
-          const line = item.voice && intercept(item.voice);
+          const line = item.voice && fieldLine(item.voice);
           if (line) {
             const cue = localLine(line);
             return { ...item, message: cue.speaker + ' · ' + cue.text };
@@ -107,8 +125,6 @@ export function createWarSession(host: WarHost): CampaignSessionController {
   function teardown() {
     ++generation;
     progress.close();
-    film?.();
-    film = undefined;
     audio.onStop();
     score?.dispose();
     score = undefined;
@@ -133,23 +149,9 @@ export function createWarSession(host: WarHost): CampaignSessionController {
       if (token === generation) return host.openCampaignDesk(command);
     });
   }
-  function reel(spec: WarFilmRequest, next: () => void) {
-    const token = generation;
-    audio.onStop();
-    film = playWarFilm(host.parentEl ?? document.body, {
-      ...spec,
-      ...audio,
-      reducedMotion: reduced,
-      onBack: desk,
-      onFinish() {
-        if (token !== generation) return;
-        film = undefined;
-        next();
-      },
-    });
-  }
   function deploy(restored: boolean) {
     if (!sim?.campaignRuntime || !request || !field) return;
+    audio.onStop();
     sim.campaignRuntime.setBriefingPaused(false);
     finished = false;
     playing = true;
@@ -157,7 +159,8 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     if (restored) {
       // A spent cue is part of the field log, not a new event on resume.
       lastCue = String(sim.campaignRuntime.getFlag('dw:cue') ?? '');
-      lastAir = String(sim.campaignRuntime.getFlag('dw:air') ?? '');
+      lastLog = String(sim.campaignRuntime.getFlag('dw:log') ?? '');
+      heardThrough = readFieldLog(sim.campaignRuntime).at(-1)?.at ?? -1;
     }
     progress.watch(sim, request, restored, (id, durable) => {
       if (!playing || !field || !op || !sim?.campaignRuntime) return;
@@ -169,6 +172,8 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     });
     field.live();
     host.setPaused(false);
+    const order = !restored && op && deploymentCalls[op.code];
+    if (order) transmit(order);
   }
   async function restartCurrentChapter() {
     if (!request) return;
@@ -290,16 +295,7 @@ export function createWarSession(host: WarHost): CampaignSessionController {
               : req.warFork
                 ? word('forkDescription')
                 : '';
-      const brief = () => field?.briefing('briefing', notice);
-      const opening = () => reel({ id: operation.id, phase: 'opening', flags, shared: false }, brief);
-      if (operation.index === 1 && store.worldPrologue !== 'complete') {
-        reel({ id: operation.id, phase: 'prologue', flags }, () => {
-          progress.rememberPrologue();
-          opening();
-        });
-      } else if ((operation.index === 5 || operation.index === 7) && !req.isReplay) {
-        reel({ id: operation.id, phase: 'broadcast', flags }, opening);
-      } else opening();
+      field.briefing('briefing', notice);
     } catch (error) {
       desk();
       throw error;
@@ -316,30 +312,26 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     const seconds = sim.time ?? 0,
       token = generation;
     if (won) progress.victory(op, request, plan, flags, seconds);
-    // Resolve the queued checkpoints and the victory (or its session-only
-    // fallback) before the first frame of a skippable ending.
+    // The result includes the actual save status, even when the store fell back
+    // to this session. A return to the desk invalidates the pending result.
     void progress.flush().then(() => {
       if (token !== generation || !op) return;
-      const operation = op;
-      const show = () =>
-        field?.outcome(
-          won,
-          plan,
-          String(flags['dw:reason'] ?? operation.stakes),
-          seconds,
-          progress.canRetry,
-          !progress.temporary,
-          won ? warResult(operation, plan, flags) : ''
-        );
-      if (won) reel({ id: operation.id, phase: 'aftermath', flags, plan, heard }, show);
-      else show();
+      field?.outcome(
+        won,
+        plan,
+        String(flags['dw:reason'] ?? op.stakes),
+        seconds,
+        progress.canRetry,
+        !progress.temporary,
+        won ? warResult(op, plan, flags) : ''
+      );
     });
   }
   function syncFrame(current: CampaignLiveSimHandle | null, dt: number) {
     if (!request || !sim || current !== sim || !sim.campaignRuntime) return;
     if (!paused) wall += Math.min(0.25, dt);
     const rt = sim.campaignRuntime;
-    const live = playing && !paused && !film;
+    const live = playing && !paused;
     const t = sim.time ?? 0;
     score?.update(
       wall,
@@ -355,41 +347,36 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     if (!field || !op) return;
     if (op.code === 'R4' || op.code === 'R5' || op.code === 'R8') host.syncWorkshopSelection?.();
     if (op.code === 'R5') field.inspect(host.selectionHeat?.() ?? null);
-    const air = rt.getFlag('dw:air');
-    if (typeof air === 'string' && air !== lastAir) {
-      lastAir = air;
-      const line = intercept(air);
-      if (line) {
-        audio.onCue(line);
-        const spoken = localLine(line);
-        const cell = rt.getFlag('dw:airCell');
-        call = (cell ? cell + ' · ' : '') + spoken.speaker + ' · ' + spoken.text;
-        airEnd =
-          wall + Math.max(2.5, (audio.durationMs(air) ?? 0) / 1000 + 0.3, Array.from(spoken.text).length * 0.046);
+    // The log preserves simultaneous calls and bearings, independently of
+    // which effect won the sound slot this tick. Parse it only on a change.
+    const log = rt.getFlag('dw:log');
+    if (typeof log === 'string' && log !== lastLog) {
+      lastLog = log;
+      const entries = readFieldLog(rt);
+      for (const entry of entries) {
+        if (entry.at <= heardThrough || !entry.voice) continue;
+        const line = fieldLine(entry.voice);
+        if (line) transmit(line, entry.cell);
       }
+      heardThrough = entries.at(-1)?.at ?? heardThrough;
     }
-    if (call && wall >= airEnd) {
-      heard = lastAir;
+    if (call && wall >= airEnd && !audio.speaking()) {
       call = '';
+      audio.endTransmission();
+      const next = pending.shift();
+      if (next) transmit(next.line, next.cell);
     }
     const cue = rt.getFlag('dw:cue');
     if (typeof cue === 'string' && cue !== lastCue) {
       lastCue = cue;
-      const id = cue.split('|')[1],
-        line = FEATURED_LINES.find((take) => take.id === id);
-      if (line) {
-        if (!call) audio.onCue(line);
-        const cue = localLine(line);
-        subtitle = cue.speaker + ' · ' + cue.text;
-      } else {
-        audio.effect(id === 'burrow' ? 'breach' : id);
-        subtitle = subtitles || !output() || volumes.sfx === 0 ? reportText(caption[id] ?? '') : '';
-      }
-      until = t + (line ? Math.max(3.6, (audio.durationMs(id) ?? 0) / 1000) : 2.2);
+      const id = cue.split('|')[1];
+      audio.effect(id === 'burrow' ? 'breach' : id);
+      subtitle = subtitles || !output() || volumes.sfx === 0 ? reportText(caption[id] ?? '') : '';
+      until = wall + 2.2;
     }
     const checkpoint = Number(rt.getFlag('dw:saved'));
     const source = String(rt.getFlag('dw:report') ?? '');
-    const text = [call, t < until ? subtitle : ''].filter(Boolean).join('\n');
+    const text = [call, wall < until ? subtitle : ''].filter(Boolean).join('\n');
     if ((source && lastReport !== source + text) || (checkpoint >= 0 && Math.floor(t) !== Math.floor(t - dt))) {
       lastReport = source + text;
       const current = fieldReport(rt);
@@ -408,7 +395,7 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     teardown,
     getMenuSubtitle: () => (op ? numChapter(op) : request ? word('visits') : null),
     isActive: () => !!request,
-    isOverlayBlockingInput: () => !!film || !!field?.blocking || finished,
+    isOverlayBlockingInput: () => !!field?.blocking || finished,
     getActiveTrackTitle: () => (song ? warCommand(song).title : null),
     changeTrack(direction) {
       if (!song || !request) return false;
@@ -419,7 +406,7 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     setPaused(value) {
       if (paused && !value) lastReport = '';
       paused = value;
-      if (!film) audio.onPause(value);
+      audio.onPause(value);
     },
     syncAudioSettings(settings) {
       volumes = settings;
@@ -427,7 +414,6 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     },
     syncAccessibilitySettings(settings) {
       subtitles = settings.soundCaptionsEnabled ?? subtitles;
-      reduced = settings.reducedMotion ?? reduced;
     },
     // Orders go through the simulation's verified command path.
     observeCommand() {},

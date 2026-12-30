@@ -13,7 +13,7 @@
 import { loadCampaignMap } from '../../map/campaign/loader.js';
 import type { CampaignGameMap, CampaignMapLoadOptions, CampaignMapSpec } from '../../map/campaign/types.js';
 import { CAMPAIGN_CATALOG } from '../catalog.js';
-import { registerAuthoredMissionDiscoveryLookup } from '../runtime/liveMissionBuilder.js';
+import { registerAuthoredMissionLookup } from '../runtime/authoredLookup.js';
 import type { CampaignCommandId, CampaignMissionId } from '../types.js';
 import { getAureliaMission } from './aurelia/missions.js';
 import { getChitinAuthoredMission } from './chitin/missions.js';
@@ -299,4 +299,4 @@ export function listAuthoredCampaignMissionsByCommand(commandId: CampaignCommand
   return Object.freeze(CAMPAIGN_CATALOG.commands[commandId].missions.map((m) => m.id));
 }
 
-registerAuthoredMissionDiscoveryLookup((missionId) => getAuthoredCampaignMission(missionId)?.discoveries ?? null);
+registerAuthoredMissionLookup(getAuthoredCampaignMission);

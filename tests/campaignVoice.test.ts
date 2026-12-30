@@ -360,11 +360,11 @@ test('locale-variant resolver supports all 8 SUPPORTED_LOCALES with en fallback,
     setAssetRoot(prevRoot);
   }
 
-  // Verify vite.config.ts per-locale Tauri desktop static filter includes en campaign voices for en builds and prunes them for other locales
+  // Archive recordings stay in the screening room for every locale.
   const assetsDir = join(ROOT, 'assets');
   const enSample = join(assetsDir, 'sfx/voices/en/campaign/pell_gb05_confession.mp3');
-  assert.equal(shouldCopyStaticAsset(enSample, assetsDir), true);
-  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'en'), true);
+  assert.equal(shouldCopyStaticAsset(enSample, assetsDir), false);
+  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'en'), false);
   assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'ja'), false);
 });
 

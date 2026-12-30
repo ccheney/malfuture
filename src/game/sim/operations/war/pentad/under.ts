@@ -119,14 +119,14 @@ export const underPentad = finalBattle({
         cell: 'E3',
         condition: infest,
         reason: clamps ? 'Infest clamps' : 'Anchor wreck with Mite',
-        cost: 'The flagship carries the brood into orbit.',
+        cost: 'Infest the flagship. Break the shield pylon.',
       },
       B: {
         label: 'Rupture the vein',
         cell: 'C4',
         condition: tapped && sinks === 2,
         reason: sinks < 2 ? 'Break both heat sinks' : 'Take the tap',
-        cost: 'The buried network tears the surface apart.',
+        cost: 'Blast all four enemy junctions.',
       },
       pressure:
         battery ||

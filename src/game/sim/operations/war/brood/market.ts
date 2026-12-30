@@ -1,3 +1,4 @@
+import { LINES } from '../../../../campaign/deadWeight/lines.js';
 import { isEnemyUnitConcealedToViewer } from '../../../../visibilityHelpers.js';
 import { orderWarGroup } from '../../warEnemy/command.js';
 import { armed, distance, live, seconds, type Battle, type OperationScript } from '../battle.js';
@@ -15,7 +16,7 @@ function call(b: Battle, side: Side): void {
   if (b.flag('lure') || b.flag('alarm') || !b.owns(side.key)) return;
   if (!b.action('call-' + side.key, 'Recall at ' + side.cell, side.cell)) return;
   b.set('lure', side.key);
-  b.say(side.cell, 'All crews, return to the lift.', 'dw-echo');
+  b.say(side.cell, LINES.echo);
   b.scan('C2', 18, 17);
   b.scan(side.cell, 25);
   orderWarGroup(b.sim, 2, side.cell, 'attack');

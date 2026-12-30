@@ -41,7 +41,8 @@ import {
 } from '../game/fogMemory.js';
 import { getStarshieldPositions } from '../game/sim/buildingsAndPowers.js';
 import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
-import { collectCampaignWorldMarkers, type CampaignScenarioEngine } from '../game/campaign/runtime/index.js';
+import { collectCampaignWorldMarkers } from '../game/campaign/runtime/fieldView.js';
+import type { CampaignScenarioEngine } from '../game/campaign/runtime/scenarioEngine.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import {
   isEnemySleeperHiddenToViewer,

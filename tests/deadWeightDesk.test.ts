@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { OPERATIONS, operationFor } from '../src/game/campaign/deadWeight/book.js';
 import { WAR_REVISION } from '../src/game/campaign/deadWeight/history.js';
+import { buildWarHomeScenario } from '../src/game/campaign/deadWeight/home.js';
 import { WAR_VISITS, homeForChapter } from '../src/game/campaign/deadWeight/preparations.js';
 import {
   chooseWarHome,
@@ -16,6 +17,7 @@ import {
   writeTransientCampaign,
 } from '../src/game/campaign/deadWeight/records.js';
 import { applyWarRoster, resolveWarRoster } from '../src/game/campaign/deadWeight/roster.js';
+import { CampaignScenarioEngine } from '../src/game/campaign/runtime/scenarioEngine.js';
 import { getCampaignChapterRosterForTeam } from '../src/game/campaign/chapterRoster.js';
 import {
   createFreshCampaignProfileStore,
@@ -30,8 +32,11 @@ import {
 } from '../src/game/campaign/profileMigrations.js';
 import { CAMPAIGN_COMMAND_ORDER, makeMissionId, type CampaignMissionIndex } from '../src/game/campaign/types.js';
 import { legendRoster } from '../src/game/legendRoster.js';
+import { loadCampaignMap } from '../src/game/map/campaign/loader.js';
+import { warHomeMapSpec } from '../src/game/map/campaign/warMap.js';
 import { CAMPAIGN_PROFILE_STORAGE_KEY, StorageManager } from '../src/game/storageManager.js';
 import { DeadWeightDesk } from '../src/ui/deadWeightDesk.js';
+import { mountWarHome } from '../src/ui/deadWeightHome.js';
 import { WarProgress } from '../src/ui/warProgress.js';
 import { continueAt, missionRequest } from '../src/ui/deadWeightDeskModel.js';
 import type { CampaignLaunchRequest } from '../src/ui/frontCampaign.js';
@@ -118,11 +123,11 @@ test('new campaign retains the old record, access and memento without reviving a
   assert.equal(repaired.store.commands.ironbloom.activeRun?.runId, 'prev');
 });
 
-test('a migrated jump to the finale earns the ending but the desk counts only new victories', async () => {
+test('a migrated final operation records each plan separately and counts only new victories', async () => {
   const { desk, storage, dispose } = mountDesk(false);
   try {
     const old = recordMissionVictory(oldProgress(), { missionId: 'ironbloom-08', allowOutOfOrder: true }).store;
-    let store = recordWarVictory(openWarStore(old), { missionId: 'ironbloom-09', ending: 'B' }).store;
+    let store = recordWarVictory(openWarStore(old), { missionId: 'ironbloom-09', ending: 'B', durationSec: 94 }).store;
     assert.ok((await storage.saveCampaignProfiles(store)).ok);
     const view = await desk.open({ selectedCommandId: 'ironbloom' });
     const count = () =>
@@ -132,22 +137,34 @@ test('a migrated jump to the finale earns the ending but the desk counts only ne
     assert.equal(desk.btnPrimary.dataset.warDeploy, 'ironbloom-01');
     assert.ok(desk.root.querySelector('#btn-war-pentad'));
     desk.btnReplayToggle.click();
-    desk.root.querySelector<HTMLButtonElement>('[data-war-tab="endings"]')!.click();
-    const recordings = desk.root.querySelectorAll<HTMLButtonElement>('[data-war-film="ironbloom-09-aftermath"]');
-    assert.equal(recordings.length, 1);
-    assert.equal(recordings[0].dataset.warFilmPlan, 'B');
+    assert.equal(desk.root.querySelector('[data-war-film]'), null);
+    assert.equal(desk.root.querySelector('[data-war-tab="endings"]'), null);
+    desk.root.querySelector<HTMLButtonElement>('[data-war-tab="results"]')!.click();
+    assert.equal(desk.root.querySelectorAll('[data-war-outcome]').length, 1);
+    assert.match(desk.root.querySelector('[data-war-outcome="ironbloom-09-B"]')!.textContent!, /01:34/);
+    assert.equal(desk.root.querySelector('[data-war-outcome="ironbloom-09-A"]'), null);
+    assert.equal(desk.root.querySelector('[data-war-film]'), null);
+    desk.root.querySelector<HTMLButtonElement>('[data-campaign-replay-target="ironbloom-09"]')!.click();
+    assert.equal(desk.btnPrimary.dataset.warDeploy, 'ironbloom-09');
+    assert.equal(desk.isReplayOpen, false);
     desk.close();
+    store = recordWarVictory(store, { missionId: 'ironbloom-09', ending: 'A', durationSec: 123 }).store;
     for (const index of [1, 2, 3, 4, 5, 6, 7, 8] as const)
       store = recordWarVictory(store, { missionId: makeMissionId('ironbloom', index) }).store;
     assert.ok((await storage.saveCampaignProfiles(store)).ok);
     await desk.open({ selectedCommandId: 'ironbloom' });
     assert.equal(count().textContent, '✓');
+    desk.btnReplayToggle.click();
+    desk.root.querySelector<HTMLButtonElement>('[data-war-tab="results"]')!.click();
+    assert.equal(desk.root.querySelectorAll('[data-war-outcome]').length, 2);
+    assert.match(desk.root.querySelector('[data-war-outcome="ironbloom-09-A"]')!.textContent!, /02:03/);
+    assert.match(desk.root.querySelector('[data-war-outcome="ironbloom-09-B"]')!.textContent!, /01:34/);
   } finally {
     dispose();
   }
 });
 
-test('all 45 first victories, 15 district decisions and 10 independent endings persist by faction', () => {
+test('all 45 first victories, 15 district decisions and 10 final plans persist by faction', () => {
   let store = fresh();
   assert.equal(OPERATIONS.length, 45);
   assert.equal(WAR_VISITS.length, 15);
@@ -286,7 +303,7 @@ test('the last faction chosen while a save loads wins over the prior chapter and
   }
 });
 
-test('live desk can prepare, launch and inspect the archive without showing the earlier narrative', async () => {
+test('the desk can prepare, deploy and inspect battle and refit records without any film controls', async () => {
   const { desk, storage, launches: launched, dispose } = mountDesk();
   const press = (selector: string) => {
     const b = desk.root.querySelector<HTMLButtonElement>(selector);
@@ -296,12 +313,14 @@ test('live desk can prepare, launch and inspect the archive without showing the 
   try {
     const next = recordWarVictory(fresh(), {
       missionId: 'ironbloom-01',
-      storyFlags: { 'dw:result:I1:press': true },
+      storyFlags: { 'dw:plan:I1': 'A', 'dw:result:I1:press': true },
     }).store;
     await storage.saveCampaignProfiles(next);
     await desk.open();
     assert.equal(desk.commandRail.querySelectorAll('button').length, 5);
     assert.equal(desk.btnPrimary.dataset.warDeploy, 'ironbloom-02');
+    assert.equal(desk.root.querySelector('#btn-war-prologue'), null);
+    assert.equal(desk.root.querySelector('.dwd-objective')!.textContent, operationFor('ironbloom-02')!.objective);
     press('#btn-campaign-visit');
     assert.equal(launched[0].kind, 'home_visit');
     press('[data-war-home="B"]');
@@ -315,9 +334,76 @@ test('live desk can prepare, launch and inspect the archive without showing the 
     );
     desk.btnReplayToggle.click();
     assert.match(desk.root.textContent, /Punch In/i);
-    assert.doesNotMatch(desk.root.textContent, /last lift|the bell|missing note/i);
-    press('[data-war-tab="endings"]');
+    assert.match(desk.root.querySelector('.dwd-take')!.textContent!, /A · /);
+    assert.doesNotMatch(desk.root.textContent, /last lift|the bell|missing note|prologue|opening film|aftermath/i);
+    assert.equal(desk.root.querySelector('[data-war-film]'), null);
+    press('[data-war-tab="visits"]');
+    const refit = homeForChapter('ironbloom', 2)!.choices.B;
+    const record = desk.root.querySelector('.dwd-record')!;
+    assert.ok(record.textContent!.includes(refit.title));
+    assert.ok(record.textContent!.includes(refit.effect));
+    press('[data-war-tab="results"]');
+    assert.equal(desk.root.querySelectorAll('[data-war-outcome]').length, 0);
     assert.equal(desk.root.querySelectorAll('[data-war-film]').length, 0);
+  } finally {
+    dispose();
+  }
+});
+
+test('district sites preview the corresponding refit and leave the choice to the player', () => {
+  const h = installFrontHarness();
+  const parent = h.body as unknown as HTMLElement;
+  const visit = homeForChapter('ironbloom', 2)!;
+  const { profile } = recordWarVictory(fresh(), { missionId: 'ironbloom-01' });
+  const campaignRuntime = new CampaignScenarioEngine(buildWarHomeScenario(visit.id));
+  const choices: (string | null)[] = [];
+  const home = mountWarHome(parent, {
+    sim: { campaignRuntime },
+    map: loadCampaignMap(warHomeMapSpec(visit.id), { seed: 34 }),
+    visitId: visit.id,
+    profile,
+    onLeave: (choice) => choices.push(choice),
+  });
+  try {
+    const panel = parent.querySelector<HTMLElement>('.dwh-evidence')!;
+    assert.equal(panel.hidden, true);
+    for (const spot of visit.evidence) {
+      campaignRuntime.setFlag('dw:visited:' + spot.cell, true);
+      home.sync();
+      const choice = visit.choices[spot.choice];
+      assert.equal(panel.hidden, false);
+      assert.equal(panel.querySelector('.dwd-choice-title')!.textContent, choice.title);
+      assert.equal(panel.querySelector('.dwd-copy')!.textContent, choice.effect);
+    }
+    assert.deepEqual(choices, []);
+    parent.querySelector<HTMLButtonElement>('[data-war-home="A"]')!.click();
+    assert.deepEqual(choices, []);
+    parent.querySelector<HTMLButtonElement>('[data-war-commit]')!.click();
+    assert.deepEqual(choices, ['A']);
+  } finally {
+    home.dispose();
+    h.restore();
+  }
+});
+
+test('service records preserve both plans and can deploy the next operation on the replay branch', async () => {
+  const { desk, storage, launches, dispose } = mountDesk();
+  try {
+    let store = recordWarVictory(fresh(), { missionId: 'ironbloom-01', storyFlags: { 'dw:plan:I1': 'A' } }).store;
+    store = chooseWarHome(store, 'ironbloom-visit-1', 'B', at);
+    store = recordWarVictory(store, { missionId: 'ironbloom-01', storyFlags: { 'dw:plan:I1': 'B' } }).store;
+    assert.ok((await storage.saveCampaignProfiles(store)).ok);
+    await desk.open();
+    desk.btnReplayToggle.click();
+    const takes = desk.root.querySelectorAll('.dwd-take');
+    assert.equal(takes.length, 2);
+    assert.match(takes[0].textContent!, /A · /);
+    assert.match(takes[1].textContent!, /B · /);
+    desk.root.querySelector<HTMLButtonElement>('[data-war-next="ironbloom-02"]')!.click();
+    assert.equal(desk.root.querySelector('[data-war-fork="true"]')!.getAttribute('aria-pressed'), 'true');
+    desk.btnPrimary.click();
+    assert.equal(launches[0].scenarioId, 'ironbloom-02');
+    assert.equal(launches[0].warFork, true);
   } finally {
     dispose();
   }

@@ -33,7 +33,7 @@ import { seedStoryCore } from './operations/war/pentad/custody.js';
 import { operationFor } from '../campaign/deadWeight/book.js';
 import { FIELD_REVISION, warSlots } from '../campaign/deadWeight/scenario.js';
 import { rememberCampaignGrids } from '../campaign/deadWeight/terrain.js';
-import { CampaignScenarioEngine } from '../campaign/runtime/index.js';
+import { CampaignScenarioEngine } from '../campaign/runtime/scenarioEngine.js';
 import type { SiegeRole } from '../types.js';
 import { createTeamState } from './economy.js';
 import { createAiControllersForSim } from './simHelpers.js';

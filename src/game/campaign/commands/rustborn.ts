@@ -4,6 +4,7 @@
  * Operations: docs/campaign/operations/rustborn/{01..09,home}.md
  */
 
+import { missionSurveys } from '../missionSurveys.js';
 import { createCommandHome, createCommandMission, type CampaignCommandDef } from '../types.js';
 
 export const RUSTBORN_COMMAND: CampaignCommandDef = {
@@ -66,14 +67,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [8, 12],
       location: 'Rustbasin Gulch',
       districtTitle: 'The corkscrew',
-      footprint: [70, 60],
-      gridRows: [
-        ['Salt hills', 'Old drive', 'Tram wires', 'Stop', 'Nine cut'],
-        ['West ford', 'Scrap barrel', 'Toll camp', 'East bridge', 'Wet ditch'],
-        ['Marker fork', 'Dry wash', 'Acid', 'Blind turn', 'Galvanizing yard'],
-        ['Garage', 'Low ramp', 'Old highway', 'Survey wreck', 'Hoist'],
-        ['Fuel shed', 'Cattle grate', 'Spark plug', 'Wrong axle', 'Brine'],
-      ],
+      ...missionSurveys['rustborn-01'],
       skirmishEchoMapId: 'rustbasin',
       base: ['none', 0, 0, 'Damaged Dune-Ripper Technical and borrowed Heavy Salvage Tow-Rig; no production'],
       objectives: [
@@ -137,14 +131,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [14, 20],
       location: 'Nomad Badlands',
       districtTitle: 'A postcard of the end',
-      footprint: [85, 85],
-      gridRows: [
-        ['White ridge', 'Lookout', 'Cable cars', 'Scorched palms', 'Back road'],
-        ['Entrance', 'Sign', 'Upper bend', 'Postcard hut', 'Old exit'],
-        ['Visitor bay', 'Barracks lot', 'Chimney', 'Spill of ore', 'Toll cabin'],
-        ['Low bend', 'Yard', 'Souvenirs', 'Lower return', 'Gate'],
-        ['Rock arch', 'Burnt orchard', 'Drain', 'Tow office', 'Collector yard'],
-      ],
+      ...missionSurveys['rustborn-02'],
       base: ['yard', 2500, 0, 'Convoy Rig-Citadel, boxed generator included in rent, single Technical'],
       objectives: [
         [
@@ -209,14 +196,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [20, 26],
       location: 'Acid Bridgehead',
       districtTitle: 'Sitting inside the magnet',
-      footprint: [115, 100],
-      gridRows: [
-        ['Broken road', 'Cart bridge', 'Weigh office', 'Footbridge', 'Hot bank'],
-        ['River wrecks', 'South loop', 'Magnet', 'Mold shed', 'Rim'],
-        ['Drop ramp', 'Shears', "Clerk's car", 'Paint oven', 'Clay stairs'],
-        ['Green', 'Works lot', 'Gate scales', 'Scrap piles', 'Cinder drive'],
-        ['Road camp', 'Yard', 'Buyer', 'Twisted bus', 'Private exit'],
-      ],
+      ...missionSurveys['rustborn-03'],
       skirmishEchoMapId: 'acid_bridgehead',
       base: ['working_yard', 3800, 420, 'Working yard and Barracks, two Technicals, three Gunners, loaned Junk-Picker'],
       objectives: [
@@ -274,14 +254,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [22, 30],
       location: 'Harbor Exchange',
       districtTitle: 'The underside',
-      footprint: [145, 105],
-      gridRows: [
-        ['Upper pier', 'Inspection', 'Fish toll', 'Church toll', 'Free exit'],
-        ['Printer loop', 'Tidal steps', 'Intake', 'Last booth', 'Brick climb'],
-        ['Assembly', 'West drum', 'Free span', 'East drum', 'Hairpin'],
-        ['Works', 'Bluff', 'Underwater line', 'Bridge wheel', 'Cold rooms'],
-        ['Green', 'Wreck slope', 'Detour', 'Canopy', 'Market'],
-      ],
+      ...missionSurveys['rustborn-04'],
       base: ['works', 3600, 820, 'Works, two Tow-Rigs, three Technicals, four Gunners, two toll collectors'],
       objectives: [
         [
@@ -344,14 +317,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [28, 35],
       location: 'Caravan Wastes',
       districtTitle: 'A road too long for one town',
-      footprint: [180, 100],
-      gridRows: [
-        ['Toll riders', 'Wind notch', 'Cliff market', 'Salt track', 'Palm shelf'],
-        ['Water still', 'Paper grove', 'Saddle', 'Long sand', 'Oasis'],
-        ['District', 'Main pass', 'Folded roads', 'Bus row', 'Workshop'],
-        ['Green', 'Hot wash', 'Spring', 'Dry canyon', 'Stone pans'],
-        ['Scrap', 'Bidder camp', 'South gate', 'Crooked drain', 'Mirror yard'],
-      ],
+      ...missionSurveys['rustborn-05'],
       skirmishEchoMapId: 'caravan_wastes',
       base: [
         'district',
@@ -421,14 +387,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [27, 36],
       location: 'Terrace Mesa',
       districtTitle: 'The three tables',
-      footprint: [160, 150],
-      gridRows: [
-        ['Upper wind', 'Chin road', 'High square', 'Whistling vent', 'Bidders'],
-        ['Water truck', 'Folded rail', 'Upper turn', 'Blind shoulder', 'Survey office'],
-        ['West square', 'Black mesa', 'Sun square', 'Cracked road', 'Citadel'],
-        ['North slope', 'Freight switch', 'Distant pad', 'Lower bend', 'Green'],
-        ['School exit', 'School scale', 'Valley kitchen', 'Chalk road', 'Scrap'],
-      ],
+      ...missionSurveys['rustborn-06'],
       skirmishEchoMapId: 'terrace_mesa',
       base: [
         'citadel',
@@ -497,14 +456,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [30, 38],
       location: 'Fivefold Estuary',
       districtTitle: 'The palm print',
-      footprint: [160, 160],
-      gridRows: [
-        ['Fish camp', 'Water', 'Bell plate', 'Lighthouse', 'Junk spur'],
-        ['Net plate', 'Rope bridge', 'High bridge', 'Rail bridge', 'Coal plate'],
-        ['Flats', 'Boat lift', 'Registry', 'Lost depot', 'Flats'],
-        ['Wind', 'Mud bridge', 'Green', 'Glass bridge', 'Toll fleet'],
-        ['Citadel', 'Tin plate', 'Outflow', 'Salt plate', 'Salt yard'],
-      ],
+      ...missionSurveys['rustborn-07'],
       skirmishEchoMapId: 'fivefold_estuary',
       usesAirlift: true,
       base: [
@@ -575,14 +527,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [28, 36],
       location: 'The uphill lane',
       districtTitle: 'A hill with two bottoms',
-      footprint: [175, 145],
-      gridRows: [
-        ['School tunnel', 'First turnout', 'Rim', 'Cable hill', 'Mine door'],
-        ['Bus yard', 'Hook bend', 'Short cut', 'Upper toll', 'Ore road'],
-        ['Old curve', 'Fuel', 'Decision', 'Climbing lane', 'Scree'],
-        ['Green', 'Citadel', 'Cheap lane', 'Dry pit', 'Tower office'],
-        ['Scrap', 'Employees', 'Payroll', 'Money house', 'Back lot'],
-      ],
+      ...missionSurveys['rustborn-08'],
       base: [
         'citadel_t4',
         6800,
@@ -643,14 +588,7 @@ export const RUSTBORN_COMMAND: CampaignCommandDef = {
       durationMinutes: [23, 33],
       location: 'The mine road',
       districtTitle: 'The long gear',
-      footprint: [165, 120],
-      gridRows: [
-        ['Tide plate', 'Last asphalt', 'High gate', 'School turn', 'Lookout'],
-        ['Fishing fleet', 'Gap', 'Tow shop', 'Hairpin', 'Collector camp'],
-        ['Open water', 'Old exit', 'Passing bay', 'Ridge', 'Upper return'],
-        ['Wet road', 'Gate house', 'Blind corner', 'Storeyard', 'Citadel'],
-        ['Mine plate', 'Lamp', 'Rock fall', 'Scrap', 'Green'],
-      ],
+      ...missionSurveys['rustborn-09'],
       base: [
         'citadel_t4',
         5300,

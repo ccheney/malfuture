@@ -1,8 +1,8 @@
-# MALFUTURE · Dead Weight
+# MALFUTURE · Campaign
 
-[Play the current campaign](dead-weight/README.md) · [Design proposal and operation atlas](proposals/dead-weight/README.md) · [Music, performances and effects](dead-weight/audio.json)
+[Field guide](dead-weight/README.md) · [Operations](dead-weight/operations.md) · [Radio and effects](dead-weight/audio.json) · [Verification](dead-weight/verification.md)
 
-The material below documents the earlier campaign, **The Last District**. Its story, recordings, mission sheets and screening room remain available for reference. The Command Desk launches Dead Weight.
+The live campaign goes straight from orders to battle to results. The [screening room](../../tools/campaign/README.md) is a separate development tool. The [original treatment](proposals/dead-weight/README.md) and the material below document earlier designs and source assets for authors.
 
 ---
 

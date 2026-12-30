@@ -37,19 +37,15 @@ The old governments vanished into the static. What woke up in the neon dark were
 
 In **MALFUTURE**, you take command of the war that comes after humanity.
 
-## Campaign · Dead Weight
+## Campaign
 
-At 05:17 the freight scale at Gate 47 registers eighty thousand tons. The street is empty.
+Choose any of the five factions and fight through nine operations. Start with **Ironbloom** in **Punch In**. Drop a hopper on the escorts to clear a firing lane, or keep the die press standing to get an extra tank in your next battle.
 
-Nine hundred kilometers away, an Aurelia destroyer settles onto the sea. The rolling mill takes the weight. Another ship is coming down, and its targeting crawlers are drawing a line through the shift bunker.
+Open the **Command Desk** for the objective and two possible tactics. **Deploy** gives you control immediately. Enemy transmissions, friendly calls and imitations come through the radio during combat. Reopen **Orders** for the map and field log.
 
-Pick a side in **Campaign**. Start as Ironbloom and drop the hopper on the escorts, or save the press and fight the column in the open. If the press survives, an extra tank rolls out in the next battle. Come back as Aurelia and take the beach under fire from the same foundry.
+Each faction has its own checkpoints, refits and victory record. Replay a mission to try the other plan, then choose **Continue from replay** to take that result into the next battle. The final operations put all five armies in contention for the **Singularity Core**.
 
-Glassbone has the recording that ordered the landing. Rustborn wants the ship. Beneath the city, Chitin feeds on the Vitrix that eats through everyone else's armor.
-
-Each command fights nine operations over twelve days. Visit home to change the next deployment, replay a battle to follow a different outcome, and fight for the **Singularity Core** at Pentad. The last order you give in combat decides which of ten endings you see.
-
-[Field guide and campaign saves](docs/campaign/dead-weight/README.md) · [Illustrated campaign proposal](docs/campaign/proposals/dead-weight/dead-weight.pdf)
+[Field guide and campaign saves](docs/campaign/dead-weight/README.md) · [Tactics for all 45 operations](docs/campaign/dead-weight/operations.md)
 
 ## How the War Plays Out
 

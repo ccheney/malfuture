@@ -1,7 +1,5 @@
 import type { RenderCameraLike } from '../engine/renderer.js';
 import type { RenderSimulationLike, RenderUiStateLike } from '../engine/render/programsAndBuffers.js';
-import { openPentad } from '../ui/pentadOpening.js';
-import { PENTAD_SKIRMISH_MAP_ID } from '../game/campaign/finale/pentadSkirmish.js';
 import { orbitalFrontFor } from '../game/campaign/finale/orbitalFront.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import {
@@ -79,9 +77,7 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
   const {
     applyIntroTargetPose,
     camera,
-    campaignVolumeSettings,
     collectMapPlaceContext,
-    finishMatchIntro,
     ftueCoach,
     getMatchIntroSnapshot,
     initMatchMapPresentation,
@@ -504,19 +500,7 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
   const themeLine = getLocalizedMapIntro(mapId, introTheme);
   const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
-  if (live.renderer && orbitalFront && opts.showPentadOpening && mapId === PENTAD_SKIRMISH_MAP_ID) {
-    introSession.start({ playIntro: true, isMultiplayer: false, isReplay: false });
-    document.body.classList.add('is-match-intro', 'intro-active');
-    live.pentad = openPentad({
-      renderer: live.renderer,
-      camera,
-      home: targetPose,
-      map: (live.sim as unknown as RenderSimulationLike).map!,
-      reducedMotion: effectiveRm,
-      volumes: campaignVolumeSettings(),
-      complete: finishMatchIntro,
-    });
-  } else if (shouldPlayIntro) {
+  if (shouldPlayIntro) {
     markMapVisited(mapId);
     introSession.start({
       playIntro: true,
@@ -700,7 +684,7 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
             )
           : live.hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
       // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
-      if (live.activeIntro || live.pentad) live.deferredIntroToast = showSectorToast;
+      if (live.activeIntro) live.deferredIntroToast = showSectorToast;
       else showSectorToast();
       live.lastTickerRefreshSec = 0;
     }
@@ -715,10 +699,7 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
     themeMusic: map?.mapTheme?.music ?? '',
     immediate: Boolean(opts.immediateAudio),
   };
-  if (live.pentad) {
-    music.setSuppressed(true);
-    music.setContext({ ...matchMusicContext, mode: 'ambient' });
-  } else if (introPadsMusic) {
+  if (introPadsMusic) {
     // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
     music.startIntroPad(matchMusicContext);
     music.preloadIntroStinger(mapId);

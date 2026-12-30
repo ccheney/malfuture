@@ -97,14 +97,14 @@ export const landTheFleet = finalBattle({
         cell: 'A3',
         condition: preserve,
         reason: ship ? 'Take range house' : 'Flagship lost',
-        cost: 'Spend Triad to land the flagship.',
+        cost: 'Destroy the shore guns. Land the flagship intact.',
       },
       B: {
         label: 'Cut flagship loose',
         cell: 'E2',
         condition: sacrifice,
         reason: ship ? 'Break both couplers' : 'Recover clamp at C2',
-        cost: 'Throw the flagship into the trench to land the transports.',
+        cost: 'Sacrifice the flagship to land the transports.',
       },
       launch: landed > 0,
       pressure:
@@ -196,7 +196,7 @@ export const grandTheftOrbit = finalBattle({
         b.set('boarding', false);
         b.say(load, 'Boarding party clear.', 'static');
       }
-      if (claim >= reclaimWindow) b.fail('Aurelia recovered the cradle. The fleet is climbing.');
+      if (claim >= reclaimWindow) b.fail('Aurelia recovered the cradle.');
       if (claim > 0) b.fx('warning', load, undefined, 12, claim / reclaimWindow);
       b.mark('cradle', claim > 0);
     }
@@ -224,14 +224,14 @@ export const grandTheftOrbit = finalBattle({
         cell: 'C1',
         condition: locked && moors === 2 && !!warRig,
         reason: !locked ? 'Cradle at collar' : moors < 2 ? 'Break moorings' : 'War-Rig at C1',
-        cost: 'Dump the load into the mine. Leave with a mobile weapons foundry.',
+        cost: 'Seize the foundry. Deploy armor at C1.',
       },
       B: {
         label: 'Bridge the chasm',
         cell: 'C1',
         condition: locked && tolls === 3,
         reason: !locked ? 'Cradle at collar' : 'Break toll anchors',
-        cost: 'Tear the road out. Lay the hull across the chasm.',
+        cost: 'Sacrifice the cradle to bridge the chasm.',
       },
       pressure:
         b.n('hold:reclaim') > 0

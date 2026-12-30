@@ -1,27 +1,24 @@
+import { fieldLine, type FieldLine } from '../../game/campaign/deadWeight/lines.js';
 import { resolveAssetUrl } from '../assetUrl.js';
-import { CAMPAIGN_MIX_DUCKING_CONTRACT } from './audioTypes.js';
+import { fetchAudioFile } from '../audioLoading.js';
+import { CAMPAIGN_MIX_DUCKING_CONTRACT, type CampaignCommandId } from './audioTypes.js';
 import type { BattleMix } from './warMix.js';
 import { warTakes } from './warTakes.js';
 
 type Gain = () => number;
-interface SpokenCue {
-  readonly id: string;
-  readonly speaker: string;
-  readonly text: string;
-  readonly effect?: string;
-}
 const clamp = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
+const takeUrl = (id: string) => resolveAssetUrl('./assets/campaign/dead-weight/' + id + '.mp3');
 
 function take(id: string) {
   if (typeof Audio === 'undefined' || !Object.hasOwn(warTakes, id)) return null;
   const el = new Audio();
   el.preload = 'auto';
-  el.src = resolveAssetUrl('./assets/campaign/dead-weight/' + id + '.mp3');
+  el.src = takeUrl(id);
   return el;
 }
 function play(el: HTMLAudioElement) {
   // A suspended tab, a disconnected audio device, or autoplay constraints
-  // must never hold up subtitles, a cut, or the next order.
+  // must never hold up subtitles or the next order.
   try {
     void el.play()?.catch(() => {});
   } catch {
@@ -35,56 +32,143 @@ function dispose(el: HTMLAudioElement | null) {
   el.load();
 }
 
-export function createWarFilmAudio(voice: Gain = () => 1, effects: Gain = voice) {
-  const channels = new Map<'speech' | 'effect', { el: HTMLAudioElement; gain: Gain }>();
-  let paused = false;
-  function start(channel: 'speech' | 'effect', id: string, gain: Gain) {
-    const last = channels.get(channel);
-    if (last) dispose(last.el);
-    channels.delete(channel);
-    if (!Object.hasOwn(warTakes, id) || gain() <= 0) return;
-    const el = take(id);
-    if (!el) return;
-    channels.set(channel, { el, gain });
-    el.volume = clamp(gain());
-    if (!paused) play(el);
+export interface WarAudioOutput {
+  context: AudioContext;
+  bus: AudioNode;
+}
+
+export interface WarVoiceOutput extends WarAudioOutput {
+  playbackRate: number;
+}
+
+// The engine owns the shared vocoder and its master/voice gains. This session
+// owns only the current recording, including a pending download or decode.
+function fieldVoice(
+  id: string,
+  { context, bus, playbackRate }: WarVoiceOutput,
+  paused: boolean,
+  onAir?: (active: boolean) => void
+) {
+  const controller = new AbortController();
+  let buffer: AudioBuffer | undefined, source: AudioBufferSourceNode | undefined;
+  let offset = 0,
+    started = 0;
+  function stop() {
+    if (!source) return;
+    source.onended = null;
+    source.stop();
+    source.disconnect();
+    source = undefined;
+    onAir?.(false);
   }
-  function effect(id: string) {
-    if (id !== 'quiet') start('effect', id, () => effects() * 0.62);
+  function start() {
+    if (paused || !buffer || offset >= buffer.duration || context.state === 'closed') return;
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    node.playbackRate.value = playbackRate;
+    node.connect(bus);
+    node.onended = () => {
+      node.disconnect();
+      if (source === node) {
+        source = buffer = undefined;
+        onAir?.(false);
+      }
+    };
+    started = context.currentTime;
+    node.start(started, offset);
+    source = node;
+    onAir?.(true);
   }
+  async function load() {
+    const bytes = await fetchAudioFile(takeUrl(id), controller.signal);
+    if (!bytes || controller.signal.aborted) return;
+    const decoded = await context.decodeAudioData(bytes);
+    if (controller.signal.aborted) return;
+    buffer = decoded;
+    start();
+  }
+  void load().catch(() => {}); // The caption remains available if the take cannot play.
   return {
-    durationMs: (id: string): number | undefined => (Object.hasOwn(warTakes, id) ? warTakes[id] : undefined),
-    onCue(cue: SpokenCue) {
-      start('speech', cue.id, voice);
-      if (cue.effect) effect(cue.effect);
-    },
-    effect,
-    sync() {
-      for (const { el, gain } of channels.values()) el.volume = clamp(gain());
-    },
-    onPause(value: boolean) {
-      if (paused === value) return;
+    id,
+    playbackRate,
+    speaking: () => !!source && context.state === 'running',
+    pause(value: boolean) {
       paused = value;
-      for (const { el } of channels.values()) {
-        if (value) el.pause();
-        else if (!el.ended) play(el);
+      if (!paused) start();
+      else if (source) {
+        offset += (context.currentTime - started) * playbackRate;
+        stop();
       }
     },
-    onStop() {
-      for (const { el } of channels.values()) dispose(el);
-      channels.clear();
-      paused = false;
-    },
-    speaking() {
-      const a = channels.get('speech')?.el;
-      return !!a && !a.ended && !a.paused && a.volume > 0;
+    dispose() {
+      controller.abort();
+      stop();
+      buffer = undefined;
     },
   };
 }
 
-export interface WarAudioOutput {
-  context: AudioContext;
-  bus: AudioNode;
+export function createWarFieldAudio(
+  voice: Gain,
+  effects: Gain,
+  output?: (faction: CampaignCommandId) => WarVoiceOutput | undefined,
+  onAir?: (active: boolean) => void
+) {
+  let paused = false;
+  let speech: ReturnType<typeof fieldVoice> | undefined;
+  let sound: HTMLAudioElement | null = null;
+  const volume = () => clamp(effects() * 0.62);
+  function endTransmission() {
+    speech?.dispose();
+    speech = undefined;
+  }
+  function effect(id: string) {
+    if (!id || id === 'quiet' || id.startsWith('dw-')) return;
+    dispose(sound);
+    sound = volume() > 0 ? take(id) : null;
+    if (!sound) return;
+    sound.volume = volume();
+    if (!paused) play(sound);
+  }
+  return {
+    durationMs(id: string) {
+      if (!Object.hasOwn(warTakes, id)) return undefined;
+      return Math.ceil(warTakes[id] / (speech?.id === id ? speech.playbackRate : 1));
+    },
+    onCue({ id }: FieldLine) {
+      endTransmission();
+      const faction = fieldLine(id)?.faction;
+      if (!faction || voice() <= 0 || !Object.hasOwn(warTakes, id)) return;
+      try {
+        const route = output?.(faction);
+        if (route) speech = fieldVoice(id, route, paused, onAir);
+      } catch {
+        // The caption still runs if Web Audio can't create the faction's filters.
+      }
+    },
+    endTransmission,
+    effect,
+    sync() {
+      if (sound) sound.volume = volume();
+      if (voice() <= 0) endTransmission();
+    },
+    onPause(value: boolean) {
+      if (paused === value) return;
+      paused = value;
+      speech?.pause(value);
+      if (value) sound?.pause();
+      else if (sound && !sound.ended) play(sound);
+    },
+    onStop() {
+      endTransmission();
+      dispose(sound);
+      sound = null;
+      paused = false;
+    },
+    speaking() {
+      return !!speech?.speaking() && voice() > 0;
+    },
+  };
 }
 
 // Share the game's unlocked context. A browser without Web Audio can

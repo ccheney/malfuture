@@ -331,7 +331,7 @@ test('server functions load only the small shared files they use, never the game
   assert.deepEqual([...reached].filter((name) => !name.startsWith('api/')).sort(), shared, 'the list has no leftovers');
 });
 
-test('web and desktop builds include campaign pictures, music, sounds and voices', () => {
+test('web and desktop builds include field media and leave authoring assets in the source tree', () => {
   const assetsDir = join(ROOT, 'assets');
   const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
   for (const folder of [
@@ -352,10 +352,8 @@ test('web and desktop builds include campaign pictures, music, sounds and voices
         false,
         path
       );
-      assert.equal(shouldCopyStaticAsset(file, assetsDir), true, path);
-      // Old clients may still request these static picture cuts on the web.
-      // The desktop archive only needs the old save, never its retired film.
-      const current = folder !== 'campaign/broadcasts';
+      const current = folder === 'campaign/dead-weight' || folder === 'campaign/gallery';
+      assert.equal(shouldCopyStaticAsset(file, assetsDir), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, 'en'), current, path);
     }

@@ -1787,6 +1787,31 @@ test('Announcer voice actually plays in the mock: vocoder chain builds, source s
   );
 });
 
+test('mission radio defers routine reports, permits urgent alerts and releases the shared voice gain', async () => {
+  await withVoiceTestAudio(
+    async (h) => {
+      h.audio.setFieldVoiceActive(true);
+      assert.ok(h.audio.announcing);
+      assert.equal(h.audio.playAnnouncement('unit_ready', 'ironbloom'), false);
+      assert.equal(h.audio.playAnnouncement('ion_storm', 'ironbloom'), true);
+      await h.tick(0.2);
+      assert.equal(h.starts.length, 0);
+      h.audio.setFieldVoiceActive(false);
+      await h.tick(0.1);
+      assert.equal(h.starts[0]?.cue, 'ion_storm');
+      h.audio.setFieldVoiceActive(true);
+      assert.equal(h.ai._voicePlaying, false);
+      assert.equal(h.audio.playAnnouncement('superweapon_ready', 'ironbloom'), true);
+      await h.tick(0.1);
+      assert.equal(h.starts.at(-1)?.cue, 'superweapon_ready');
+      await h.tick(lineSec() + 1.3);
+      h.audio.setFieldVoiceActive(false);
+      assert.equal(h.audio.announcing, false);
+    },
+    { startTime: 10 }
+  );
+});
+
 test('Announcer breathing gap is 1.2 s before Tier 1-3 lines and 0.25 s before Tier 4 lines (#127)', async () => {
   await withVoiceTestAudio(
     async (h) => {

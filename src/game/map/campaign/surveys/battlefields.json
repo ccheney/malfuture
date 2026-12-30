@@ -1,0 +1,2275 @@
+{
+  "ironbloom-01": {
+    "id": "campaign_ironbloom_01_sand_fan",
+    "seed": 35601,
+    "theme": "triad_foundry",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "receding_city",
+      "west": "receding_city",
+      "east": "water",
+      "waterElevation": -0.84,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "gate_47_north_approach",
+          "name": "Gate 47 North Yard",
+          "edge": "north",
+          "anchorCoord": "B1",
+          "widthTiles": 4
+        },
+        {
+          "id": "salvage_exit_east",
+          "name": "Brine Works Salvage Exit",
+          "edge": "east",
+          "anchorCoord": "E4",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "surfaces": { "street": ["B1", "B2", "C2", "D2", "E2", "B3", "E3", "D4", "E4"] },
+    "features": {
+      "A1": { "tags": ["clock_tower", "landmark"] },
+      "B1": { "landmarkKind": "base", "tags": ["gate_47", "exit", "apron"] },
+      "C1": { "tags": ["discovery_sella_envelope"] },
+      "D1": { "tags": ["smoking_stacks", "cosmetic_steam"] },
+      "E1": { "tags": ["whistle_house"] },
+      "A2": { "tags": ["discovery_lost_glove"] },
+      "B2": { "tags": ["parade_road", "may_wait_stop", "spawn", "apron"] },
+      "C2": { "tags": ["sand_spill", "tire_tracks"] },
+      "D2": { "tags": ["dryer", "wide_road"] },
+      "E2": { "tags": ["old_bus_wash", "loose_wheel", "thief_hideout", "apron"] },
+      "A3": { "tags": ["boiler_backs"] },
+      "B3": { "tags": ["mays_layby", "discovery_year61_tape", "apron"] },
+      "C3": { "tags": ["split_hopper", "sight_divider"] },
+      "D3": { "infantryOnly": true, "tags": ["low_pipe", "walkway"] },
+      "E3": { "tags": ["paint_shed", "wide_road"] },
+      "A4": { "tags": ["laundry", "blue_spoon_door"] },
+      "B4": { "tags": ["clothing_line", "shortcut_west"] },
+      "C4": { "tags": ["mold_carts", "shortcut_east"] },
+      "D4": { "tags": ["brothers_pit", "pit_scales", "apron"] },
+      "E4": { "tags": ["salvage_exit"] },
+      "A5": { "tags": ["steam_steps"] },
+      "B5": {
+        "infantryOnly": true,
+        "tags": ["soup_kitchen", "low_awning", "side_job"],
+        "props": [{ "type": "marketStall", "u": 0.14, "v": 0.84, "yaw": 0 }]
+      },
+      "C5": { "tags": ["lunch_court", "recorded_thief_door"] },
+      "D5": { "tags": ["handcar_rail"] },
+      "E5": { "tags": ["high_wall"] }
+    },
+    "closedBoundaries": [
+      { "from": "B4", "to": "C4", "kind": "fence", "thicknessTiles": 1 },
+      { "from": "C3", "to": "D3", "kind": "building", "thicknessTiles": 1 },
+      { "from": "E4", "to": "E5", "kind": "cliff", "thicknessTiles": 1 }
+    ],
+    "crossings": [
+      ["low-pipe-underpass-north", "alley", "D2", "D3", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["low-pipe-underpass-south", "alley", "D3", "D4", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["soup-kitchen-awning-west", "alley", "A5", "B5", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["soup-kitchen-awning-east", "alley", "B5", "C5", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["lunch-court-to-pit-rail", "path", "C5", "D5", 3],
+      ["handcar-to-pit", "path", "D5", "D4", 3]
+    ]
+  },
+  "ironbloom-02": {
+    "id": "campaign_ironbloom_02_number_two_works",
+    "seed": 35701,
+    "theme": "triad_foundry",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "slopes",
+      "slopeElevation": 1.6,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "number_two_bus_gate",
+          "name": "Number Two Bus Gate Road",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 4
+        },
+        {
+          "id": "distant_rail_north",
+          "name": "Distant Foundry Rail",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "surfaces": { "street": ["B1", "D1", "B2", "D2", "C3", "B5"], "seep": ["C2"], "dirt": ["B4", "A5"] },
+    "elevations": { "A1": 0.8, "B1": 0.55, "C1": 0.8, "D1": 0.55, "E1": 0.8, "C2": -0.68, "E2": 0.35 },
+    "features": {
+      "A1": { "tags": ["washing_line", "lip"] },
+      "B1": { "tags": ["west_racks", "raid_origin_west", "apron"] },
+      "C1": { "tags": ["distant_rail"] },
+      "D1": { "tags": ["east_racks", "raid_origin_east", "apron"] },
+      "E1": { "tags": ["chimney_lane"] },
+      "A2": { "tags": ["laundry_gate", "mens_bath", "sheltered_bypass"] },
+      "B2": { "tags": ["footbridge", "spotter_post"] },
+      "C2": { "noBuildReason": "slag_channel", "tags": ["slag_channel"] },
+      "D2": { "tags": ["cart_span"] },
+      "E2": { "tags": ["shift_stairs", "repo_clerk_post"] },
+      "A3": { "tags": ["west_apron"] },
+      "B3": { "tags": ["bed_one", "casting_bed", "discovery_chalkboard"] },
+      "C3": { "tags": ["crane_aisle", "jammed_crane_crossing"] },
+      "D3": { "tags": ["bed_two", "casting_bed"] },
+      "E3": { "tags": ["cast_offs"] },
+      "A4": { "tags": ["locker_room", "side_job"] },
+      "B4": { "tags": ["west_green", "starter_vitrix"] },
+      "C4": { "landmarkKind": "base", "tags": ["yard", "red_stripe", "spawn"] },
+      "D4": { "tags": ["power_plinth", "overpressure_elbow"] },
+      "E4": { "tags": ["refuge", "discovery_scale_94"] },
+      "A5": { "tags": ["scrap_well", "starter_scrap"] },
+      "B5": { "tags": ["turnaround", "apron"] },
+      "C5": { "tags": ["bus_gate", "apron"] },
+      "D5": { "tags": ["canteen", "brass_sample_bath", "discovery_order_book"] },
+      "E5": { "tags": ["memorial", "discovery_memorial_enamel"] }
+    },
+    "closedBoundaries": [
+      { "from": "C2", "to": "C3", "kind": "seep", "thicknessTiles": 2 },
+      { "from": "C2", "to": "C1", "kind": "seep", "thicknessTiles": 2 },
+      { "from": "B2", "to": "C2", "kind": "seep", "thicknessTiles": 1 },
+      { "from": "C2", "to": "D2", "kind": "seep", "thicknessTiles": 1 },
+      { "from": "A2", "to": "A3", "kind": "fence", "thicknessTiles": 1 }
+    ],
+    "crossings": [
+      ["west-footbridge-span", "bridge", "B1", "B2", 3],
+      ["west-footbridge-south", "bridge", "B2", "B3", 3],
+      ["east-cart-span-north", "bridge", "D1", "D2", 3],
+      ["east-cart-span-south", "bridge", "D2", "D3", 3],
+      ["shift-stairs-walk", "alley", "D2", "E2", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["laundry-west-apron-bypass", "alley", "A1", "A2", 2, { "publicWalkway": true, "allowedClasses": "foot" }],
+      ["laundry-to-footbridge", "path", "A2", "B2", 3],
+      ["locker-to-west-green", "path", "A4", "B4", 3]
+    ]
+  },
+  "ironbloom-03": {
+    "seed": 35803,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "slopes",
+      "east": "water",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib03-upper-slag-rail",
+          "name": "Upper slag railway",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "surface": "asphalt",
+          "widthTiles": 3
+        },
+        {
+          "id": "ib03-nomad-road",
+          "name": "Nomad road south",
+          "edge": "south",
+          "anchorCoord": "A5",
+          "surface": "dirt",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "B1",
+    "surfaces": { "dirt": ["A1", "D1"], "street": ["B2", "B3", "D3", "B4", "A5"], "shallow_water": ["A3", "E3"] },
+    "crossings": [
+      ["ib03-cart-bridge", "bridge", "B2", "B4", 4, { "state": "intact", "allowedClasses": "all" }],
+      [
+        "ib03-grated-footbridge",
+        "span",
+        "D2",
+        "D4",
+        2,
+        { "state": "intact", "publicWalkway": true, "allowedClasses": "foot" }
+      ]
+    ]
+  },
+  "ironbloom-04": {
+    "seed": 35904,
+    "theme": "megacity",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "receding_city",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib04-coast-maglev",
+          "name": "Coast freight main line",
+          "edge": "east",
+          "anchorCoord": "E1",
+          "surface": "asphalt",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "C5",
+    "surfaces": { "street": ["B1", "C1", "E1", "A2", "E2", "B3", "D3", "B4", "C4", "D4", "E5"], "dirt": ["A5", "B5"] },
+    "crossings": [
+      ["ib04-west-underpass", "path", "B4", "B3", 3, { "state": "intact", "publicWalkway": true }],
+      ["ib04-east-underpass", "path", "D4", "D3", 3, { "state": "intact", "publicWalkway": true }],
+      ["ib04-bast-service-elevator", "portal", "E4", "E3", 2, { "state": "intact", "publicWalkway": true }]
+    ]
+  },
+  "ironbloom-05": {
+    "seed": 36005,
+    "theme": "megacity",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "slopes",
+      "south": "water",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib05-canal-barge-south",
+          "name": "Downriver barge channel",
+          "edge": "south",
+          "anchorCoord": "B5",
+          "surface": "water",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A3",
+    "surfaces": {
+      "dirt": ["A1", "B3", "A4"],
+      "street": ["B1", "C1", "B2", "C2", "E2", "C4", "D4", "A5", "B5", "C5"],
+      "shallow_water": ["C3", "E5"]
+    },
+    "elevations": {
+      "A1": 0.72,
+      "B1": 0.72,
+      "C1": 0.72,
+      "D1": 0.72,
+      "E1": 0.72,
+      "A2": 0.56,
+      "B2": 0.56,
+      "C2": 0.56,
+      "D2": 0.56,
+      "E2": 0.56,
+      "A3": 0.4,
+      "B3": 0.4,
+      "C3": 0.24,
+      "D3": 0.4,
+      "E3": 0.4,
+      "A5": 0.16,
+      "B5": 0.16,
+      "C5": 0.16,
+      "D5": 0.16,
+      "E5": 0.12
+    },
+    "roads": [
+      ["arterial", ["A3", "B3", "B2", "B1", "C1", "D1", "D2", "E2", "D3"], 4, true, ["A3", "D1", "D3"]],
+      ["arterial", ["A3", "A4", "B4", "C4", "D4", "E4", "D3"], 3, true, ["A3", "B4", "E4"]],
+      ["track", ["A4", "A5", "B5", "C5", "D5", "D4"], 3, true, ["B5", "D5"]]
+    ],
+    "crossings": [
+      ["ib05-high-road-bridge", "bridge", "B1", "D1", 4, { "state": "intact", "allowedClasses": "all" }],
+      [
+        "ib05-cable-walk",
+        "span",
+        "B2",
+        "D2",
+        2,
+        { "state": "intact", "publicWalkway": true, "allowedClasses": "foot" }
+      ],
+      ["ib05-orange-span", "bridge", "B4", "D4", 3, { "state": "intact", "publicWalkway": true }],
+      ["ib05-missing-deck-holo", "bridge", "B5", "D5", 3, { "state": "intact" }]
+    ]
+  },
+  "ironbloom-06": {
+    "seed": 36106,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "slopes",
+      "south": "water",
+      "east": "receding_city",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib06-south-scale-cable",
+          "name": "Distant south quarry scale cable",
+          "edge": "south",
+          "anchorCoord": "D5",
+          "surface": "water",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "C1",
+    "surfaces": {
+      "street": ["A1", "A2", "D2", "B3", "D3"],
+      "dirt": ["B1", "D1", "C3", "E3", "B4", "C4", "D4"],
+      "shallow_water": ["A4", "C5"],
+      "deep_water": ["A5"],
+      "marsh": ["B5"]
+    },
+    "elevations": {
+      "A1": 0.62,
+      "B1": 0.62,
+      "C1": 0.62,
+      "D1": 0.62,
+      "E1": 0.62,
+      "A2": 0.44,
+      "B2": 0.44,
+      "C2": 0.44,
+      "D2": 0.44,
+      "E2": 0.44,
+      "C3": 0.16,
+      "E3": 0.2,
+      "A4": 0.08,
+      "B4": 0.18,
+      "C4": 0.16,
+      "D4": 0.2,
+      "A5": -0.14,
+      "B5": 0.06,
+      "D5": 0.2,
+      "E5": 0.34
+    },
+    "crossings": [
+      ["ib06-spillway-ford", "ford", "C2", "C4", 4, { "state": "intact", "allowedClasses": "all" }],
+      [
+        "ib06-pontoon-plank-bridge",
+        "span",
+        "C4",
+        "C5",
+        2,
+        { "state": "intact", "publicWalkway": true, "allowedClasses": "foot" }
+      ]
+    ]
+  },
+  "ironbloom-07": {
+    "seed": 36207,
+    "theme": "megacity",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "receding_city",
+      "east": "offstage_road",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib07-pentad-assembly-road",
+          "name": "Pentad assembly avenue",
+          "edge": "east",
+          "anchorCoord": "E1",
+          "surface": "asphalt",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "C5",
+    "surfaces": { "street": ["A1", "B1", "E1", "B2", "D2", "A3", "C3", "C4", "D4", "A5"], "dirt": ["B4", "B5"] },
+    "roads": [
+      ["arterial", ["C5", "C4", "C3", "C2", "C1"], 4, true, ["C5", "C2", "C1"]],
+      ["arterial", ["A4", "A3", "B3", "B2", "C2", "D3", "D4", "D5", "C5"], 4, true, ["B3", "D3", "C5"]]
+    ],
+    "crossings": [
+      ["ib07-tram-junction-bridge", "bridge", "B2", "C1", 4, { "state": "intact", "allowedClasses": "all" }],
+      ["ib07-kiln-hidden-ramp", "ramp", "D4", "D3", 3, { "state": "intact", "publicWalkway": true }],
+      ["ib07-petition-stairs", "path", "C4", "B3", 2, { "state": "intact", "publicWalkway": true }]
+    ]
+  },
+  "ironbloom-08": {
+    "seed": 36308,
+    "theme": "megacity",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib08-west-gate-pentad",
+          "name": "West gate of Pentad approach",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "surface": "asphalt",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A3",
+    "surfaces": {
+      "street": ["B1", "E1", "B2", "B3", "C3", "D3", "E3", "B4", "C4", "D4", "B5", "C5", "D5"],
+      "dirt": ["A2", "D2", "A5"]
+    },
+    "roads": [
+      ["highway", ["A3", "B3", "C3", "D3", "E3", "E2"], 4, true, ["A3", "C3", "E3"]],
+      ["arterial", ["A3", "A4", "B4", "B5", "C5", "D5", "E5", "E4", "E3"], 3, true, ["A4", "C5", "E3"]],
+      ["track", ["A3", "A2", "A1", "B1", "C1", "D1", "E1", "E2"], 2, false, []]
+    ],
+    "crossings": [
+      ["ib08-viaduct-span", "bridge", "C3", "E3", 4, { "state": "intact", "allowedClasses": "all" }],
+      ["ib08-coolant-walk", "path", "B1", "E1", 2, { "state": "intact", "publicWalkway": true }],
+      ["ib08-low-underpass", "path", "B5", "D5", 3, { "state": "intact", "publicWalkway": true }]
+    ]
+  },
+  "ironbloom-09": {
+    "seed": 36409,
+    "theme": "megacity",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "water",
+      "east": "water",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ib09-pentad-joint-yard",
+          "name": "Pentad Joint Yard north concourse",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "surface": "asphalt",
+          "widthTiles": 4
+        },
+        {
+          "id": "ib09-aurelia-sea-approach",
+          "name": "Aurelia sea pier approach",
+          "edge": "south",
+          "anchorCoord": "E5",
+          "surface": "water",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "B1",
+    "surfaces": {
+      "street": ["C1", "D1", "A2", "C2", "A3", "C3", "E3", "A4", "B4", "C4", "E4"],
+      "dirt": ["E1", "B5"],
+      "shallow_water": ["A5"]
+    },
+    "roads": [
+      ["arterial", ["A1", "B1", "C1", "D1", "D2", "C2", "B2", "A2"], 4, true, ["B1", "C1", "D1"]],
+      ["arterial", ["A4", "B4", "C4", "D4", "E4", "E5", "D5", "C5"], 4, true, ["B4", "D4", "E5"]],
+      ["highway", ["C1", "C2", "C3", "C4", "D4", "E5"], 4, true, ["C1", "C4", "E5"]]
+    ],
+    "crossings": [
+      ["ib09-west-staff-stairs", "path", "A2", "A4", 2, { "state": "intact", "publicWalkway": true }],
+      ["ib09-east-service-stair", "path", "E2", "E4", 2, { "state": "intact", "publicWalkway": true }],
+      ["ib09-gate47-leaf-bridge", "bridge", "C2", "C4", 4, { "state": "intact", "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-01": {
+    "seed": 36501,
+    "theme": "megacity",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "saint_orra_wards",
+          "name": "Saint Orra Upper Wards",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        },
+        {
+          "id": "garment_dispatch_south",
+          "name": "Blackout Dispatch Lane",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "C5",
+    "surfaces": {
+      "street": ["A1", "B1", "A2", "B2", "C2", "D2", "E2", "A3", "E3", "A4", "A5", "B5", "C5", "E5"],
+      "seep": ["B3", "C3"]
+    },
+    "elevations": {
+      "B1": 0.34,
+      "C1": 0.34,
+      "D1": 0.34,
+      "E1": 0.34,
+      "B3": -0.12,
+      "C3": -0.12,
+      "D3": 0.38,
+      "C4": 0.34,
+      "D4": 0.42
+    },
+    "roads": [
+      ["arterial", ["C5", "B5", "A5", "A4", "A3", "A2", "A1", "B1", "C1", "D1"], 3, true, ["C5", "B1"]],
+      ["arterial", ["C5", "D5", "E5", "E4", "E3", "E2", "D2", "D1"], 3, true, ["C5", "E4"]],
+      ["track", ["C5", "C4", "D4", "D3", "D2", "C2", "B2"], 3, true, ["D4", "C2"]]
+    ],
+    "crossings": [
+      ["gb01-hinge-deck", "bridge", "D4", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb01-hinge-north", "ramp", "D3", "D2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb01-down-stairs", "ramp", "A4", "A3", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-02": {
+    "seed": 36602,
+    "theme": "megacity",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "hospital_temple_steps",
+          "name": "Upper Temple Mirror Steps",
+          "edge": "north",
+          "anchorCoord": "D1",
+          "widthTiles": 3
+        },
+        {
+          "id": "lower_office_apron",
+          "name": "Lower Sump Apron",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "C5",
+    "surfaces": { "shallow_water": ["C1"], "street": ["B2", "C3", "D3", "B4", "C4", "D4", "E4", "E5"] },
+    "elevations": { "D1": 0.42, "C2": 0.36, "B3": 0.32, "C3": 0.3, "E3": 0.32, "C4": 0.26, "D4": 0.28 },
+    "roads": [
+      ["arterial", ["C5", "C4", "D4", "D3", "C3", "C2"], 3, true, ["C5", "C3"]],
+      ["arterial", ["B5", "B4", "B3", "B2", "C2"], 3, true, ["B5", "B3"]],
+      ["arterial", ["D5", "E5", "E4", "E3", "E2", "D2", "C2"], 3, true, ["D5", "E4"]]
+    ],
+    "crossings": [
+      ["gb02-handcart-bridge", "bridge", "C3", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb02-channel-bridge", "bridge", "E4", "E3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb02-blind-green-door", "alley", "B2", "C2", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-03": {
+    "seed": 36703,
+    "theme": "megacity",
+    "forceNight": false,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "offstage_road",
+      "south": "receding_city",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "maglev_freight_north",
+          "name": "Northern Maglev Freight Loop",
+          "edge": "north",
+          "anchorCoord": "D1",
+          "widthTiles": 4
+        },
+        {
+          "id": "hospital_siding_track",
+          "name": "Hospital Siding Spur",
+          "edge": "north",
+          "anchorCoord": "B1",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "A5",
+    "surfaces": {
+      "street": ["A1", "C1", "D1", "A2", "B2", "C2", "D2", "E2", "B3", "D3", "B4", "C4", "D4", "D5", "E5"]
+    },
+    "elevations": { "B1": 0.28, "C1": 0.28, "D1": 0.28, "C2": 0.28, "C3": 0.14, "C4": 0.2 },
+    "roads": [
+      [
+        "arterial",
+        ["A5", "A4", "A3", "A2", "B2", "C2", "D2", "E2", "E3", "E4", "E5", "D5", "C5", "B5", "A5"],
+        3,
+        true,
+        ["A5", "D5", "E3"]
+      ],
+      ["arterial", ["C5", "C4", "C3", "C2", "C1", "B1"], 3, true, ["C3", "B1"]],
+      ["arterial", ["B1", "C1", "D1", "E1"], 3, true, ["D1"]]
+    ],
+    "crossings": [
+      ["gb03-spiral-ramp", "ramp", "C4", "C3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb03-elevator-lift", "ramp", "C3", "C1", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb03-customs-shutter", "portal", "C3", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-04": {
+    "seed": 36804,
+    "theme": "megacity",
+    "forceNight": false,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "offstage_road",
+      "east": "offstage_road",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "ironbloom_opposite_bank",
+          "name": "Ironbloom West Stop Platform",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 4
+        },
+        {
+          "id": "ringline_north_bend",
+          "name": "Maglev Ringline East Loop",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A1",
+    "surfaces": { "street": ["B2", "C2", "D2", "B3", "C3", "E3", "B4", "C4", "D4", "A5", "B5", "C5", "D5", "E5"] },
+    "crossings": [
+      ["gb04-west-gap-panel", "portal", "B4", "C4", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb04-records-bridge", "bridge", "D2", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb04-baggage-conveyor", "alley", "B5", "C5", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-05": {
+    "seed": 36905,
+    "theme": "megacity",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "offstage_road",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "undercity_arcade_north",
+          "name": "Raised North Arcade",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        },
+        {
+          "id": "capsule_row_south",
+          "name": "South Capsule Row",
+          "edge": "south",
+          "anchorCoord": "B5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "C3",
+    "surfaces": { "street": ["B1", "C1", "E1", "A2", "C2", "B4", "D4", "B5", "C5", "D5"] },
+    "elevations": {
+      "A1": 0.34,
+      "B2": 0.3,
+      "C2": 0.22,
+      "D2": 0.3,
+      "E2": 0.34,
+      "B3": 0.2,
+      "C3": 0.14,
+      "D3": 0.2,
+      "E3": 0.3,
+      "C4": 0.22,
+      "E5": 0.34
+    },
+    "roads": [
+      ["arterial", ["C3", "B3", "B2", "A2", "A1", "A3", "A4", "A5"], 3, true, ["C3", "A5"]],
+      ["arterial", ["C3", "C2", "D2", "D1", "E1", "E2"], 3, true, ["C3", "D2"]],
+      ["arterial", ["C3", "D3", "E3", "E4", "D4", "C4", "C5", "B5", "A5"], 3, true, ["E3", "B5"]]
+    ],
+    "crossings": [
+      ["gb05-violet-curtain", "ramp", "B2", "A2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb05-gold-transformer", "bridge", "C2", "D2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb05-silver-dye-cut", "alley", "E4", "D4", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb05-capsule-partition", "portal", "B5", "A5", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-06": {
+    "seed": 37006,
+    "theme": "acid_marsh",
+    "forceNight": false,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "offstage_road",
+      "east": "water",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        { "id": "old_coast_road_sw", "name": "Old Coast Road", "edge": "south", "anchorCoord": "A5", "widthTiles": 3 },
+        {
+          "id": "sunken_harbor_open_sea",
+          "name": "Open Northern Sea",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "surface": "water",
+          "widthTiles": 5
+        }
+      ]
+    },
+    "spawn": "A5",
+    "surfaces": {
+      "deep_water": ["A1", "B1", "C1", "D1", "A2"],
+      "shallow_water": ["B2", "C2", "D2", "C3", "D3", "B4", "C4", "D4", "E4"],
+      "street": ["E2", "E3", "C5", "D5"]
+    },
+    "elevations": { "E2": 0.22, "B3": 0.28 },
+    "roads": [
+      ["arterial", ["A5", "A4", "A3", "B3", "C3", "D3", "E3", "E2", "E1"], 3, true, ["A5", "B3"]],
+      ["arterial", ["A5", "B5", "B4", "C4", "C3", "C2", "D2", "E2"], 3, true, ["B5", "C4"]],
+      ["arterial", ["B5", "C5", "D5", "E5", "E4", "E3"], 3, true, ["E5"]]
+    ],
+    "crossings": [
+      ["gb06-gantry-causeway", "bridge", "A3", "B3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb06-submerged-tram-ford", "ford", "B3", "C3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb06-tile-ramp", "ramp", "E3", "E2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb06-well-lip", "ramp", "E2", "E1", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb06-high-sign-ford", "ford", "C3", "C2", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-07": {
+    "seed": 37107,
+    "theme": "megacity",
+    "forceNight": false,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "offstage_road",
+      "south": "receding_city",
+      "east": "receding_city",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "pentad_transmitter_line",
+          "name": "Transmitter Through Line",
+          "edge": "west",
+          "anchorCoord": "A1",
+          "widthTiles": 4
+        },
+        {
+          "id": "missing_high_street_north",
+          "name": "Empty High Street Extension",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "B5",
+    "surfaces": { "street": ["C1", "A2", "B2", "C2", "D2", "A3", "C3", "D3", "A4", "C4", "D4", "E4"] },
+    "roads": [
+      [
+        "arterial",
+        ["E5", "E4", "E3", "E2", "D2", "C2", "B2", "A2", "A1", "B1", "C1", "D1", "E1"],
+        3,
+        true,
+        ["E5", "C2"]
+      ],
+      ["arterial", ["B5", "B4", "C4", "C3", "B3", "B2", "B1"], 3, true, ["B5", "C3"]],
+      ["arterial", ["E4", "D4", "C4", "B4", "A4", "A3", "B3"], 3, true, ["E4", "A3"]]
+    ],
+    "crossings": [
+      ["gb07-turntable-lock", "bridge", "C3", "C2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb07-rear-film-lane", "alley", "A3", "B3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb07-north-stair-cut", "path", "D2", "D1", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-08": {
+    "seed": 37208,
+    "theme": "acid_marsh",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "water",
+      "east": "water",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "baths_depot_apron",
+          "name": "Baths Depot Staging Apron",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 3
+        },
+        {
+          "id": "storm_shore_sea",
+          "name": "Storm Shore Breakwater",
+          "edge": "east",
+          "anchorCoord": "E1",
+          "surface": "water",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "A1",
+    "surfaces": {
+      "street": ["C1", "B2", "C2", "D2", "A3", "D3", "B4", "C4", "D4", "E4", "D5"],
+      "deep_water": ["A5"],
+      "marsh": ["C5"]
+    },
+    "elevations": { "A1": 0.44, "B1": 0.42, "D1": 0.42, "B2": 0.36, "D2": 0.32, "C3": 0.2, "D4": 0.28, "A5": -0.18 },
+    "roads": [
+      ["arterial", ["A1", "B1", "B2", "C2", "D2", "E2", "D3", "D4", "C4", "B4", "B3", "C3"], 3, true, ["A1", "B4"]],
+      ["arterial", ["A1", "A2", "A3", "A4", "B4", "B5", "C5", "D5", "E5", "E4"], 3, true, ["A2", "B5"]]
+    ],
+    "crossings": [
+      ["gb08-flight-1-2", "ramp", "B2", "D2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb08-locker-82-crawl", "alley", "E2", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb08-flight-3-4", "ramp", "D4", "B4", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb08-freight-door", "portal", "B3", "C3", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "glassbone-09": {
+    "seed": 37309,
+    "theme": "megacity",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "chitin_mine_filter_east",
+          "name": "Quarry Filter Passage (Chitin 04:19)",
+          "edge": "east",
+          "anchorCoord": "E4",
+          "widthTiles": 3
+        },
+        {
+          "id": "red_freight_escape_north",
+          "name": "Red Freight Receiver Spur",
+          "edge": "north",
+          "anchorCoord": "D1",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "A1",
+    "surfaces": { "street": ["A2", "C2", "E2", "A3", "E3", "B4", "C4", "D4"], "shallow_water": ["B5", "C5", "D5"] },
+    "elevations": {
+      "A1": 0.36,
+      "B1": 0.36,
+      "C1": 0.36,
+      "D1": 0.36,
+      "E1": 0.36,
+      "A2": 0.3,
+      "A4": 0.2,
+      "B4": 0.2,
+      "C4": 0.2,
+      "D4": 0.2,
+      "E4": 0.2
+    },
+    "roads": [
+      ["arterial", ["A1", "B1", "C1", "D1", "E1", "E2", "E3", "E4"], 3, true, ["A1", "E1"]],
+      ["arterial", ["A1", "A2", "A3", "A4", "B4", "C4", "D4", "E4"], 3, true, ["A4", "C4", "E4"]],
+      ["arterial", ["A2", "B2", "B3", "C2", "C3", "D2", "D3", "E2"], 3, true, ["B2", "C2"]]
+    ],
+    "crossings": [
+      ["gb09-north-ramp-a2", "ramp", "A1", "A2", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb09-shutter-one", "portal", "B4", "B3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb09-shutter-two", "portal", "C4", "C3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb09-shutter-three", "portal", "D4", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["gb09-breach-ford", "ford", "B5", "C5", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "chitin-01": {
+    "seed": 37401,
+    "theme": "voltaic_caldera",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 1.4,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "caldera-shed-leg-trail",
+          "name": "Return to Shed Leg",
+          "edge": "south",
+          "anchorCoord": "C5",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "C1",
+    "surfaces": {
+      "dirt": ["A2", "C2", "E2", "A3", "C3", "E3", "A4", "D4", "E4", "A5", "B5"],
+      "shallow_water": ["B2", "D2", "C5"],
+      "deep_water": ["B3", "D3"],
+      "street": ["C4"]
+    },
+    "elevations": {
+      "A1": 0.72,
+      "B1": 0.72,
+      "C1": 0.72,
+      "D1": 0.72,
+      "E1": 0.72,
+      "A2": 0.56,
+      "B2": 0.32,
+      "C2": 0.56,
+      "D2": 0.32,
+      "E2": 0.56,
+      "A3": 0.4,
+      "B3": -0.24,
+      "C3": 0.4,
+      "D3": -0.24,
+      "E3": 0.4,
+      "A4": 0.28,
+      "B4": 0.28,
+      "C4": 0.28,
+      "D4": 0.28,
+      "E4": 0.28,
+      "A5": 0.18,
+      "B5": 0.18,
+      "C5": 0.12,
+      "D5": 0.18,
+      "E5": 0.18
+    },
+    "roads": [
+      ["arterial", ["C1", "C2", "C3", "C4", "C5"], 3, true, ["C1", "C4"]],
+      ["arterial", ["C1", "B1", "A2", "A3", "A4", "B5", "C5"], 3, true, ["C1"]],
+      ["arterial", ["C1", "D1", "E2", "E3", "E4", "D5", "C5"], 3, true, ["C1"]]
+    ],
+    "crossings": [
+      ["ch01-bare-cut", "path", "C2", "C3", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch01-spring-lip", "ford", "C4", "C5", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-02": {
+    "seed": 37502,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "water",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.35,
+      "slopeElevation": 1.25,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C2",
+    "surfaces": {
+      "dirt": ["A1", "B1", "D1", "A2", "E2", "A3", "E3", "A4", "B4", "C4"],
+      "street": ["E4", "C5"],
+      "shallow_water": ["A5", "B5", "D5", "E5"]
+    },
+    "elevations": {
+      "A1": 0.62,
+      "B1": 0.62,
+      "C1": 0.64,
+      "D1": 0.62,
+      "E1": 0.62,
+      "A2": 0.48,
+      "B2": 0.48,
+      "C2": 0.48,
+      "D2": 0.48,
+      "E2": 0.48,
+      "A3": 0.36,
+      "B3": 0.36,
+      "C3": 0.36,
+      "D3": 0.36,
+      "E3": 0.36,
+      "A5": 0.08,
+      "B5": 0.08,
+      "C5": 0.14,
+      "D5": 0.08,
+      "E5": 0.08
+    },
+    "roads": [
+      ["arterial", ["C1", "C2", "C3", "C4", "C5"], 3, true, ["C2", "C5"]],
+      ["arterial", ["A1", "A2", "B2", "C2", "D2", "E2", "E3"], 3, true, ["C2"]],
+      ["arterial", ["A4", "B4", "B3", "C3", "D4", "E4"], 3, true, ["B3", "D4"]]
+    ],
+    "crossings": [
+      ["ch02-turnstile-grate", "alley", "E4", "C5", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch02-shallow-rib", "ford", "C5", "D5", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-03": {
+    "seed": 37603,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "offstage_road",
+      "south": "slopes",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 1.35,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "aurelia-reserve-gate",
+          "name": "Aurelia Reserve Gate",
+          "edge": "north",
+          "anchorCoord": "C1",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "B5",
+    "surfaces": {
+      "dirt": ["A1", "A2", "B2", "E2", "A3", "B3", "C3", "E3", "E4", "A5", "E5"],
+      "street": ["B1", "C1", "D1", "C2", "D3", "A4", "C4", "D5"]
+    },
+    "elevations": {
+      "A1": 0.62,
+      "B1": 0.62,
+      "C1": 0.62,
+      "D1": 0.62,
+      "E1": 0.7,
+      "A2": 0.5,
+      "B2": 0.5,
+      "C2": 0.5,
+      "D2": 0.5,
+      "E2": 0.54,
+      "A3": 0.38,
+      "B3": 0.38,
+      "C3": 0.38,
+      "D3": 0.38,
+      "E3": 0.38,
+      "A4": 0.28,
+      "B4": 0.28,
+      "C4": 0.28,
+      "D4": 0.28,
+      "E4": 0.28
+    },
+    "roads": [
+      ["arterial", ["B5", "A5", "A4", "A3", "A2", "A1"], 3, true, ["B5", "A2"]],
+      ["arterial", ["C1", "C2", "C3", "C4", "C5", "B5"], 3, true, ["C1", "B5"]],
+      ["arterial", ["B5", "C5", "D5", "D4", "E3", "E2", "E1"], 3, true, ["B5", "E3"]]
+    ],
+    "crossings": [
+      ["ch03-cutoff", "path", "C3", "D3", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch03-shelf-ramp", "ramp", "E2", "E1", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-04": {
+    "seed": 37704,
+    "theme": "megacity",
+    "forceNight": true,
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "receding_city",
+      "east": "offstage_road",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        { "id": "undercity-upper-road", "name": "Upper Road", "edge": "east", "anchorCoord": "E5", "widthTiles": 3 }
+      ]
+    },
+    "spawn": "B4",
+    "surfaces": {
+      "street": ["A1", "B2", "D2", "A3", "B3", "E3", "D4", "B5", "C5", "E5"],
+      "dirt": ["E1", "A4", "E4", "A5"]
+    },
+    "elevations": {
+      "A1": 0.44,
+      "B1": 0.44,
+      "C1": 0.44,
+      "D1": 0.44,
+      "E1": 0.44,
+      "A2": 0.34,
+      "B2": 0.34,
+      "C2": 0.34,
+      "D2": 0.34,
+      "E2": 0.34,
+      "A3": 0.3,
+      "B3": 0.3,
+      "C3": 0.3,
+      "D3": 0.3,
+      "E3": 0.3,
+      "A4": 0.26,
+      "B4": 0.26,
+      "C4": 0.26,
+      "D4": 0.26,
+      "E4": 0.26,
+      "A5": 0.26,
+      "B5": 0.26,
+      "C5": 0.26,
+      "D5": 0.26,
+      "E5": 0.34
+    },
+    "roads": [
+      ["arterial", ["B4", "C4", "C3", "C2", "C1"], 3, true, ["B4", "C1"]],
+      ["arterial", ["B4", "A4", "A3", "A2", "A1", "B1", "C1"], 3, true, ["B4", "A1"]],
+      ["arterial", ["C4", "D5", "E5", "E4", "E3", "E2", "E1", "D1", "C1"], 3, true, ["E5"]]
+    ],
+    "crossings": [
+      ["ch04-wool-portal", "portal", "B2", "C2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch04-bottle-portal", "portal", "D2", "C2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch04-union-lift", "alley", "B1", "C1", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-05": {
+    "seed": 37805,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "water",
+      "east": "water",
+      "west": "slopes",
+      "waterElevation": -0.35,
+      "slopeElevation": 1.15,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "B5",
+    "surfaces": {
+      "dirt": ["A1", "B1", "D1", "E1", "A2", "A3", "B3", "D3", "D4", "A5"],
+      "street": ["C1", "C2", "A4", "C5"],
+      "shallow_water": ["E3", "E4", "E5"]
+    },
+    "elevations": {
+      "A1": 0.44,
+      "B1": 0.42,
+      "C1": 0.42,
+      "D1": 0.44,
+      "E1": 0.42,
+      "A2": 0.36,
+      "B2": 0.34,
+      "C2": 0.34,
+      "D2": 0.34,
+      "E2": 0.34,
+      "A3": 0.3,
+      "B3": 0.3,
+      "C3": 0.32,
+      "D3": 0.3,
+      "E3": 0.14,
+      "A4": 0.28,
+      "B4": 0.28,
+      "C4": 0.28,
+      "D4": 0.28,
+      "E4": 0.14,
+      "A5": 0.26,
+      "B5": 0.26,
+      "C5": 0.26,
+      "D5": 0.26,
+      "E5": 0.14
+    },
+    "roads": [
+      ["arterial", ["B5", "A4", "A3", "A2", "B2", "C2", "D2", "D3", "C3"], 3, true, ["B5", "C3"]],
+      ["arterial", ["B5", "C5", "C4", "D4", "E4", "E5"], 3, true, ["B5", "C5"]],
+      ["arterial", ["A1", "B1", "C1", "C2", "D1", "E1"], 3, true, ["C1"]]
+    ],
+    "crossings": [
+      ["ch05-north-molt-cut", "span", "C1", "C2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch05-east-hedge-cut", "alley", "D2", "E2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch05-reed-ferry", "ford", "D4", "E4", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-06": {
+    "seed": 37906,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "slopes",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.35,
+      "slopeElevation": 1.2,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "B5",
+    "surfaces": {
+      "shallow_water": ["B1", "E1", "B2", "E2", "B4"],
+      "street": ["C1", "D3", "A4", "E4"],
+      "dirt": ["A2", "A3", "C3", "E3", "C4", "A5", "C5", "D5"]
+    },
+    "elevations": {
+      "A1": 0.36,
+      "B1": 0.16,
+      "C1": 0.32,
+      "D1": 0.32,
+      "E1": 0.14,
+      "A2": 0.34,
+      "B2": 0.16,
+      "C2": 0.32,
+      "D2": 0.3,
+      "E2": 0.14,
+      "A3": 0.32,
+      "B3": 0.3,
+      "C3": 0.28,
+      "D3": 0.3,
+      "E3": 0.36,
+      "A4": 0.28,
+      "B4": 0.16,
+      "C4": 0.28,
+      "D4": 0.32,
+      "E4": 0.42,
+      "A5": 0.26,
+      "B5": 0.26,
+      "C5": 0.26,
+      "D5": 0.28,
+      "E5": 0.56
+    },
+    "crossings": [
+      ["ch06-blue-channel", "ford", "B4", "C4", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch06-red-channel", "ford", "A2", "B2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch06-auction-shutter", "alley", "D1", "D2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch06-sluice-ramp", "ramp", "E4", "E5", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-07": {
+    "seed": 38007,
+    "theme": "acid_marsh",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.3,
+      "slopeElevation": 1.25,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C5",
+    "surfaces": {
+      "shallow_water": ["A1", "B4"],
+      "street": ["B1", "C1", "D1"],
+      "dirt": ["A2", "B2", "E2", "A3", "B3", "C3", "D3", "E3", "A5"]
+    },
+    "elevations": {
+      "A1": 0.22,
+      "B1": 0.44,
+      "C1": 0.46,
+      "D1": 0.44,
+      "E1": 0.44,
+      "A2": 0.34,
+      "B2": 0.34,
+      "C2": 0.36,
+      "D2": 0.36,
+      "E2": 0.36,
+      "A3": 0.3,
+      "B3": 0.3,
+      "C3": 0.3,
+      "D3": 0.3,
+      "E3": 0.3,
+      "A4": 0.28,
+      "B4": 0.2,
+      "C4": 0.28,
+      "D4": 0.28,
+      "E4": 0.28,
+      "A5": 0.26,
+      "B5": 0.26,
+      "C5": 0.26,
+      "D5": 0.26,
+      "E5": 0.26
+    },
+    "roads": [
+      ["arterial", ["A1", "B1", "C1", "D1", "E1"], 3, true, ["B1", "D1"]],
+      ["arterial", ["A3", "B3", "C3", "D3", "E3"], 3, true, ["C3"]],
+      ["arterial", ["A4", "A5", "B5", "C5", "D5", "E5", "E4"], 3, true, ["A4", "C5", "E4"]]
+    ],
+    "crossings": [
+      ["ch07-west-stairs", "ramp", "A4", "A2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch07-east-stairs", "ramp", "E4", "E2", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch07-central-twig", "path", "B3", "C3", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-08": {
+    "seed": 38108,
+    "theme": "voltaic_caldera",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 1.5,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        { "id": "deep-mine-mouth", "name": "Deep Mine Entrance", "edge": "south", "anchorCoord": "C5", "widthTiles": 4 }
+      ]
+    },
+    "spawn": "C5",
+    "surfaces": {
+      "dirt": ["A1", "E1", "A2", "C2", "D2", "B3", "D3", "B5", "D5"],
+      "shallow_water": ["B1", "B2"],
+      "street": ["D1", "E2", "A3", "C3", "E3", "A4", "C4", "E4", "A5", "E5"]
+    },
+    "elevations": {
+      "A1": 0.72,
+      "B1": 0.56,
+      "C1": 0.68,
+      "D1": 0.68,
+      "E1": 0.72,
+      "A2": 0.6,
+      "B2": 0.48,
+      "C2": 0.58,
+      "D2": 0.56,
+      "E2": 0.6,
+      "A3": 0.46,
+      "B3": 0.48,
+      "C3": 0.44,
+      "D3": 0.44,
+      "E3": 0.46,
+      "A4": 0.34,
+      "B4": 0.42,
+      "C4": 0.34,
+      "D4": 0.42,
+      "E4": 0.34,
+      "A5": 0.28,
+      "B5": 0.28,
+      "C5": 0.28,
+      "D5": 0.28,
+      "E5": 0.28
+    },
+    "crossings": [
+      ["ch08-west-brace", "portal", "A3", "A4", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch08-east-brace", "portal", "E3", "E4", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch08-tar-seam", "path", "D2", "E3", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "chitin-09": {
+    "seed": 38209,
+    "theme": "megacity",
+    "forceNight": true,
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 1.4,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "glassbone-baths-plate",
+          "name": "Baths Changing Room (04:10)",
+          "edge": "west",
+          "anchorCoord": "A3",
+          "widthTiles": 3
+        },
+        {
+          "id": "rustborn-mine-ramp",
+          "name": "Mine Ramp to Dawn (04:31)",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "widthTiles": 3
+        }
+      ]
+    },
+    "spawn": "A4",
+    "surfaces": {
+      "shallow_water": ["B1", "D2"],
+      "dirt": ["D1", "B2"],
+      "street": ["E1", "C2", "E2", "C3", "D3", "E3", "D4", "E4", "C5", "D5", "E5"]
+    },
+    "elevations": {
+      "A1": 0.34,
+      "B1": 0.2,
+      "C1": 0.32,
+      "D1": 0.3,
+      "E1": 0.38,
+      "A2": 0.28,
+      "B2": 0.28,
+      "C2": 0.28,
+      "D2": 0.22,
+      "E2": 0.34,
+      "A3": 0.26,
+      "B3": 0.26,
+      "C3": 0.28,
+      "D3": 0.3,
+      "E3": 0.34,
+      "A4": 0.26,
+      "B4": 0.26,
+      "C4": 0.26,
+      "D4": 0.28,
+      "E4": 0.32,
+      "A5": 0.26,
+      "B5": 0.26,
+      "C5": 0.28,
+      "D5": 0.28,
+      "E5": 0.32
+    },
+    "crossings": [
+      ["ch09-narrow-bridge", "bridge", "C3", "D3", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch09-upper-ramp", "ramp", "D3", "E3", 3, { "publicWalkway": true, "state": "intact" }],
+      ["ch09-sump-cut", "ford", "C1", "D2", 3, { "publicWalkway": true, "state": "intact" }]
+    ]
+  },
+  "aurelia-01": {
+    "seed": 38301,
+    "theme": "sunken_harbor",
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "receding_city",
+      "south": "water",
+      "east": "receding_city",
+      "west": "water",
+      "waterElevation": -0.42,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "B5",
+    "surfaces": { "shallow_water": ["A2", "B2", "C3", "A4", "D4"], "street": ["B4", "C4"] },
+    "roads": [
+      ["arterial", ["B5", "B4", "A5"], 3, true, ["B5", "A5"]],
+      ["arterial", ["A5", "B4", "B2", "C2", "C1"], 3, true, ["C2", "C1"]],
+      ["track", ["C4", "D4", "D3", "E3", "E2"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au01-open-water-channel",
+        "ford",
+        "B4",
+        "C3",
+        4,
+        { "publicWalkway": true, "surface": "ford", "allowedClasses": "all" }
+      ],
+      [
+        "au01-floating-quay",
+        "bridge",
+        "B2",
+        "C2",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-02": {
+    "seed": 38402,
+    "theme": "helios_commons",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "water",
+      "east": "receding_city",
+      "west": "receding_city",
+      "waterElevation": -0.3,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C4",
+    "surfaces": { "dirt": ["A4"], "shallow_water": ["A5", "E5"] },
+    "roads": [
+      ["arterial", ["C5", "C4", "C3", "B2", "D2"], 3, true, ["C4", "C3"]],
+      ["arterial", ["A4", "B4", "C4", "D4", "E3", "E2"], 3, true],
+      ["track", ["A3", "B3", "B2"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au02-canal-east",
+        "bridge",
+        "E5",
+        "E4",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      [
+        "au02-creeper-bridge",
+        "bridge",
+        "E2",
+        "E1",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-03": {
+    "seed": 38503,
+    "theme": "vitrix_basin",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "receding_city",
+      "south": "slopes",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.22,
+      "slopeElevation": 0.65,
+      "cityElevation": 0.28,
+      "offstageDestinations": []
+    },
+    "spawn": "C2",
+    "surfaces": { "shallow_water": ["A1", "A2"], "dirt": ["D2", "E3"], "marsh": ["B5"] },
+    "roads": [
+      ["arterial", ["C1", "C2", "C3", "B3", "A4", "C4", "D4", "E4"], 4, true, ["C1", "C3", "E4"]],
+      ["track", ["A1", "A2", "B2", "B3"], 3, true],
+      ["arterial", ["C2", "D2", "D3", "E2", "E4"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au03-trough-gate",
+        "path",
+        "C4",
+        "D4",
+        4,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      [
+        "au03-wash-gantry",
+        "bridge",
+        "A1",
+        "B1",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-04": {
+    "seed": 38604,
+    "theme": "fivefold_estuary",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "receding_city",
+      "south": "water",
+      "east": "offstage_road",
+      "west": "receding_city",
+      "waterElevation": -0.35,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "A1",
+    "surfaces": { "dirt": ["A2", "B5"], "shallow_water": ["C2", "B3", "D3"], "street": ["C4", "E4"] },
+    "roads": [
+      ["arterial", ["A1", "B1", "C1", "D1", "E2", "E3", "E4"], 4, true, ["A1", "E2", "E4"]],
+      ["highway", ["A4", "B4", "C4", "D4", "E4", "E1"], 4, true, ["A4", "C4"]],
+      ["track", ["B5", "C5", "D5", "E5"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au04-pontoon-west",
+        "bridge",
+        "A3",
+        "C3",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      [
+        "au04-pontoon-east",
+        "bridge",
+        "C3",
+        "E3",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      ["au04-tide-stairs", "ramp", "B4", "C5", 3, { "publicWalkway": true, "surface": "ramp", "allowedClasses": "all" }]
+    ]
+  },
+  "aurelia-05": {
+    "seed": 38705,
+    "theme": "pentad_ringline",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "offstage_road",
+      "south": "receding_city",
+      "east": "receding_city",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C4",
+    "surfaces": { "street": ["C1", "C2", "D2"], "dirt": ["A5", "C5"] },
+    "roads": [
+      ["highway", ["C1", "C2", "B4", "C4", "D4"], 4, true, ["C2", "B4", "D4"]],
+      ["arterial", ["C2", "D2", "E2", "D3", "C2"], 4, true],
+      ["arterial", ["A3", "B3", "C3", "D3", "E3", "E5", "D5", "B5"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au05-west-lift-ramp",
+        "ramp",
+        "B4",
+        "B5",
+        4,
+        { "publicWalkway": true, "surface": "ramp", "allowedClasses": "all" }
+      ],
+      [
+        "au05-east-lift-ramp",
+        "ramp",
+        "D4",
+        "D5",
+        4,
+        { "publicWalkway": true, "surface": "ramp", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-06": {
+    "seed": 38806,
+    "theme": "terrace_mesa",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "receding_city",
+      "east": "offstage_road",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.68,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C5",
+    "surfaces": { "street": ["A2"], "dirt": ["E4", "B5"] },
+    "elevations": { "C1": 0.56, "D1": 0.56, "E1": 0.56, "A3": 0.42, "C3": 0.42, "B4": 0.28, "C4": 0.28 },
+    "roads": [
+      ["arterial", ["E5", "D5", "C5", "D4", "C4", "B4"], 4, true, ["C5", "C4"]],
+      ["arterial", ["C4", "C3", "C2", "C1", "D1", "E1"], 4, true, ["C3", "C1"]],
+      ["track", ["B4", "A4", "A3", "A2", "B1", "C1"], 3, true, ["A3", "A2"]]
+    ],
+    "crossings": [
+      [
+        "au06-long-stairs-ramp",
+        "ramp",
+        "C3",
+        "C2",
+        4,
+        { "publicWalkway": true, "surface": "ramp", "allowedClasses": "all" }
+      ],
+      [
+        "au06-depot-shade-lane",
+        "path",
+        "E1",
+        "E2",
+        3,
+        { "publicWalkway": true, "surface": "dirt", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-07": {
+    "seed": 38907,
+    "theme": "helios_commons",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "water",
+      "east": "water",
+      "west": "receding_city",
+      "waterElevation": -0.32,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "C5",
+    "surfaces": { "dirt": ["B1", "A3"], "shallow_water": ["A5", "E5"] },
+    "roads": [
+      ["arterial", ["C5", "C4", "C3", "D3", "E3"], 4, true, ["C5", "C3", "E3"]],
+      ["arterial", ["C5", "B5", "A4", "A3", "A2", "A1", "B1", "C1"], 4, true, ["A2", "B1"]],
+      ["arterial", ["B4", "C4", "D4", "D3", "D2", "E2"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au07-wheel-door",
+        "path",
+        "C4",
+        "C3",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      ["au07-north-steps", "ramp", "C2", "C3", 4, { "publicWalkway": true, "surface": "ramp", "allowedClasses": "all" }]
+    ]
+  },
+  "aurelia-08": {
+    "seed": 39008,
+    "theme": "spire_causeway",
+    "outerWorld": {
+      "defaultStyle": "receding_city",
+      "north": "receding_city",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "receding_city",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.45,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "A4",
+    "surfaces": { "dirt": ["A3", "A5"], "street": ["B4", "C4", "E4"] },
+    "elevations": { "C1": 0.56, "B2": 0.44, "C2": 0.44, "E2": 0.28, "E3": 0.44 },
+    "roads": [
+      ["arterial", ["A4", "B4", "C4", "D4", "E4", "E2"], 4, true, ["A4", "C4", "E2"]],
+      ["arterial", ["B3", "B2", "B1", "C1", "C2", "D3", "E3"], 3, true, ["B3", "C2"]],
+      ["track", ["A5", "B5", "C5", "D5", "E5", "E4"], 3, true]
+    ],
+    "crossings": [
+      [
+        "au08-school-stair-fallback",
+        "bridge",
+        "B2",
+        "C2",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      [
+        "au08-annex-lift-walk",
+        "bridge",
+        "D4",
+        "D3",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "aurelia-09": {
+    "seed": 39109,
+    "theme": "sunken_harbor",
+    "neonRain": true,
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "receding_city",
+      "south": "water",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "waterElevation": -0.42,
+      "slopeElevation": 0.55,
+      "cityElevation": 0.24,
+      "offstageDestinations": []
+    },
+    "spawn": "D5",
+    "surfaces": { "street": ["A3", "E4"], "shallow_water": ["C3", "C4", "B5"], "dirt": ["C5", "E5"] },
+    "crossings": [
+      [
+        "au09-pontoon-wall-1",
+        "bridge",
+        "C5",
+        "B4",
+        3,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ],
+      [
+        "au09-dome-overlap-span",
+        "bridge",
+        "B3",
+        "A4",
+        4,
+        { "publicWalkway": true, "surface": "concrete", "allowedClasses": "all" }
+      ]
+    ]
+  },
+  "rustborn-01": {
+    "seed": 39201,
+    "theme": "rustbasin",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "offstage_road",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb01-nine-cut",
+          "name": "Number Nine Tram Cut",
+          "edge": "north",
+          "anchorCoord": "E1",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb01-diner-road",
+          "name": "South Highway to Diner",
+          "edge": "south",
+          "anchorCoord": "B5",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A4",
+    "surfaces": {
+      "dirt": ["A1", "B3", "E4", "C5"],
+      "street": ["B1", "C1", "D1", "E1", "B2", "D2", "A3", "D3", "B4", "C4", "D4", "B5", "D5"],
+      "shallow_water": ["A2", "E2", "E5"],
+      "seep": ["C3"]
+    },
+    "elevations": { "A1": 0.62, "E1": 0.42, "C3": 0.02 },
+    "roads": [
+      ["arterial", ["A4", "B4", "C4", "D4"], 4, true, ["A4", "D4"]],
+      ["arterial", ["A4", "A3", "A2", "B1", "C1", "D1", "E1"], 4, true, ["A4", "D1"]],
+      ["arterial", ["A3", "B3", "D3", "D2", "D1"], 4, true, ["D2", "D1"]],
+      ["track", ["A4", "B5", "C5", "D5"], 3, true, ["D5"]]
+    ],
+    "crossings": [
+      ["rb01-west-ford", "ford", "A3", "A2", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb01-east-bridge", "bridge", "D3", "D2", 4, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-02": {
+    "seed": 39302,
+    "theme": "nomad_badlands",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb02-west-entrance",
+          "name": "Tourist Highway Entrance",
+          "edge": "west",
+          "anchorCoord": "A2",
+          "widthTiles": 4
+        },
+        { "id": "rb02-east-gate", "name": "East Toll Exit", "edge": "east", "anchorCoord": "E4", "widthTiles": 4 }
+      ]
+    },
+    "spawn": "B4",
+    "surfaces": {
+      "dirt": ["A1", "C1", "D1", "D3", "A5", "B5"],
+      "street": ["E1", "A2", "B2", "C2", "E2", "E3", "A4", "D4", "E4", "C5", "D5"],
+      "cliff": ["C3"]
+    },
+    "elevations": { "A1": 0.56, "B1": 0.52, "C1": 0.52, "C3": 1.45 },
+    "roads": [
+      ["arterial", ["A2", "B2", "C2", "D2", "E2", "E3", "E4"], 4, true, ["A2", "E4"]],
+      ["arterial", ["A2", "A3", "A4", "B4", "C4", "D4", "E4"], 4, true, ["B4", "E4"]],
+      ["arterial", ["B2", "B3", "B4", "C5", "D5", "E5"], 4, true, ["D5"]],
+      ["track", ["B2", "B1", "C1"], 3, true, ["B1"]]
+    ],
+    "crossings": [
+      ["rb02-souvenir-seam", "path", "B4", "C4", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb02-ore-approach", "ramp", "C4", "D3", 4, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-03": {
+    "seed": 39403,
+    "theme": "bridgehead",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "offstage_road",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb03-foundry-north",
+          "name": "Foundry Bridgehead Approach",
+          "edge": "north",
+          "anchorCoord": "D1",
+          "widthTiles": 4
+        },
+        { "id": "rb03-private-exit", "name": "Buyer South Gate", "edge": "south", "anchorCoord": "C5", "widthTiles": 4 }
+      ]
+    },
+    "spawn": "B5",
+    "surfaces": {
+      "street": ["A1", "B1", "D1", "B2", "A3", "C3", "C4", "E4", "C5", "D5", "E5"],
+      "shallow_water": ["E1", "A2"],
+      "dirt": ["E2", "E3", "A4", "D4"]
+    },
+    "roads": [
+      ["arterial", ["B5", "B4", "C4", "D4", "D5", "C5"], 4, true, ["B5", "C4"]],
+      ["arterial", ["A5", "A4", "A3", "A2", "B2", "B3", "C4"], 4, true, ["A3", "B3"]],
+      ["arterial", ["B1", "C1", "D1", "D2", "C2", "C3", "C4"], 4, true, ["C1", "D2"]]
+    ],
+    "crossings": [
+      ["rb03-river-drop-ramp", "ford", "A3", "A2", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb03-cart-bridge", "bridge", "B2", "B1", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb03-footbridge", "bridge", "D2", "D1", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-04": {
+    "seed": 39504,
+    "theme": "grand_causeway",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "receding_city",
+      "east": "offstage_road",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb04-free-exit",
+          "name": "East Free-Span Highway",
+          "edge": "east",
+          "anchorCoord": "E1",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb04-upper-pier",
+          "name": "Aurelia Upper Inspection Pier",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A4",
+    "surfaces": {
+      "street": ["A1", "B1", "C1", "D1", "E1", "A2", "B2", "D2", "E2", "B3", "C3", "D3", "E3", "D4", "D5"],
+      "shallow_water": ["C2", "C4", "C5"],
+      "dirt": ["A5", "B5"]
+    },
+    "elevations": { "A1": 0.48, "B1": 0.48, "E1": 0.44, "B4": 0.42, "C5": 0.05 },
+    "roads": [
+      ["arterial", ["A3", "B3", "C3", "D3", "E3", "E2", "E1"], 4, true, ["A3", "E1"]],
+      ["arterial", ["A4", "B4", "B5", "C5", "D5", "D4", "D3"], 4, true, ["A4", "D4"]],
+      ["track", ["A2", "B1", "C1", "D1", "E1"], 3, true, ["B1"]]
+    ],
+    "crossings": [
+      ["rb04-free-span-west", "span", "B3", "C3", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb04-free-span-east", "span", "C3", "D3", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb04-tidal-detour", "ford", "B5", "C5", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb04-bridge-wheel-spur", "path", "D4", "D3", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-05": {
+    "seed": 39605,
+    "theme": "caravan_wastes",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "offstage_road",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb05-toll-riders-exit",
+          "name": "Toll Riders Impound Road",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 4
+        },
+        { "id": "rb05-far-oasis", "name": "East Oasis Highway", "edge": "east", "anchorCoord": "E2", "widthTiles": 4 }
+      ]
+    },
+    "spawn": "A3",
+    "surfaces": {
+      "street": ["A1", "B1", "A2", "C2", "B3", "C3", "D3", "C5"],
+      "dirt": ["D1", "E1", "B2", "D2", "A4", "D4", "E4", "A5", "D5"],
+      "marsh": ["B4"],
+      "shallow_water": ["C4"]
+    },
+    "elevations": { "B1": 0.44, "C1": 0.44, "E1": 0.48, "B4": 0.14, "C4": 0.05 },
+    "crossings": [
+      ["rb05-wind-notch-claims", "path", "A2", "B1", 3, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb05-cliff-underpass", "path", "C1", "C2", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-06": {
+    "seed": 39706,
+    "theme": "terrace_mesa",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "slopes",
+      "east": "offstage_road",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb06-caravan-east",
+          "name": "East Caravan Road",
+          "edge": "east",
+          "anchorCoord": "E3",
+          "widthTiles": 4
+        },
+        { "id": "rb06-school-exit", "name": "Valley School Exit", "edge": "west", "anchorCoord": "A5", "widthTiles": 4 }
+      ]
+    },
+    "spawn": "E3",
+    "surfaces": {
+      "dirt": ["A1", "D1", "B3", "A4", "C4", "E4", "E5"],
+      "street": ["B1", "E1", "A2", "B2", "C2", "D2", "D3", "B4", "D4", "A5", "B5", "D5"]
+    },
+    "elevations": {
+      "A1": 0.56,
+      "B1": 0.54,
+      "C1": 0.54,
+      "D1": 0.54,
+      "E1": 0.54,
+      "A2": 0.44,
+      "B2": 0.44,
+      "C2": 0.44,
+      "D2": 0.44,
+      "E2": 0.44,
+      "A3": 0.34,
+      "B3": 0.36,
+      "C3": 0.34,
+      "D3": 0.34,
+      "E3": 0.34
+    },
+    "roads": [
+      ["arterial", ["E3", "D3", "C3", "C2", "C1"], 4, true, ["E3", "C3", "C1"]],
+      ["arterial", ["C3", "B3", "A3", "A2", "B2", "C2"], 4, true, ["A3", "B2"]],
+      ["arterial", ["E3", "D4", "D5", "C5", "B5", "A5", "A4", "B4", "C3"], 4, true, ["B5", "C5"]],
+      ["arterial", ["E1", "D1", "C1", "B1", "A1"], 4, true, ["C1"]]
+    ],
+    "crossings": [
+      ["rb06-sun-disconnect-spur", "ramp", "C3", "B4", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb06-valley-chalk-ramp", "ramp", "D4", "D5", 4, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-07": {
+    "seed": 39807,
+    "theme": "fivefold_estuary",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "offstage_road",
+      "east": "water",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb07-citadel-causeway",
+          "name": "Southwest Highway Entry",
+          "edge": "south",
+          "anchorCoord": "A5",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb07-toll-fleet-channel",
+          "name": "East Estuary Toll Channel",
+          "edge": "east",
+          "anchorCoord": "E4",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "A5",
+    "surfaces": {
+      "shallow_water": ["B1", "C5"],
+      "street": ["C1", "A2", "B2", "C2", "D2", "E2", "B3", "B4", "D4", "E4", "B5", "D5"],
+      "dirt": ["E1", "A3", "E3", "A4", "C4"]
+    },
+    "elevations": { "C1": 0.34, "C2": 0.34 },
+    "roads": [
+      ["arterial", ["A5", "B5", "B4", "C4", "C3"], 4, true, ["A5", "B5", "C3"]],
+      ["arterial", ["C3", "B3", "B2", "A2", "A1"], 4, true, ["A2", "C3"]],
+      ["arterial", ["C3", "C2", "C1", "D1"], 4, true, ["C1", "C3"]],
+      ["arterial", ["C3", "D3", "D2", "E2", "E1"], 4, true, ["E2", "C3"]],
+      ["arterial", ["C3", "D4", "D5", "E5", "E4"], 4, true, ["D5", "C3"]]
+    ],
+    "crossings": [
+      ["rb07-mud-bridge", "bridge", "B4", "C3", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb07-rope-bridge", "bridge", "B2", "A2", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb07-high-bridge", "bridge", "C2", "C1", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb07-rail-bridge", "bridge", "D2", "E2", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb07-glass-bridge", "bridge", "D4", "D5", 4, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-08": {
+    "seed": 39908,
+    "theme": "canyon_pentad",
+    "outerWorld": {
+      "defaultStyle": "slopes",
+      "north": "slopes",
+      "south": "receding_city",
+      "east": "slopes",
+      "west": "slopes",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb08-school-tunnel",
+          "name": "Northwest School Tunnel",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb08-mine-door",
+          "name": "Mine Retaining Wall Gate",
+          "edge": "east",
+          "anchorCoord": "E1",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "B4",
+    "surfaces": {
+      "street": ["A1", "B1", "D1", "B2", "C2", "D2", "E2", "A3", "B3", "C3", "D3", "C4", "B5", "C5"],
+      "dirt": ["C1", "E3", "A4", "D4", "A5"]
+    },
+    "elevations": {
+      "A1": 0.64,
+      "B1": 0.6,
+      "C1": 0.62,
+      "D1": 0.64,
+      "E1": 0.66,
+      "A2": 0.5,
+      "B2": 0.5,
+      "C2": 0.5,
+      "D2": 0.52,
+      "E2": 0.54,
+      "A3": 0.36,
+      "B3": 0.36,
+      "C3": 0.36,
+      "D3": 0.4,
+      "E3": 0.42
+    },
+    "roads": [
+      ["arterial", ["A1", "B1", "B2", "C2", "C3", "C4", "C5", "D5"], 4, true, ["A1", "C3", "C5"]],
+      ["arterial", ["C3", "D3", "D2", "D1", "E1"], 4, true, ["C3", "D2", "E1"]],
+      ["arterial", ["B4", "B3", "C2", "B1"], 4, true, ["B4", "B3"]],
+      ["arterial", ["B4", "B5", "C5", "C4", "C3"], 4, true, ["B5"]]
+    ],
+    "crossings": [
+      ["rb08-cheap-lane-bulwark", "path", "C3", "C4", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb08-steep-cut-ramp", "ramp", "B3", "C2", 3, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  },
+  "rustborn-09": {
+    "seed": 40009,
+    "theme": "sunken_harbor",
+    "outerWorld": {
+      "defaultStyle": "water",
+      "north": "water",
+      "south": "slopes",
+      "east": "slopes",
+      "west": "water",
+      "waterElevation": -0.18,
+      "slopeElevation": 0.72,
+      "cityElevation": 0.24,
+      "offstageDestinations": [
+        {
+          "id": "rb09-tide-plate-inlet",
+          "name": "Aurelia Tide Plate Inlet",
+          "edge": "north",
+          "anchorCoord": "A1",
+          "widthTiles": 4
+        },
+        {
+          "id": "rb09-collector-exit",
+          "name": "Collector Camp High Gate Exit",
+          "edge": "east",
+          "anchorCoord": "E2",
+          "widthTiles": 4
+        }
+      ]
+    },
+    "spawn": "E4",
+    "surfaces": {
+      "street": ["A1", "B1", "C1", "D1", "B2", "D2", "B3", "C3", "D3", "E3", "B4", "C4", "A5", "B5"],
+      "shallow_water": ["A2", "A4"],
+      "deep_water": ["A3"],
+      "dirt": ["C5", "D5", "E5"]
+    },
+    "elevations": {
+      "C1": 0.36,
+      "D1": 0.36,
+      "E1": 0.48,
+      "C2": 0.36,
+      "D2": 0.36,
+      "A3": -0.25,
+      "C3": 0.36,
+      "D3": 0.36,
+      "E3": 0.48,
+      "A4": 0.06,
+      "D4": 0.36,
+      "E4": 0.5,
+      "D5": 0.5,
+      "E5": 0.5
+    },
+    "roads": [
+      ["arterial", ["A5", "B5", "B4", "C4", "C3", "D2", "D1", "C1", "B1", "A1"], 4, true, ["A5", "C3", "A1"]],
+      ["arterial", ["E4", "E3", "D3", "C2", "C3"], 4, true, ["E4", "C2"]],
+      ["arterial", ["D1", "E1", "E2", "E3", "E4"], 4, true, ["E1", "E2"]],
+      ["track", ["A5", "A4", "B4"], 3, true, ["B4"]]
+    ],
+    "crossings": [
+      ["rb09-passing-bay-recess", "path", "C4", "C3", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb09-high-gate-booth", "portal", "C1", "B1", 4, { "publicWalkway": true, "allowedClasses": "all" }],
+      ["rb09-wet-edge-causeway", "ford", "A5", "A4", 4, { "publicWalkway": true, "allowedClasses": "all" }]
+    ]
+  }
+}

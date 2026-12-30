@@ -50,22 +50,30 @@ function fixture() {
     stopped: string[] = [],
     ducked: boolean[] = [];
   const calls: string[] = [];
+  const routes: string[] = [];
+  const outputs: unknown[] = [];
+  const rates: number[] = [];
+  const radio = {};
   const ctx = {
     currentTime: 0,
     state: 'running',
     decodeAudioData: async (bytes: ArrayBuffer) => new TextDecoder().decode(bytes),
     createGain: () => ({
       gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} },
-      connect() {},
+      connect(to: unknown) {
+        outputs.push(to);
+      },
       disconnect() {},
     }),
     createBufferSource: () => ({
       buffer: '',
+      playbackRate: { value: 1 },
       context: ctx,
       connect() {},
       disconnect() {},
       start() {
         started.push(this.buffer);
+        rates.push(this.playbackRate.value);
       },
       stop() {
         stopped.push(this.buffer);
@@ -78,6 +86,10 @@ function fixture() {
     muted: false,
     legendVoiceEnabled: true,
     voiceGain: {},
+    factionVoiceOutput(faction: string) {
+      routes.push(faction);
+      return { context: ctx, bus: radio, playbackRate: 0.91 };
+    },
     sfxGain: {},
     setVoiceDucking(on: boolean) {
       ducked.push(on);
@@ -91,12 +103,16 @@ function fixture() {
     calls.push(id);
     return new Response(id);
   };
-  const frame = async (time: number, selected = true, enabled = true) => {
-    audio.sync(legend, selected, enabled, time);
+  const frame = async (time: number, selected = true, enabled = true, inMission = false) => {
+    audio.sync(legend, selected, enabled, time, inMission);
     await new Promise((resolve) => setTimeout(resolve, 0));
   };
   return {
     started,
+    routes,
+    outputs,
+    radio,
+    rates,
     stopped,
     ducked,
     calls,
@@ -109,6 +125,45 @@ function fixture() {
     },
   };
 }
+
+test('campaign guests transmit through their own faction vocoder and keep ability effects off the radio', async () => {
+  for (const faction of Object.keys(actors) as Legend['faction'][]) {
+    const f = fixture();
+    try {
+      f.legend.faction = faction;
+      await f.frame(0, true, true, true);
+      assert.deepEqual(f.routes, [faction]);
+      assert.equal(f.outputs[0], f.radio);
+      assert.deepEqual(f.rates, [0.91]);
+      f.legend.ready[0] = 60;
+      await f.frame(1, false, true, true);
+      assert.equal(f.outputs[1], f.mixer.sfxGain);
+      assert.equal(f.rates[1], 1);
+      assert.deepEqual(f.routes, [faction]);
+      f.audio.reset();
+      await f.frame(25);
+      assert.equal(f.outputs.at(-1), f.mixer.voiceGain);
+      assert.equal(f.rates.at(-1), 1);
+      assert.deepEqual(f.routes, [faction]);
+    } finally {
+      f.close();
+    }
+  }
+});
+
+test('a late guest selection can be retried without spending the selection cooldown', async () => {
+  const f = fixture();
+  try {
+    f.audio.sync(f.legend, true, true, 1, true);
+    f.mixer.ctx.currentTime = 1;
+    await f.frame(2, false, true, true);
+    assert.deepEqual(f.started, []);
+    await f.frame(3, true, true, true);
+    assert.deepEqual(f.started, ['chitin-select']);
+  } finally {
+    f.close();
+  }
+});
 
 test('only confirmed activations play, and loading a hot cooldown or a bound Core stays quiet', async () => {
   const f = fixture();

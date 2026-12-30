@@ -4,6 +4,7 @@
  * Operations: docs/campaign/operations/glassbone/{01..09,home}.md
  */
 
+import { missionSurveys } from '../missionSurveys.js';
 import { createCommandHome, createCommandMission, type CampaignCommandDef } from '../types.js';
 
 export const GLASSBONE_COMMAND: CampaignCommandDef = {
@@ -65,14 +66,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [8, 12],
       location: 'Blackout Megaplex',
       districtTitle: 'Six blocks, one missing',
-      footprint: [55, 75],
-      gridRows: [
-        ['Switching yard', 'Ambulance bay', 'Glass doors', 'Night intake', 'Wards'],
-        ['Power kiosk', 'Ramen sign', 'Old stop', 'Service ramp', 'Roof tanks'],
-        ['Down stairs', 'Trench', 'Trench', 'Hinge deck', 'Rear stair'],
-        ['Low alley', 'Torn lamps', 'Deck ramp', 'Parking', 'Capsule hotel'],
-        ['Candle stall', 'Records booth', 'Dispatch', 'Washhouse', 'Salt alley'],
-      ],
+      ...missionSurveys['glassbone-01'],
       skirmishEchoMapId: 'blackout_megaplex',
       base: ['none', 0, 0, 'Two Refractor Delta-Bikes (yellow packet carrier, blue spare); no production'],
       objectives: [
@@ -126,14 +120,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [16, 21],
       location: 'The hospital steps',
       districtTitle: 'The pink steps',
-      footprint: [75, 90],
-      gridRows: [
-        ['Radiator', 'Cloister', 'Lotus pool', 'Old temple', 'North gate'],
-        ['Dye shop', 'Blind alley', 'Third Eye', 'Bathhouse', 'Cut-price depot'],
-        ['Green cache', 'Blue Dose', 'Pink landing', 'Stair market', 'Belladonna'],
-        ['Cold green', 'Back court', 'Overflow', "Chemist's cross", 'Traffic booth'],
-        ['Pump', 'Siphon bay', 'Arcology', 'Wing rack', 'Found steps'],
-      ],
+      ...missionSurveys['glassbone-02'],
       base: ['yard', 2500, 0, 'Stealth Arcology at C5, loan bike, 550-credit power connection waiver'],
       objectives: [
         [
@@ -193,14 +180,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [21, 28],
       location: 'Quadrant Megaplex',
       districtTitle: 'The revolving sale',
-      footprint: [120, 120],
-      gridRows: [
-        ['Data walk', 'Hospital siding', 'Freight elevator', 'Sale station', 'Scrap exchange'],
-        ['Western relay', 'Blue tiles', 'Gallery', 'White tiles', 'Eastern relay'],
-        ['Copyist', 'Bank', 'Auction floor', 'Customs', 'Yard of ribs'],
-        ['Green vein', 'Ochre tiles', 'Spiral road', 'Green tiles', 'Claim office'],
-        ['Arcology', 'Scrap', 'Pawn salon', 'Southern relay', 'Bus turn'],
-      ],
+      ...missionSurveys['glassbone-03'],
       base: ['working_yard', 3900, 300, 'Working yard, two Shard Skimmers, scrap at B5, cash carrier at D5'],
       objectives: [
         [
@@ -256,14 +236,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [18, 24],
       location: 'Maglev Ringline',
       districtTitle: 'The strip behind the posters',
-      footprint: [125, 70],
-      gridRows: [
-        ['Works', 'Cryo car park', 'Archive annex', 'Punch office', 'Sky post'],
-        ['Scrap', 'Wax press', 'Queue yard', 'Bridge to Records', 'Night bank'],
-        ['Brewery', 'Broken gate', 'Parcel arcade', 'Records', 'North bend'],
-        ['Foliage', 'West gap', 'West office', 'Underpass', 'Fountain'],
-        ['Night crew', 'Conveyor', 'West stop', 'Rail trench', 'Southern stairs'],
-      ],
+      ...missionSurveys['glassbone-04'],
       skirmishEchoMapId: 'maglev_ringline',
       base: ['works', 3300, 760, 'Works, four Shard Skimmers, two Delta-Bikes, unarmed shell carrying Pell'],
       objectives: [
@@ -328,14 +301,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [26, 35],
       location: 'Neon Undercity',
       districtTitle: 'A knot with three loose ends',
-      footprint: [125, 130],
-      gridRows: [
-        ['Rooftop club', 'Ivy arch', 'Nursery call', 'Rain gardens', 'Rear stairs'],
-        ['Freight arch', 'Violet branch', 'Cascade', 'Gold branch', 'Steam clinic'],
-        ['Spare works', 'Plinth', 'Dispatch', 'Pumps', 'Silver branch'],
-        ['Green', 'Ship ramp', 'Scrap', 'Covered dye pits', 'Forgotten chapel'],
-        ['Receiving door', 'Capsule rooms', 'Night diners', 'End of line', 'Customs call'],
-      ],
+      ...missionSurveys['glassbone-05'],
       skirmishEchoMapId: 'neon_undercity',
       base: ['district', 5400, 1300, 'District at C3, two Wraiths, Gyro-Node, two Tripods; annex at A3'],
       objectives: [
@@ -392,14 +358,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [23, 30],
       location: 'Sunken Harbor',
       districtTitle: 'A street under six meters of water',
-      footprint: [140, 125],
-      gridRows: [
-        ['Salt', 'Wind mast', 'Roof chimneys', 'Hotel wall', 'Dry well'],
-        ['Reef', 'Sea lane', 'High sign', 'Hot bath', 'Tile ramp'],
-        ['Dock', 'Car park', 'Submerged tram', 'Shop roofs', 'Night pier'],
-        ['Radio', 'Front gardens', 'Corner shop', 'False terrace', 'Customs boats'],
-        ['Citadel', 'Boat house', 'Baths queue', 'Old main', 'Collector gate'],
-      ],
+      ...missionSurveys['glassbone-06'],
       skirmishEchoMapId: 'sunken_harbor',
       base: ['citadel', 4500, 1200, 'Coastal citadel, two Shard Skimmers, two Tripods, Pells Refraction Dart'],
       objectives: [
@@ -462,14 +421,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [28, 34],
       location: 'Blackout Megaplex',
       districtTitle: 'A railway with a missing city around it',
-      footprint: [155, 145],
-      gridRows: [
-        ['Transmitter', 'High signal', 'Empty high street', 'Memorial', 'Tower park'],
-        ['Through line', 'Arches', 'Wash siding', 'North stair', 'East signal'],
-        ['Empty lot', 'Film club', 'Turntable', 'Straight road', 'Tram hotel'],
-        ['Rear lane', 'South signal', 'Understudy', 'Empty terrace', 'Milk Street'],
-        ['Scrap park', 'Citadel', 'Green', 'Hangars', 'Company yard'],
-      ],
+      ...missionSurveys['glassbone-07'],
       skirmishEchoMapId: 'blackout_megaplex',
       usesAirlift: true,
       base: [
@@ -533,14 +485,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [16, 23],
       location: 'The public baths',
       districtTitle: 'The steps in the shape of an ear',
-      footprint: [85, 80],
-      gridRows: [
-        ['Outer apron', 'Palm court', 'High board', 'Staff court', 'Storm shore'],
-        ['Private baths', 'First light', 'Tile passage', 'Second light', 'Shoe lockers'],
-        ['Back corridor', 'Mirror', 'Freight office', 'Service desk', 'Drain'],
-        ['Treatment ward', 'Last light', 'Low landing', 'Third light', 'Open windows'],
-        ['Sea', 'Damaged court', 'Mud', 'Pier steps', 'Towel deck'],
-      ],
+      ...missionSurveys['glassbone-08'],
       usesAirlift: true,
       base: ['none', 0, 0, 'Base-free descent detachment: two Gyro-Nodes, Pell, Veil Manta airlift reserves'],
       objectives: [
@@ -599,14 +544,7 @@ export const GLASSBONE_COMMAND: CampaignCommandDef = {
       durationMinutes: [25, 32],
       location: 'The quarry changing rooms',
       districtTitle: 'The comb',
-      footprint: [145, 95],
-      gridRows: [
-        ['Surface yard', 'Solar awning', 'Receiver port', 'Red freight', 'Service rim'],
-        ['Lockers', 'Laundry court', 'Rail court', 'Dryers', 'Air intake'],
-        ['Stair', 'Back of one', 'Back of two', 'Back of three', 'Kettle stairs'],
-        ['Freight desk', 'Linen hall', 'Baskets', 'Last hooks', 'Filter plate'],
-        ['Water glass', 'Low bath', 'Breach', 'Foul water', 'Mine lip'],
-      ],
+      ...missionSurveys['glassbone-09'],
       base: [
         'citadel_t4',
         6100,

@@ -32,9 +32,7 @@ import {
 } from '../src/game/campaign/knowledgeGate.js';
 import { CAMPAIGN_BROADCAST_ORDER, CAMPAIGN_COMMAND_ORDER } from '../src/game/campaign/types.js';
 import {
-  BCP47_SPEECH_LANG,
   CAMPAIGN_TIMED_ACTION_KINDS,
-  SUPPORTED_LOCALES,
   auditCampaignLocaleLayoutBudgets,
   auditOfflineCampaignReadability,
   buildLocalizedBroadcastTranscript,
@@ -47,15 +45,19 @@ import {
   getLocalizedLastLiftOptionCopy,
   getLocalizedMissionCopy,
   getLocalizedVoiceMediumBadge,
-  initI18n,
   loadCampaignLocaleCatalog,
-  loadLocaleCatalog,
   projectLocalizedGatedCaptions,
   resolveLocalizedCampaignVoicePlayback,
   scanCampaignCatalogForLeaks,
+  verifyVoiceFeedTranscriptIntegrity,
+} from '../src/i18n/campaignArchive.js';
+import {
+  BCP47_SPEECH_LANG,
+  SUPPORTED_LOCALES,
+  initI18n,
+  loadLocaleCatalog,
   setLocaleForTest,
   t,
-  verifyVoiceFeedTranscriptIntegrity,
   type MessageCatalog,
   type SupportedLocale,
 } from '../src/i18n/index.js';
@@ -79,7 +81,7 @@ function readDiskCampaignJson(locale: SupportedLocale): Record<string, string> {
 // with 100% key/placeholder parity and genuine non-English translations.
 // ---------------------------------------------------------------------------
 
-test('#409 Check 1: all 8 locales ship sorted campaign.json with 100% key, placeholder, and catalog coverage parity', async () => {
+test('#409 Check 1: all 8 locales keep separate sorted archive catalogs with 100% key, placeholder, and catalog coverage parity', async () => {
   assert.equal(SUPPORTED_LOCALES.length, 8);
   const enDisk = readDiskCampaignJson('en');
   const enKeys = Object.keys(enDisk);
@@ -127,7 +129,7 @@ test('#409 Check 1: all 8 locales ship sorted campaign.json with 100% key, place
     const mergedCat = await loadLocaleCatalog(loc);
     for (const k of enKeys) {
       assert.equal(campaignCat[k], disk[k], `${loc}: loadCampaignLocaleCatalog mismatch for ${k}`);
-      assert.equal(mergedCat[k], disk[k], `${loc}: merged loadLocaleCatalog missing/mismatched ${k}`);
+      assert.ok(!Object.hasOwn(mergedCat, k), `${loc}: archived transcript leaked into live catalog ${k}`);
       assert.ok(disk[k].trim().length > 0, `${loc}:${k} must be non-empty`);
       assert.deepEqual(
         extractPlaceholders(disk[k]),
@@ -220,9 +222,10 @@ test('#409 Check 1: all 8 locales ship sorted campaign.json with 100% key, place
   // Verify active i18n lookup works cleanly including qps pseudo-locale
   try {
     await setLocaleForTest('ja');
-    assert.equal(t('campaign.lastLift.title'), '最後の上昇');
+    assert.equal(t('dw.I1.title'), '出勤打刻');
+    assert.equal(t('campaign.lastLift.title', undefined, 'absent'), 'absent');
     await setLocaleForTest('qps');
-    const qpsUnlock = t('campaign.plans.unlockBanner', { chapter: 3 });
+    const qpsUnlock = t('uiFront.campaign.chapterBriefing', { chapter: 3 });
     assert.ok(qpsUnlock.startsWith('[') && qpsUnlock.includes('3'));
   } finally {
     await initI18n({ locale: 'en', applyDom: false });
@@ -554,10 +557,10 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
     for (const loc of SUPPORTED_LOCALES) {
       const cat = await loadCampaignLocaleCatalog(loc);
 
-      // 1. Slim Tauri desktop filter (shouldCopyStaticAsset) keeps ONLY target locale campaign voices and prunes others
+      // 1. No target locale ships the archival narration.
       const targetVoicePath = join(assetsDir, `sfx/voices/${loc}/campaign/${sampleEntry.stem}.mp3`);
-      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, loc), true);
-      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir), true);
+      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, loc), false);
+      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir), false);
       for (const other of SUPPORTED_LOCALES) {
         if (other === loc) continue;
         const otherVoicePath = join(assetsDir, `sfx/voices/${other}/campaign/${sampleEntry.stem}.mp3`);
@@ -570,7 +573,7 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
       assert.equal(rawAsset.subtitleLangTag, BCP47_SPEECH_LANG[loc]);
       assert.equal(rawAsset.expectedLocalePath, `assets/sfx/voices/${loc}/campaign/${sampleEntry.stem}.mp3`);
 
-      // 3. Web build recovery: en plays native; non-en falls back to en audio + localized fallback notice
+      // 3. In the screening room, other locales can use the original English take.
       const webPlayback = resolveLocalizedCampaignVoicePlayback(sampleEntry.id, loc, { catalog: cat });
       assert.equal(webPlayback.ok, true);
       assert.equal(webPlayback.objectiveBlocked, false);
@@ -587,7 +590,7 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
       assert.ok(webPlayback.audioDescription.length > 10);
 
       // 4. Slim single-locale desktop build (bundledLocale = loc):
-      //    When non-en desktop bundle pruned en voices and native MP3 is absent, recovers cleanly into silent transcript mode!
+      //    Without the archival recordings, transcript recovery works even for English.
       const slimPlayback = resolveLocalizedCampaignVoicePlayback(sampleEntry.id, loc, {
         catalog: cat,
         bundledLocale: loc,
@@ -596,16 +599,11 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
       });
       assert.equal(slimPlayback.ok, true);
       assert.equal(slimPlayback.objectiveBlocked, false);
-      if (loc === 'en') {
-        assert.equal(slimPlayback.mode, 'native_audio');
-        assert.equal(slimPlayback.audioSuppressed, false);
-      } else {
-        assert.equal(slimPlayback.mode, 'silent_transcript_recovery');
-        assert.equal(slimPlayback.audioUrl, null);
-        assert.equal(slimPlayback.audioSuppressed, true);
-        assert.equal(slimPlayback.fallbackNotice, cat['campaign.a11y.audioMissingSilent']);
-        assert.ok(slimPlayback.fullText.length > 0 && slimPlayback.timedCues.length >= 1);
-      }
+      assert.equal(slimPlayback.mode, 'silent_transcript_recovery');
+      assert.equal(slimPlayback.audioUrl, null);
+      assert.equal(slimPlayback.audioSuppressed, true);
+      assert.equal(slimPlayback.fallbackNotice, cat['campaign.a11y.audioMissingSilent']);
+      assert.ok(slimPlayback.fullText.length > 0 && slimPlayback.timedCues.length >= 1);
 
       // 5. Runtime audio decode/playback failure or soundDisabled recovers gracefully into silent transcript
       const failedAudio = resolveLocalizedCampaignVoicePlayback(sampleEntry.id, loc, {

@@ -1,4 +1,5 @@
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../../../visibilityHelpers.js';
+import type { FieldLine } from '../../../campaign/deadWeight/lines.js';
 import { recordDispatch } from '../../../campaign/deadWeight/dispatchLog.js';
 import type { WarVisual, WarVisualKind } from '../../../campaign/deadWeight/visuals.js';
 import type { Plan, WarOperation } from '../../../campaign/deadWeight/book.js';
@@ -148,13 +149,15 @@ export class Battle {
     const tile = this.sim.map.worldToTile(x, z);
     this.sim.reconZones.push({ team, x, z, tx: tile.tx, tz: tile.tz, radiusTiles, life: seconds, maxLife: seconds });
   }
-  say(p: Place, message: string, effect?: string) {
+  say(p: Place, report: string | FieldLine, effect?: string) {
     const pt = this.at(p);
     // A grid square is a broadcast. Only a currently observed actor can
     // supply a more precise bearing to the HUD or its alert jump.
     const cell = typeof p === 'string' ? p : this.visible(pt) ? this.cell(pt) : undefined;
     if (!cell && 'team' in pt && pt.team !== 0) return;
-    recordDispatch(this.rt, { at: this.now, cell, message });
+    const message = typeof report === 'string' ? report : report.text;
+    const voice = typeof report === 'string' ? undefined : report.id;
+    recordDispatch(this.rt, { at: this.now, cell, message, voice });
     if (cell) this.sim.pushAlert('campaign', message, pt.x, pt.z, 0);
     if (effect) this.cue(effect);
   }

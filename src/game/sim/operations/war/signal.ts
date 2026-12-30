@@ -42,7 +42,7 @@ const wrongVoice: OperationScript = {
     if (master && !b.flag('master')) {
       b.set('master', true);
       b.save(2);
-      b.say('E2', 'Master recording aboard. It was the Index.', 'static');
+      b.say('E2', 'Master reel secured.', 'static');
     }
     if (b.disabled('works')) {
       b.set('halt:1', true);
@@ -235,7 +235,7 @@ const openChannel: OperationScript = {
         : mast
           ? 'The mast needs power and a crew.'
           : 'The turntable can carry a spare mast.',
-      'Original exposes the Index. Forgery diverts the guns.'
+      'Original redirects fire to the Index receiver. Forgery diverts the first salvo.'
     );
   },
 };

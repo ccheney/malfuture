@@ -1,8 +1,8 @@
 /**
  * node tools/verify-dead-weight.mjs [http://127.0.0.1:PORT] [I G C A R] [--plan=A|B]
  *
- * With --shared instead of route flags, earn both endings of every faction
- * in one disposable profile, reload and screen all ten recorded outcomes.
+ * With --shared instead of route flags, win both final plans of every faction
+ * in one disposable profile, reload and check all ten recorded outcomes.
  * Otherwise each route owns a disposable Chrome profile. The game handles menus,
  * deployment, simulation, checkpoints, unlocks, archives and skirmish.
  * Only the battle clock and player orders are automated inside the field.
@@ -71,10 +71,15 @@ async function run(base, routes) {
       await ready(sel);
       await cdp.eval(`${element(sel)}.click()`);
     }
-    async function film() {
-      await ready('.cb-story #game-canvas');
-      await click('.cb-story .cb-btn-skip');
-    }
+    const assertFieldOnly = async () => {
+      assert.equal(await cdp.eval("document.querySelector('.cb-story,.dw-film,[data-war-film]') === null"), true);
+      assert.equal(
+        await cdp.eval(
+          "performance.getEntriesByType('resource').some(e=>/assets\\/(campaign\\/broadcasts|music\\/campaign|sfx\\/(voices\\/[^/]+\\/)?campaign)\\//.test(e.name))"
+        ),
+        false
+      );
+    };
     async function enterDesk(faction, reload = false) {
       if (reload) {
         await cdp.send('Page.navigate', { url: 'about:blank' });
@@ -102,7 +107,7 @@ async function run(base, routes) {
         await click(`[data-campaign-command="${faction}"]`);
       }
     }
-    async function fight(code, plan, index, firstOpening) {
+    async function fight(code, plan, index) {
       const faction = command[code];
       const id = faction + '-0' + index;
       const equip = [2, 5, 8].includes(index);
@@ -123,8 +128,8 @@ async function run(base, routes) {
         await ready(`[data-war-deploy="${id}"]`);
       }
       await click('#btn-campaign-primary');
-      if (firstOpening || index === 5 || index === 7) await film();
-      await film();
+      await ready('.chud-btn-deploy');
+      await assertFieldOnly();
       await click('.chud-btn-deploy');
       await ready('.dwf-rail');
       const recovery = code === 'I' && index === 1 && plan === 'B';
@@ -150,13 +155,13 @@ async function run(base, routes) {
       assert.equal(outcome.command, code + index + plan);
       assert.ok(outcome.saves > 0);
       if (equip) assert.equal(outcome.home, plan);
+      await ready('.dwf-card.is-result .dwf-deploy');
+      await assertFieldOnly();
       if (recovery) {
-        await ready('.cb-story #game-canvas');
         await enterDesk(faction, true);
         await ready('[data-war-deploy="ironbloom-02"]');
-        console.log('Victory survived a reload during the film');
+        console.log('Victory survived a reload on the result screen');
       } else {
-        await film();
         await click('.dwf-card.is-result .dwf-deploy');
       }
       await ready(`[data-war-mission="${id}"][data-won="true"]`);
@@ -164,31 +169,30 @@ async function run(base, routes) {
     }
     const firstFaction = command[routes[0][0]];
     await enterDesk(firstFaction);
-    const screenings = [];
+    const victories = [];
     for (const [position, [code, plan]] of routes.entries()) {
       const faction = command[code];
       if (position) await click(`[data-campaign-command="${faction}"]`);
       for (let index = 1; index <= 9; index++) {
-        await fight(code, plan, index, position === 0 && index === 1);
+        await fight(code, plan, index);
       }
-      screenings.push([faction, plan]);
+      victories.push([faction, plan]);
       if (shared) {
         const alternate = plan === 'A' ? 'B' : 'A';
         await click(`[data-war-mission="${faction}-09"]`);
-        await fight(code, alternate, 9, false);
-        screenings.push([faction, alternate]);
+        await fight(code, alternate, 9);
+        victories.push([faction, alternate]);
       }
     }
     if (shared) await enterDesk(firstFaction, true);
     await click('#btn-campaign-archive');
-    await click('[data-war-tab="endings"]');
-    await ready('[data-war-film]');
-    assert.equal(await cdp.eval("document.querySelectorAll('[data-war-film]').length"), screenings.length);
-    for (const [faction, plan] of screenings) {
-      const recording = `[data-war-film="${faction}-09-aftermath"][data-war-film-plan="${plan}"]`;
-      await click(recording);
-      await film();
-      await ready(recording);
+    await click('[data-war-tab="results"]');
+    await ready('[data-war-outcome]');
+    await assertFieldOnly();
+    assert.equal(await cdp.eval("document.querySelectorAll('[data-war-outcome]').length"), victories.length);
+    for (const [faction, plan] of victories) {
+      const result = `[data-war-outcome="${faction}-09-${plan}"]`;
+      assert.ok(await cdp.eval(`document.querySelector('${result}')?.textContent.includes('${plan} · ')`));
     }
     await pressKey(cdp, 'Escape', 'Escape', 27);
     if (!shared) {
@@ -197,7 +201,7 @@ async function run(base, routes) {
       await waitFor(cdp, `! ${sim}?.campaignRuntime && ${sim}?.teams.length === 5`, 20000, 'The Fifth Claim');
     }
     assert.deepEqual(failures, []);
-    if (shared) console.log('Five commands on one profile, ten endings after reload and ten screenings passed');
+    if (shared) console.log('Five commands on one profile, ten final victories after reload passed');
     else console.log(firstFaction, routes[0][1], 'archive and The Fifth Claim passed');
   } finally {
     await cleanupSessionResources(tab);

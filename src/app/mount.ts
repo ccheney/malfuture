@@ -23,8 +23,6 @@ import { AudioEngine } from '../engine/audio.js';
 import { isAlertForViewer, shouldPlayHudStrategySfx } from '../game/visibilityHelpers.js';
 import { AmbienceAudioEngine } from '../engine/ambienceAudio.js';
 import { MusicEngine } from '../engine/music.js';
-import { installCampaignFilm } from '../ui/campaignFilm.js';
-import { openPentad } from '../ui/pentadOpening.js';
 import { buildPentadSkirmish, nextOrbitalMap, PENTAD_SKIRMISH_MAP_ID } from '../game/campaign/finale/pentadSkirmish.js';
 import { orbitalFrontFor, type OrbitalFront } from '../game/campaign/finale/orbitalFront.js';
 import { Camera, CAMERA_DEFAULTS } from '../engine/camera.js';
@@ -71,7 +69,7 @@ import { createWarSession } from '../ui/warSession.js';
 import { isCampaignConvoyUnit } from '../game/campaign/deadWeight/convoy.js';
 import { workshopSelection } from '../ui/warWorkshopSelection.js';
 import { getCampaignHudRosterView } from '../game/campaign/chapterRoster.js';
-import { isCampaignDetachmentSelectionMode } from '../game/campaign/runtime/index.js';
+import { isCampaignDetachmentSelectionMode } from '../game/campaign/runtime/fieldView.js';
 import type { SavePayloadLike } from '../game/storageWorker.js';
 import {
   ReplayManager,
@@ -305,7 +303,6 @@ export interface MatchIntroHooks {
 
 export interface MatchOpts extends PartialModeConfigFields {
   orbitalFront?: OrbitalFront;
-  showPentadOpening?: boolean;
   legendSeats?: import('../game/legendRoster.js').LegendSeats;
   mapId?: string;
   map?: string;
@@ -557,7 +554,6 @@ class SessionState {
   externalMatchStarted = false;
   introTargetPose: IntroCameraPose | null = null;
   cameraTourPath: { path: CameraPath; elapsed: number } | null = null;
-  pentad: ReturnType<typeof openPentad> | null = null;
   activeIntro: ActiveMatchIntroState | null = null;
   deferredIntroToast: (() => void) | null = null;
   loadingScreenHoldsIntro = false;
@@ -1338,16 +1334,6 @@ async function mountGame(app: GameApp) {
   };
 
   const getMatchIntroSnapshot = (): MatchIntroSnapshot => {
-    if (live.pentad)
-      return {
-        active: true,
-        elapsed: live.pentad.elapsed,
-        duration: live.pentad.duration,
-        stage: 'landmark',
-        mapId: PENTAD_SKIRMISH_MAP_ID,
-        mapName: 'Pentad Concourse',
-        reducedMotion: resolveEffectiveReducedMotion(live.settings.reducedMotionMode),
-      };
     if (!live.activeIntro) {
       return {
         active: false,
@@ -1408,15 +1394,7 @@ async function mountGame(app: GameApp) {
     live.externalIntroHooks?.onTitleHit?.(snap);
   };
 
-  const closePentad = () => {
-    if (!live.pentad) return;
-    live.pentad.dispose();
-    live.pentad = null;
-    music.setSuppressed(false);
-  };
-
   const finishMatchIntro = (skipped: boolean): boolean => {
-    closePentad();
     const intro = live.activeIntro;
     const sessionPlaying = introSession.introPlaying;
     if (!intro && !sessionPlaying) return false;
@@ -1494,7 +1472,6 @@ async function mountGame(app: GameApp) {
 
   /** Drop any intro state without hand-over hooks (new match, loaded save). */
   const resetMatchIntro = () => {
-    closePentad();
     live.activeIntro = null;
     live.onIntroReveal = null;
     live.cameraGlide = null;
@@ -1929,8 +1906,6 @@ async function mountGame(app: GameApp) {
   );
   app.own(() => live.renderer?.dispose());
   if (app.disposed) return;
-  const campaignFilm = installCampaignFilm(live.renderer, gameCanvas, loadCampaignModels);
-  app.own(() => campaignFilm.dispose());
   applySettings();
 
   let ensureFrameLoop: () => void = () => {};
@@ -3543,7 +3518,7 @@ async function mountGame(app: GameApp) {
     retryCount = 0
   ): Promise<void> => runQuickMatchWith(bindings, callsign, desiredPlayers, rawInitialLobby, exclude, retryCount);
 
-  const deployOrbital = (front: OrbitalFront, mapId: string, showPentadOpening = false) => {
+  const deployOrbital = (front: OrbitalFront, mapId: string) => {
     unlockAudio();
     leaveActiveMultiplayerForSolo();
     live.dialogs.closeAll();
@@ -3552,10 +3527,9 @@ async function mountGame(app: GameApp) {
     startSkirmish({
       ...buildPentadSkirmish(front.command, front.difficulty, mapId),
       orbitalFront: front,
-      showPentadOpening,
       resetCameraAtStart: true,
       startPaused: false,
-      ...(showPentadOpening ? { matchIntroMode: 'never' as const } : {}),
+      matchIntroMode: 'never',
     });
   };
   const currentFront = () =>
@@ -3721,6 +3695,8 @@ async function mountGame(app: GameApp) {
       }
     },
     getAudioSettings: campaignVolumeSettings,
+    voiceOutput: (faction) => audio.factionVoiceOutput(faction),
+    setFieldVoiceActive: (active) => audio.setFieldVoiceActive(active),
     musicOutput: () => (audio.ctx && audio.musicGain ? { context: audio.ctx, bus: audio.musicGain } : undefined),
     startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID),
     loadCampaignModels,
@@ -6556,12 +6532,6 @@ async function mountGame(app: GameApp) {
       },
       get camera() {
         return camera;
-      },
-      get campaignFilm() {
-        return campaignFilm;
-      },
-      get campaignVolumeSettings() {
-        return campaignVolumeSettings;
       },
       get cancelCameraGlide() {
         return cancelCameraGlide;

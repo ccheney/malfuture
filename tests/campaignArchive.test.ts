@@ -542,11 +542,13 @@ test('direct-DOM civilian archive drawer renders encounter order, linked threads
     dom.restore();
   }
 
-  // Verify scoped CSS rules in styles/hud/mission.css use #06121a on cyan fills
-  const missionCss = readFileSync(join(ROOT, 'styles/hud/mission.css'), 'utf8');
-  assert.ok(missionCss.includes('.campaign-archive-drawer'));
-  assert.ok(missionCss.includes('.campaign-archive-row.is-selected'));
-  assert.ok(missionCss.includes('color: #06121a;'));
+  // Archive styles belong to the standalone scene tools.
+  const archiveCss = readFileSync(join(ROOT, 'tools/campaign/styles/campaignArchive.css'), 'utf8');
+  assert.ok(archiveCss.includes('.campaign-archive-drawer'));
+  assert.ok(archiveCss.includes('.campaign-archive-row.is-selected'));
+  assert.ok(archiveCss.includes('color: #06121a;'));
+  assert.match(readFileSync(join(ROOT, 'tools/campaign/stage.css'), 'utf8'), /styles\/campaignArchive\.css/);
+  assert.doesNotMatch(readFileSync(join(ROOT, 'styles/hud/mission.css'), 'utf8'), /\.campaign-archive-|\.fcmp-/);
 });
 
 test('src/game/campaign/archive/ stays 100% pure, deterministic, and browser-safe', () => {
