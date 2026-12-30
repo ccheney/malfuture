@@ -1,6 +1,6 @@
 # Campaign verification
 
-Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. The result appears once the game knows whether it saved the victory. The service record stores both final plans, mission times and the district choices.
+Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. A victory starts saving on the decisive tick. Damage and mission time stop there. The result waits for the save status and the final visible blast, collapse or aircraft impact. Captures and escapes with no destruction take only a moment. The service record stores both final plans, mission times and the district choices.
 
 ## Checks on the mission-only build
 

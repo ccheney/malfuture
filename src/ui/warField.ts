@@ -221,10 +221,9 @@ export class WarField {
   get blocking() {
     return this.page !== null;
   }
-  hide() {
+  settle() {
     this.rail.hidden = true;
-    this.overlay.hidden = true;
-    this.audioCaption.hidden = true;
+    this.root.classList.add('is-settling');
   }
   private clear() {
     disposeDom(this.pageScope);
@@ -352,7 +351,8 @@ export class WarField {
   ) {
     this.clear();
     this.page = 'result';
-    this.hide();
+    this.root.classList.remove('is-settling');
+    this.rail.hidden = this.audioCaption.hidden = true;
     this.overlay.hidden = false;
     this.modal.classList.add('is-result');
     const op = this.op;
@@ -380,6 +380,7 @@ export class WarField {
     (won ? desk : canRetry ? retry : restart).focus();
   }
   live() {
+    this.root.classList.remove('is-settling');
     this.page = null;
     this.clear();
     this.overlay.hidden = true;

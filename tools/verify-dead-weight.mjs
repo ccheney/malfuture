@@ -107,6 +107,14 @@ async function run(base, routes) {
         await click(`[data-campaign-command="${faction}"]`);
       }
     }
+    // Check the actual browser frame loop. A frozen splash behind an early
+    // result or a continued battle would both pass a simple victory check.
+    async function watchImpact(tick) {
+      await ready('.dwf.is-settling');
+      const live = await cdp.eval('window.__MALFUTURE__.getStateSummary()');
+      assert.ok(live.gameOver && !live.paused && live.tick === tick);
+      assert.equal(await cdp.eval("document.querySelector('.dwf-card.is-result') === null"), true);
+    }
     async function fight(code, plan, index) {
       const faction = command[code];
       const id = faction + '-0' + index;
@@ -145,6 +153,7 @@ async function run(base, routes) {
         await ready('.dwf-rail');
         assert.ok((await cdp.eval(sim + '.tick')) >= checkpoint, 'Cold load returned to deployment');
         const lostAt = await cdp.eval(`playFoundryRecovery(${sim}, true)`);
+        await watchImpact(lostAt);
         await click('.dwf-card.is-result .dwf-deploy');
         await ready('.dwf-rail');
         const retry = await cdp.eval(sim + '.tick');
@@ -155,7 +164,9 @@ async function run(base, routes) {
       assert.equal(outcome.command, code + index + plan);
       assert.ok(outcome.saves > 0);
       if (equip) assert.equal(outcome.home, plan);
+      if (code === 'I' && [1, 2, 7].includes(index)) await watchImpact(outcome.tick);
       await ready('.dwf-card.is-result .dwf-deploy');
+      assert.equal(await cdp.eval(sim + '.tick'), outcome.tick, id + ' advanced past its winning shot');
       await assertFieldOnly();
       if (recovery) {
         await enterDesk(faction, true);

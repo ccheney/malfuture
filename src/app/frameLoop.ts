@@ -359,11 +359,15 @@ export function frame(bindings: GameBindings, now: number): void {
   }
   audio.setListener(camera.targetX, camera.targetZ, camera.height, camera.yaw);
   const activeSimForAmbience = live.dialogs.hasActiveMatch && live.sim && !live.sim.gameOver ? getRenderSim() : null;
+  // Dropping the acoustic view evicts spatial voices, including shots still
+  // travelling to the listener. Quiet the motors but keep that last blast.
+  const aftermath = live.sim?.gameOver ? live.campaignSession?.aftermath : undefined;
+  const acousticView = aftermath?.active ? getRenderSim() : activeSimForAmbience;
   audio.update(
     rawDt,
-    live.activeSeekToken ? null : activeSimForAmbience,
+    live.activeSeekToken ? null : acousticView,
     Boolean(live.renderer?.ignoreFog),
-    uiState.paused || Boolean(replayManager.playback?.paused)
+    uiState.paused || Boolean(aftermath?.active || replayManager.playback?.paused)
   );
   const ambienceFog = activeSimForAmbience?.fog;
   ambience.update(rawDt, {
@@ -937,7 +941,7 @@ export function frame(bindings: GameBindings, now: number): void {
     // The canvas has no border or padding. Match clientWidth's integer
     // CSS pixels without forcing layout between the render passes.
     renderUiStateObj.canvasCssWidth = Math.round(live.cachedCanvasCssW);
-    const alpha = uiState.paused ? 1 : clamp(live.accumulator / SIM_DT, 0, 1);
+    const alpha = uiState.paused || aftermath ? 1 : clamp(live.accumulator / SIM_DT, 0, 1);
 
     let hasBreakingEvent = false;
     if (tickChanged) {
@@ -1013,11 +1017,17 @@ export function frame(bindings: GameBindings, now: number): void {
     // Drawn once for each new match, so the minimap is ready when the stage lifts.
     const drawMaps = drawFrame && (!covered || live.coveredSim !== live.sim);
     live.coveredSim = covered ? live.sim : null;
+    let aftermathView;
     if (drawFrame && !live.activeSeekToken) {
+      if (aftermath && !covered) {
+        aftermathView = aftermath.frame(cityFrame(live.sim, renderSim), (kind, x, z) =>
+          audio.playExplosion(kind, x, z)
+        );
+      }
       // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
       if (!live.dialogs?.lobbyStage?.covering) {
         live.renderer?.render(
-          cityFrame(live.sim, renderSim) as unknown as RenderSimulationLike,
+          (aftermathView ?? cityFrame(live.sim, renderSim)) as unknown as RenderSimulationLike,
           camera as unknown as RenderCameraLike,
           renderUiStateObj as unknown as RenderUiStateLike,
           timeSec,
@@ -1074,7 +1084,7 @@ export function frame(bindings: GameBindings, now: number): void {
     }
     if (drawMaps) {
       live.hud.renderOverlay(
-        renderSim as unknown as HudSimLike,
+        (aftermathView ?? renderSim) as unknown as HudSimLike,
         camera,
         uiState,
         timeSec,

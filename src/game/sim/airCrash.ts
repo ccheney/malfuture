@@ -41,29 +41,51 @@ export function planAirCrash(sim: Simulation, u: SimUnitState): Crash {
   };
 }
 
+/** Shared by the live collision and the last, presentation-only moments of a mission. */
+export function airImpact(type: string, { x, z }: Crash, y: number) {
+  const heavy = type === 'dropship';
+  const radius = heavy ? 3.85 : type === 'interceptor' ? 2.55 : 3.1;
+  return {
+    effect: {
+      type: 'explosion',
+      blastProfile: 'air_crash',
+      x,
+      y: y + 0.34,
+      z,
+      radius,
+      big: true,
+      shake: heavy ? 0.73 : 0.49,
+      life: 0.87,
+      maxLife: 0.87,
+    },
+    light: {
+      x,
+      y: y + 1.3,
+      z,
+      r: 1,
+      g: 0.39,
+      b: 0.09,
+      intensity: heavy ? 4.2 : 3.4,
+      radius: radius * 3,
+      life: 0.23,
+      maxLife: 0.23,
+    },
+  };
+}
+
 export function landAirCrash(sim: Simulation, b: StructuralBreakup, hit: Crash): void {
   const { x, z } = hit;
   const y = sim.map.getHeightAtWorld(x, z);
   const team = b.attackerTeam;
   const victimTeam = b.team;
   const heavy = b.type === 'dropship';
-  const radius = heavy ? 3.85 : b.type === 'interceptor' ? 2.55 : 3.1;
+  const { effect, light } = airImpact(b.type, hit, y);
+  const { radius } = effect;
   const damage = heavy ? 76 : b.type === 'interceptor' ? 46 : 60;
   const attacker = team == null ? null : { team, kind: 'debris', weapon: { projectile: 'debris' } };
   // A physical collision, like other falling debris, hurts either side on
   // the ground. It cannot hit other aircraft or create a second unit loss.
-  sim.pushEffect({
-    type: 'explosion',
-    blastProfile: 'air_crash',
-    x,
-    y: y + 0.34,
-    z,
-    radius,
-    big: true,
-    shake: heavy ? 0.73 : 0.49,
-    life: 0.87,
-    maxLife: 0.87,
-  });
+  sim.pushEffect(effect);
   sim.pushAudioEvent('explosion', { x, z, radius, big: true, team, victimTeam });
   sim._emitAudioEvent({
     kind: 'explosion',
@@ -75,18 +97,7 @@ export function landAirCrash(sim: Simulation, b: StructuralBreakup, hit: Crash):
     wx: x,
     wz: z,
   });
-  sim.lights.push({
-    x,
-    y: y + 1.3,
-    z,
-    r: 1,
-    g: 0.39,
-    b: 0.09,
-    intensity: heavy ? 4.2 : 3.4,
-    radius: radius * 3,
-    life: 0.23,
-    maxLife: 0.23,
-  });
+  sim.lights.push(light);
   sim.createCrater(x, z, radius * 0.71, heavy ? 0.94 : 0.69);
   sim._pushWreckage(
     x,

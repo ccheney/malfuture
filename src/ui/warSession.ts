@@ -20,6 +20,7 @@ import {
   type WarAudioOutput,
   type WarVoiceOutput,
 } from '../engine/campaign/warSound.js';
+import { MissionAftermath } from '../engine/render/missionAftermath.js';
 import { battleMix } from '../engine/campaign/warMix.js';
 import { CAMPAIGN_COMMANDS, type CampaignCommandId } from '../engine/campaign/audioTypes.js';
 import { mountWarHome } from './deadWeightHome.js';
@@ -50,7 +51,11 @@ const caption: Record<string, string> = {
   flight: 'Aircraft overhead',
 };
 
-export function createWarSession(host: WarHost): CampaignSessionController {
+export interface WarSession extends CampaignSessionController {
+  readonly aftermath?: MissionAftermath;
+}
+
+export function createWarSession(host: WarHost): WarSession {
   const progress = new WarProgress(host.storageManager);
   let request: CampaignLaunchRequest | undefined, op: WarOperation | undefined;
   let field: WarField | undefined, home: ReturnType<typeof mountWarHome> | undefined;
@@ -59,8 +64,8 @@ export function createWarSession(host: WarHost): CampaignSessionController {
   let song: CampaignCommandId | undefined;
   let paused = false,
     playing = false,
-    finished = false,
     generation = 0;
+  let ending: { playback: MissionAftermath; won: boolean; flags: WarFlags; plan: Plan; seconds: number } | undefined;
   let volumes = host.getAudioSettings?.() ?? {};
   let subtitles = host.isSoundCaptionsEnabled?.() ?? false;
   let lastReport = '',
@@ -136,7 +141,8 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     sim = null;
     op = undefined;
     request = undefined;
-    playing = finished = paused = false;
+    playing = paused = false;
+    ending = undefined;
     resetDisplay();
     host.setSkirmishMusicSuppressed?.(false);
   }
@@ -153,7 +159,7 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     if (!sim?.campaignRuntime || !request || !field) return;
     audio.onStop();
     sim.campaignRuntime.setBriefingPaused(false);
-    finished = false;
+    ending = undefined;
     playing = true;
     resetDisplay();
     if (restored) {
@@ -302,16 +308,22 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     }
   }
   function outcome(won: boolean, flags: WarFlags) {
-    if (!op || !request || !sim || finished) return;
-    finished = true;
+    if (!op || !request || !sim || ending) return;
     playing = false;
+    field?.settle();
+    // The scenario has locked gameOver. Save the winning tick immediately
+    // while the player can still see and hear the hit.
+    const plan: Plan = flags['dw:plan:' + op.code] === 'B' ? 'B' : 'A';
+    const seconds = sim.time ?? 0;
+    ending = { playback: new MissionAftermath(sim, flags['dw:cue']), won, flags, plan, seconds };
+    if (won) progress.victory(op, request, plan, flags, seconds);
+  }
+  function revealResult() {
+    if (!ending || !op || !sim) return;
     host.setPaused(true);
     audio.onStop();
-    field?.hide();
-    const plan: Plan = flags['dw:plan:' + op.code] === 'B' ? 'B' : 'A';
-    const seconds = sim.time ?? 0,
-      token = generation;
-    if (won) progress.victory(op, request, plan, flags, seconds);
+    const { won, flags, plan, seconds } = ending;
+    const token = generation;
     // The result includes the actual save status, even when the store fell back
     // to this session. A return to the desk invalidates the pending result.
     void progress.flush().then(() => {
@@ -332,13 +344,19 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     if (!paused) wall += Math.min(0.25, dt);
     const rt = sim.campaignRuntime;
     const live = playing && !paused;
+    const playback = ending?.playback;
+    const settling = !paused && playback?.active;
     const t = sim.time ?? 0;
     score?.update(
       wall,
       live ? battleMix(sim, op?.code ?? '') : { pressure: 0, interrupted: false },
       audio.speaking(),
-      !live
+      !live && !settling
     );
+    if (settling && !document.hidden) {
+      playback.advance(dt);
+      if (!playback.active) revealResult();
+    }
     if (!live) return;
     if (home) {
       home.sync();
@@ -395,7 +413,10 @@ export function createWarSession(host: WarHost): CampaignSessionController {
     teardown,
     getMenuSubtitle: () => (op ? numChapter(op) : request ? word('visits') : null),
     isActive: () => !!request,
-    isOverlayBlockingInput: () => !!field?.blocking || finished,
+    get aftermath() {
+      return ending?.playback;
+    },
+    isOverlayBlockingInput: () => !!field?.blocking || !!ending,
     getActiveTrackTitle: () => (song ? warCommand(song).title : null),
     changeTrack(direction) {
       if (!song || !request) return false;

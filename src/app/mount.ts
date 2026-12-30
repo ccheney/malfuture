@@ -61,11 +61,10 @@ import { StorageManager } from '../game/storageManager.js';
 import type { CampaignScenarioRuntimeDef } from '../game/campaign/runtime/types.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import { LegendHud } from '../ui/legendHud.js';
-import type { CampaignSessionController } from '../ui/campaignSession.js';
 import { operationFor } from '../game/campaign/deadWeight/book.js';
 import { warSlots } from '../game/campaign/deadWeight/scenario.js';
 import { warHeat } from '../game/sim/operations/warEnemy/index.js';
-import { createWarSession } from '../ui/warSession.js';
+import { createWarSession, type WarSession } from '../ui/warSession.js';
 import { isCampaignConvoyUnit } from '../game/campaign/deadWeight/convoy.js';
 import { workshopSelection } from '../ui/warWorkshopSelection.js';
 import { getCampaignHudRosterView } from '../game/campaign/chapterRoster.js';
@@ -532,7 +531,7 @@ class SessionState {
   defeatSequencePending = false;
   defeatedObserverActive = false;
   povTeam = -1;
-  campaignSession: CampaignSessionController | null = null;
+  campaignSession: WarSession | null = null;
   prevTime!: number;
   syncHostBackgroundTicker: () => void = () => {};
   currentMatchOpts!: MatchOpts;
@@ -969,7 +968,7 @@ async function mountGame(app: GameApp) {
 
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     frameHold.wake();
-    if (live.sim?.isCinematicLocked?.()) {
+    if (live.sim?.isCinematicLocked?.() || live.campaignSession?.aftermath) {
       return true;
     }
     if (isObserving()) {
@@ -6153,7 +6152,7 @@ async function mountGame(app: GameApp) {
       camera.jumpTo(wx, wz, true);
     },
     pauseForViewport: () => {
-      if (live.sim && !uiState.paused) setPaused(true);
+      if (live.sim && !live.campaignSession?.aftermath && !uiState.paused) setPaused(true);
     },
     saveAutosave,
     getAutosaveSummary,

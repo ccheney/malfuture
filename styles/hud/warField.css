@@ -12,6 +12,13 @@
   text-align: left;
   letter-spacing: normal;
 }
+/* Catch clicks meant for the command dock while the final hit plays. */
+.dwf.is-settling {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  pointer-events: auto;
+}
 .dwf [hidden] {
   display: none !important;
 }

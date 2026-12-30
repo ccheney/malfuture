@@ -105,6 +105,20 @@ export function debrisLanding(b: StructuralBreakup, index: number) {
   };
 }
 
+export function debrisPuff({ x, z, radius }: ReturnType<typeof debrisLanding>, y: number) {
+  return {
+    type: 'explosion',
+    blastProfile: 'debris_puff',
+    x,
+    y: y + 0.33,
+    z,
+    radius,
+    shake: 0.13,
+    life: 0.59,
+    maxLife: 0.59,
+  };
+}
+
 export function stepStructuralDebris(sim: Simulation): void {
   const list = sim.structuralBreakups;
   if (sim.isNetClient || !list.length) return;
@@ -130,17 +144,7 @@ export function stepStructuralDebris(sim: Simulation): void {
       const y = sim.map.getHeightAtWorld(x, z);
       const attacker =
         b.attackerTeam == null ? null : { team: b.attackerTeam, kind: 'debris', weapon: { projectile: 'debris' } };
-      sim.pushEffect({
-        type: 'explosion',
-        blastProfile: 'debris_puff',
-        x,
-        y: y + 0.33,
-        z,
-        radius,
-        shake: 0.13,
-        life: 0.59,
-        maxLife: 0.59,
-      });
+      sim.pushEffect(debrisPuff(hit, y));
       const team = combatCueTeam(attacker);
       const victimTeam = combatCueTeam(b);
       sim.pushAudioEvent('explosion', { x, z, radius, big: false, team, victimTeam });

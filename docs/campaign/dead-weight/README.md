@@ -1,6 +1,6 @@
 # MALFUTURE · Campaign field guide
 
-Open **Campaign**, choose any of the five factions, then select **Start campaign**. On the orders screen, check the objective and terrain. Press **Deploy** to take control. A checkpoint resumes in the field. Victory and defeat take you directly to the result.
+Open **Campaign**, choose any of the five factions, then select **Start campaign**. On the orders screen, check the objective and terrain. Press **Deploy** to take control. A checkpoint resumes in the field. The mission clock stops on victory or defeat. You can watch the last hit land and the wreckage fall before the result appears.
 
 ![Chitin’s opening operation in the faction preview](menu.jpg)
 

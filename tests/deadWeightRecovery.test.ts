@@ -188,7 +188,7 @@ test('a failed victory write after a 20 Hz checkpoint survives returning to the 
   }
 });
 
-for (const next of ['result', 'desk', 'restart'] as const) {
+for (const next of ['result', 'slow save', 'desk', 'restart'] as const) {
   test(`a pending victory is committed before ${next} and cannot show stale results`, async () => {
     const { storage, adapter, session, dispose } = setup();
     const writing = Promise.withResolvers<void>();
@@ -203,7 +203,7 @@ for (const next of ['result', 'desk', 'restart'] as const) {
       getSim: () => live,
       closeFrontMenu: () => {},
       openCampaignDesk: () => returned.resolve(),
-      setPaused: () => {},
+      setPaused: (value) => controller.setPaused(value),
       issueFieldOrder: () => false,
     });
     try {
@@ -222,20 +222,43 @@ for (const next of ['result', 'desk', 'restart'] as const) {
         }
         await write(key, value);
       };
+      game.cue('hit');
       game.win('B');
       advance(game, 0.1);
       controller.syncFrame(live, 0.1);
       await writing.promise;
       assert.equal(result.mock.calls.length, 0);
+      assert.ok(controller.isOverlayBlockingInput());
+      assert.ok(controller.aftermath?.active);
+      const frames = (count: number) => {
+        for (let i = 0; i < count; i++) controller.syncFrame(live, 0.1);
+      };
+      if (next === 'slow save') {
+        frames(40);
+        assert.equal(controller.aftermath?.active, false);
+        assert.equal(result.mock.calls.length, 0);
+      }
       if (next === 'desk') controller.returnToCampaignDesk();
       const restart = next === 'restart' ? controller.restartCurrentChapter() : undefined;
       allowWrite.resolve();
       if (next === 'desk') await returned.promise;
       else if (restart) await restart;
-      else await vi.waitFor(() => assert.deepEqual(result.mock.calls[0]?.slice(0, 2), [true, 'B']));
+      else {
+        if (next === 'result') {
+          controller.setPaused(true);
+          frames(40);
+          controller.setPaused(false);
+          frames(20);
+          assert.ok(controller.aftermath?.active);
+          assert.equal(result.mock.calls.length, 0);
+          frames(10);
+        }
+        await vi.waitFor(() => assert.deepEqual(result.mock.calls[0]?.slice(0, 2), [true, 'B']));
+        assert.equal(result.mock.calls[0]?.[3], game.sim.time);
+      }
       const saved = (await storage.loadCampaignProfiles()).store.commands.rustborn;
       assert.equal(saved.missionRecords['rustborn-01'].war?.first.flags['dw:plan:R1'], 'B');
-      assert.equal(result.mock.calls.length, next === 'result' ? 1 : 0);
+      assert.equal(result.mock.calls.length, next === 'result' || next === 'slow save' ? 1 : 0);
     } finally {
       allowWrite.resolve();
       controller.teardown();
