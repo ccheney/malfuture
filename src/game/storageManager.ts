@@ -27,6 +27,7 @@ import {
 import type { ReplayMeta, SavePayloadLike, SaveSlotMeta } from './storageWorker.js';
 import {
   isValidCommittedCampaignEnvelope,
+  mustPreserveCampaign,
   parseAndMigrateCampaignProfiles,
   serializeCampaignProfileEnvelope,
   type CampaignProfileParseResult,
@@ -63,6 +64,17 @@ export interface CampaignProfileStorageAdapter {
   read(key: string): Promise<string | null>;
   write(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
+}
+
+// Only a successful read returning null means a slot is empty. Treating a
+// rejected read as absent can turn a temporary outage into a fresh campaign
+// that overwrites both copies on the next deployment.
+function readCampaignCopies(adapter: CampaignProfileStorageAdapter) {
+  return Promise.all([adapter.read(CAMPAIGN_PROFILE_STORAGE_KEY), adapter.read(CAMPAIGN_PROFILE_BACKUP_KEY)]);
+}
+
+export function isSessionOnlyCampaignStorage(backend: string): boolean {
+  return backend === 'memory' || backend === 'desktop-memory';
 }
 
 export interface TauriCampaignScopeLike {
@@ -1201,27 +1213,19 @@ export class StorageManager {
     return { platform: adapter.platform, backend: adapter.backendName };
   }
 
-  async _readCampaignKeySafe(adapter: CampaignProfileStorageAdapter, key: string): Promise<string | null> {
-    try {
-      return await adapter.read(key);
-    } catch {
-      return null;
-    }
-  }
-
   async loadCampaignProfiles(
     options: { nowIso?: string; markInterruptedRuns?: boolean; persistRecovery?: boolean } = {}
   ): Promise<CampaignProfilePersistenceLoadResult> {
     const adapter = await this._resolveCampaignAdapter();
     const nowIso = options.nowIso ?? new Date().toISOString();
 
-    let rawPrimary = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_STORAGE_KEY);
-    const rawBackup = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_BACKUP_KEY);
+    const [primary, rawBackup] = await readCampaignCopies(adapter);
+    let rawPrimary = primary;
     let legacySource: { key: string; fromLocalStorage: boolean } | null = null;
 
     if (!rawPrimary && !rawBackup) {
       for (const legacyKey of CAMPAIGN_PROFILE_LEGACY_KEYS) {
-        const hit = await this._readCampaignKeySafe(adapter, legacyKey);
+        const hit = await adapter.read(legacyKey);
         if (hit) {
           rawPrimary = hit;
           legacySource = { key: legacyKey, fromLocalStorage: false };
@@ -1232,15 +1236,11 @@ export class StorageManager {
         const ls = this._getLocalStorage();
         if (ls) {
           for (const legacyKey of CAMPAIGN_PROFILE_LEGACY_KEYS) {
-            try {
-              const hit = ls.getItem(legacyKey);
-              if (hit) {
-                rawPrimary = hit;
-                legacySource = { key: legacyKey, fromLocalStorage: true };
-                break;
-              }
-            } catch {
-              // Ignore localStorage access errors
+            const hit = ls.getItem(legacyKey);
+            if (hit) {
+              rawPrimary = hit;
+              legacySource = { key: legacyKey, fromLocalStorage: true };
+              break;
             }
           }
         }
@@ -1264,7 +1264,7 @@ export class StorageManager {
     }
 
     let persistedRecovery = false;
-    if (parsed.needsPersist && options.persistRecovery !== false) {
+    if (parsed.needsPersist && options.persistRecovery !== false && !mustPreserveCampaign(parsed)) {
       const saved = await this.saveCampaignProfiles(parsed.store, { nowIso });
       persistedRecovery = saved.ok;
       if (saved.ok && legacySource) {
@@ -1303,9 +1303,8 @@ export class StorageManager {
 
     try {
       // Shadow-copy safety: ensure BACKUP holds a valid committed snapshot before touching PRIMARY.
-      const existingBackup = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_BACKUP_KEY);
+      const [existingPrimary, existingBackup] = await readCampaignCopies(adapter);
       if (!isValidCommittedCampaignEnvelope(existingBackup)) {
-        const existingPrimary = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_STORAGE_KEY);
         if (isValidCommittedCampaignEnvelope(existingPrimary) && existingPrimary) {
           await adapter.write(CAMPAIGN_PROFILE_BACKUP_KEY, existingPrimary);
         }
@@ -1345,7 +1344,7 @@ export class StorageManager {
 
   async readQuarantinedCampaignProfile(): Promise<string | null> {
     const adapter = await this._resolveCampaignAdapter();
-    return this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_QUARANTINE_KEY);
+    return adapter.read(CAMPAIGN_PROFILE_QUARANTINE_KEY).catch(() => null);
   }
 
   async clearCampaignProfiles(): Promise<{ ok: boolean; platform: CampaignStoragePlatform; backend: string }> {

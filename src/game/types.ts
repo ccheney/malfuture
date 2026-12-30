@@ -1866,6 +1866,8 @@ export type PropStateRow = [id: number, hp: number, collapseProgress: number, bl
 export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
+  /** Only present in the full simulation view. Hidden casualties must stay hidden. */
+  nextDebrisId?: number;
   serverTime?: number;
   eventSeq?: number;
   lastEventSeq?: number;
@@ -1977,6 +1979,7 @@ export interface SimulationLike {
     [key: string]: unknown;
   } | null;
   campaignRuntime?: {
+    getFlag?: (flag: string) => boolean | number | string | undefined;
     readonly scenarioId: string;
     readonly difficulty: string;
     readonly briefingPaused: boolean;

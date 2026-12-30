@@ -304,7 +304,9 @@ function capture(
     ? undefined
     : previous.find((item) => item.isBuilding === !b.unit && item.entity.id === b.id && item.entity.type === b.type);
   const actor = !b.world && !b.prop ? campaignFieldIdentity(sim.campaignRuntime, b) : undefined;
-  const feature = actor?.model ? ctx.modelLibrary?.features?.[actor.model] : null;
+  const feature = actor?.model
+    ? (ctx.modelLibrary?.features?.[actor.model] ?? ctx.modelLibrary?.props?.[actor.model])
+    : null;
   const source = b.world
     ? worldModel(ctx, sim, b.type)
     : b.prop

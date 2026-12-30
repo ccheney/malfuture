@@ -1297,6 +1297,12 @@ export const economyMethods = {
           ts.rawScrap = Math.max(0, ts.rawScrap - drain);
           const added = this.depositAlloy(t, smelted, { silent: true });
           scrapProcessed = added;
+          // Double or Nothing counts finished salvage exactly once. Neither
+          // starting stock nor overflow conversion from Vitrix is a wreck.
+          if (t === 0 && added > 0 && this.campaignRuntime?.scenarioId === 'rustborn-02') {
+            const count = this.campaignRuntime.getFlag('dw:smelted');
+            if (typeof count === 'number') this.campaignRuntime.setFlag('dw:smelted', count + added);
+          }
           ts.scrapProcessRate = dt > 0 ? added / dt : 0;
           ts.alloyIncome += ts.scrapProcessRate;
         }

@@ -1,4 +1,5 @@
 import { formatBroadcastTimestamp } from '../game/campaign/broadcasts/index.js';
+import { t } from '../i18n/format.js';
 import type { BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 import type { CampaignPictures } from './campaignPictures.js';
 import type { CampaignSpeechClock } from './campaignSpeechClock.js';
@@ -9,7 +10,7 @@ import { reserveButtonLabels } from './domUtils.js';
 // caller drives it from its own playback clock and chooses where Skip leads.
 export function createCampaignStoryStage(
   doc: Document,
-  pictures: CampaignPictures | null,
+  pictures: Pick<CampaignPictures, 'layer'> | null,
   reducedMotion: boolean,
   navigation?: StoryNavigation
 ) {
@@ -39,6 +40,7 @@ export function createCampaignStoryStage(
   const subtitles = el('div', 'cb-subtitles');
   const caption = el('p', 'cb-caption', subtitles);
   const who = el('strong', 'cb-subtitle-speaker', caption);
+  el('span', 'cb-subtitle-gap', caption).textContent = ' ';
   const words = el('span', 'cb-subtitle-line', caption);
   const footer = el('footer', 'cb-controls');
   const bar = el('div', 'cb-timeline-wrap', footer);
@@ -51,11 +53,22 @@ export function createCampaignStoryStage(
     b.textContent = label;
     return b;
   };
-  const pause = button('PAUSE', 'cb-btn-pause');
-  reserveButtonLabels(pause, 'PAUSE', 'RESUME');
-  const skip = button('SKIP', 'pr cb-btn-skip');
-  const replay = button('REPLAY', 'cb-btn-replay');
-  const toggle = button('SUBTITLES', 'cb-btn-subtitles');
+  const pauseText = t('uiFront.main.replayPause', undefined, 'PAUSE');
+  const resumeText = t('uiFront.filmControls.resume', undefined, 'RESUME');
+  const skipText = t('uiFront.filmControls.skip', undefined, 'SKIP');
+  const prologueText = t('uiFront.filmControls.skipPrologue', undefined, 'SKIP PROLOGUE');
+  const pause = button(pauseText, 'cb-btn-pause');
+  reserveButtonLabels(pause, pauseText, resumeText);
+  const skip = button(skipText, 'pr cb-btn-skip');
+  const replay = button(t('uiFront.filmControls.replay', undefined, 'REPLAY'), 'cb-btn-replay');
+  const toggle = button(t('uiFront.filmControls.subtitles', undefined, 'SUBTITLES'), 'cb-btn-subtitles');
+  function setPaused(paused: boolean) {
+    pause.textContent = paused ? resumeText : pauseText;
+  }
+  function setPrologue(active: boolean) {
+    if (active) reserveButtonLabels(skip, prologueText, skipText);
+    skip.textContent = active ? prologueText : skipText;
+  }
   let captions = true;
   toggle.setAttribute('aria-pressed', 'true');
   toggle.addEventListener('click', () => {
@@ -121,5 +134,5 @@ export function createCampaignStoryStage(
     root.remove();
   }
 
-  return { root, header, pause, skip, replay, setTitle, draw, mount, unmount };
+  return { root, header, pause, skip, replay, setTitle, setPaused, setPrologue, draw, mount, unmount };
 }

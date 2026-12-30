@@ -1,4 +1,5 @@
 import { listenerOptions } from '../lifetime.js';
+import { reportText } from '../../i18n/warReports.js';
 import { LEGENDS } from '../../game/legendRoster.js';
 import { portrait } from '../legendHud.js';
 import {
@@ -251,7 +252,7 @@ export function updateInspector(this: HUDController, sim: HudSimLike, uiState: R
     );
   } else {
     const name = legend
-      ? LEGENDS[legend.faction].name
+      ? reportText(LEGENDS[legend.faction].name)
       : actor?.name || getDefName(def, actor?.faction ?? ownerTeam?.faction) || primary.type;
     this._setText('inspName', this.inspectorName, name.toUpperCase());
     this._setText(
@@ -1175,7 +1176,7 @@ function updateInspectorOrders(
         )
       : statsData.description;
     const fullDesc = legend
-      ? LEGENDS[legend.faction].trait
+      ? reportText(LEGENDS[legend.faction].trait)
       : (actor?.description ?? (multi && hasEngineer ? sapperRepairDetails() : safePrimaryDesc));
     const statsKey =
       `${inspRosterView.key}|${fullDesc}|` +

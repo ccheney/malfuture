@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { test, vi } from 'vite-plus/test';
+import { openWarStore, readTransientCampaign, recordWarVictory } from '../src/game/campaign/deadWeight/records.js';
+import { createFreshCampaignProfileStore } from '../src/game/campaign/profiles.js';
+import {
+  CAMPAIGN_PROFILE_BACKUP_KEY,
+  CAMPAIGN_PROFILE_STORAGE_KEY,
+  StorageManager,
+  type CampaignProfileStorageAdapter,
+} from '../src/game/storageManager.js';
+import type { CampaignLiveSimHandle } from '../src/ui/campaignSession.js';
+import { DeadWeightDesk } from '../src/ui/deadWeightDesk.js';
+import { missionRequest } from '../src/ui/deadWeightDeskModel.js';
+import { deskText } from '../src/ui/deadWeightDeskText.js';
+import * as films from '../src/ui/deadWeightFilms.js';
+import { WarProgress } from '../src/ui/warProgress.js';
+import { createWarSession } from '../src/ui/warSession.js';
+import { advance, battle } from '../tools/deadWeightTrial.js';
+import { installFrontHarness } from './uiBatchHelpers.js';
+
+function setup() {
+  const h = installFrontHarness();
+  const files = new Map<string, string>();
+  const unreadable = new Set<string>();
+  const adapter: CampaignProfileStorageAdapter = {
+    platform: 'desktop',
+    backendName: 'test',
+    async read(key) {
+      if (unreadable.has(key)) throw new Error('Read unavailable');
+      return files.get(key) ?? null;
+    },
+    async write(key, value) {
+      files.set(key, value);
+    },
+    async remove(key) {
+      files.delete(key);
+    },
+  };
+  const storage = new StorageManager({ desktopCampaignStorage: adapter, useWorker: false });
+  const desk = new DeadWeightDesk(h.body as unknown as HTMLElement, { storage });
+  const session = new WarProgress(storage);
+  const fresh = openWarStore(createFreshCampaignProfileStore());
+  const existing = recordWarVictory(fresh, { missionId: 'ironbloom-01', storyFlags: { 'dw:plan:I1': 'B' } }).store;
+  function dispose() {
+    session.close();
+    desk.destroy();
+    storage.destroy();
+    h.restore();
+  }
+  return { files, unreadable, adapter, storage, desk, session, fresh, existing, dispose };
+}
+
+test('a failed read cannot replace a campaign with a blank profile or an older backup', async () => {
+  const { files, unreadable, storage, desk, session, fresh, existing, dispose } = setup();
+  try {
+    assert.ok((await storage.saveCampaignProfiles(fresh)).ok);
+    const older = files.get(CAMPAIGN_PROFILE_BACKUP_KEY)!;
+    assert.ok((await storage.saveCampaignProfiles(existing)).ok);
+    files.set(CAMPAIGN_PROFILE_BACKUP_KEY, older);
+    const before = new Map(files);
+    for (const key of [CAMPAIGN_PROFILE_STORAGE_KEY, CAMPAIGN_PROFILE_BACKUP_KEY]) {
+      unreadable.add(key);
+      await assert.rejects(storage.loadCampaignProfiles(), /Read unavailable/);
+      assert.equal((await storage.saveCampaignProfiles(fresh)).ok, false);
+      unreadable.clear();
+      assert.deepEqual(files, before);
+    }
+
+    unreadable.add(CAMPAIGN_PROFILE_STORAGE_KEY);
+    unreadable.add(CAMPAIGN_PROFILE_BACKUP_KEY);
+    await desk.open();
+    await desk.setDifficulty('hard');
+    desk.close();
+    await session.load();
+    assert.ok(session.temporary);
+    unreadable.clear();
+    session.rememberPrologue();
+    await session.flush();
+    assert.deepEqual(files, before);
+    await desk.open({ selectedCommandId: 'ironbloom' });
+    assert.equal(desk.btnPrimary.dataset.warDeploy, 'ironbloom-02');
+    assert.deepEqual(files, before);
+  } finally {
+    dispose();
+  }
+});
+
+test('a failed victory write after a 20 Hz checkpoint survives returning to the desk', async () => {
+  const { storage, adapter, session, desk, existing, dispose } = setup();
+  try {
+    assert.ok((await storage.saveCampaignProfiles(existing)).ok);
+    const profile = (await session.load()).commands.rustborn;
+    const game = battle('R1');
+    const request = missionRequest(profile, game.op);
+    const writes: boolean[] = [];
+    session.watch(game.sim as unknown as CampaignLiveSimHandle, request, false, (_, durable) => writes.push(durable));
+    advance(game, 0.2);
+    assert.equal(writes.length, 0);
+    await session.flush();
+    assert.deepEqual(writes, [true]);
+    const { store } = await storage.loadCampaignProfiles({ markInterruptedRuns: false });
+    const checkpoint = game.rt.getState().checkpoints[0];
+    assert.equal(checkpoint.savedAtSimSec, 0.05);
+    assert.equal(store.commands.rustborn.activeRun?.checkpoint?.savedAtSimSec, checkpoint.savedAtSimSec);
+    assert.ok(store.commands.rustborn.activeRun?.checkpointBundle);
+
+    const write = adapter.write;
+    adapter.write = async () => {
+      throw new Error('Disk temporarily full');
+    };
+    session.victory(game.op, request, 'B', { 'dw:plan:R1': 'B' }, 52);
+    await session.flush();
+    assert.ok(session.temporary);
+    session.close();
+    adapter.write = write;
+    await desk.open({ selectedCommandId: 'rustborn' });
+    assert.equal(desk.btnPrimary.dataset.warDeploy, 'rustborn-02');
+    assert.equal(readTransientCampaign(storage), undefined);
+    const { commands } = (await storage.loadCampaignProfiles()).store;
+    assert.equal(commands.rustborn.activeRun, null);
+    assert.equal(commands.rustborn.missionRecords['rustborn-01'].war?.first.flags['dw:plan:R1'], 'B');
+    assert.deepEqual(commands.ironbloom.completedMissionIds, ['ironbloom-01']);
+  } finally {
+    dispose();
+  }
+});
+
+for (const next of ['film', 'desk', 'restart'] as const) {
+  test(`a pending victory is committed before ${next} and cannot start a stale film`, async () => {
+    const { storage, adapter, session, dispose } = setup();
+    const writing = Promise.withResolvers<void>();
+    const allowWrite = Promise.withResolvers<void>();
+    const returned = Promise.withResolvers<void>();
+    const film = vi.spyOn(films, 'playWarFilm').mockReturnValue(() => {});
+    const game = battle('R1');
+    const live = game.sim as unknown as CampaignLiveSimHandle;
+    const controller = createWarSession({
+      storageManager: storage,
+      startCampaignMatch: () => live,
+      getSim: () => live,
+      closeFrontMenu: () => {},
+      openCampaignDesk: () => returned.resolve(),
+      setPaused: () => {},
+      issueFieldOrder: () => false,
+    });
+    try {
+      session.watch(live, missionRequest((await session.load()).commands.rustborn, game.op), false);
+      advance(game, 0.2);
+      await session.flush();
+      session.close();
+      const resume = missionRequest((await session.load()).commands.rustborn, game.op);
+      assert.equal(resume.mode, 'resume_checkpoint');
+      await controller.launch(resume);
+      const write = adapter.write;
+      adapter.write = async (key, value) => {
+        if (key === CAMPAIGN_PROFILE_STORAGE_KEY) {
+          writing.resolve();
+          await allowWrite.promise;
+        }
+        await write(key, value);
+      };
+      game.win('B');
+      advance(game, 0.1);
+      controller.syncFrame(live, 0.1);
+      await writing.promise;
+      assert.equal(film.mock.calls.length, 0);
+      if (next === 'desk') controller.returnToCampaignDesk();
+      const restart = next === 'restart' ? controller.restartCurrentChapter() : undefined;
+      allowWrite.resolve();
+      if (next === 'desk') await returned.promise;
+      else if (restart) await restart;
+      else await vi.waitFor(() => assert.equal(film.mock.calls[0]?.[1].phase, 'aftermath'));
+      const saved = (await storage.loadCampaignProfiles()).store.commands.rustborn;
+      assert.equal(saved.missionRecords['rustborn-01'].war?.first.flags['dw:plan:R1'], 'B');
+      assert.equal(film.mock.calls.length, next === 'film' ? 1 : 0);
+    } finally {
+      allowWrite.resolve();
+      controller.teardown();
+      film.mockRestore();
+      dispose();
+    }
+  });
+}
+
+test('an accepted checkpoint reports a failed write and can still be recovered at the desk', async () => {
+  const { storage, unreadable, session, desk, dispose } = setup();
+  try {
+    const game = battle('R1');
+    const request = missionRequest((await session.load()).commands.rustborn, game.op);
+    const writes: boolean[] = [];
+    session.watch(game.sim as unknown as CampaignLiveSimHandle, request, false, (_, durable) => writes.push(durable));
+    await session.flush();
+    unreadable.add(CAMPAIGN_PROFILE_STORAGE_KEY);
+    advance(game, 0.2);
+    await session.flush();
+    assert.deepEqual(writes, [false]);
+    assert.ok(session.canRetry);
+    session.close();
+    unreadable.clear();
+    await desk.open({ selectedCommandId: 'rustborn' });
+    assert.ok(desk.btnPrimary.textContent.includes(deskText('resume')));
+    assert.ok((await storage.loadCampaignProfiles()).store.commands.rustborn.activeRun?.checkpointBundle);
+  } finally {
+    dispose();
+  }
+});
+
+for (const desktop of [false, true]) {
+  test(`memory-only ${desktop ? 'desktop' : 'web'} checkpoints can resume without promising persistent saves`, async () => {
+    const h = installFrontHarness();
+    const storage = new StorageManager({
+      useWorker: false,
+      localStorage: null,
+      indexedDB: null,
+      tauriScope: desktop ? { location: { protocol: 'tauri:' } } : null,
+    });
+    const desk = new DeadWeightDesk(h.body as unknown as HTMLElement, { storage });
+    const session = new WarProgress(storage);
+    try {
+      const game = battle('R1');
+      const request = missionRequest((await session.load()).commands.rustborn, game.op);
+      assert.ok(session.temporary);
+      const writes: boolean[] = [];
+      session.watch(game.sim as unknown as CampaignLiveSimHandle, request, false, (_, durable) => writes.push(durable));
+      advance(game, 0.2);
+      await session.flush();
+      assert.deepEqual(writes, [false]);
+      session.close();
+      await desk.open({ selectedCommandId: 'rustborn' });
+      assert.ok(desk.root.textContent.includes(deskText('noSave')));
+      assert.ok(!desk.root.textContent.includes(deskText('saved')));
+      assert.ok(desk.btnPrimary.textContent.includes(deskText('resume')));
+      const resume = missionRequest((await session.load()).commands.rustborn, game.op);
+      assert.equal(resume.mode, 'resume_checkpoint');
+      assert.ok(session.restore(battle('R1').sim as unknown as CampaignLiveSimHandle, resume));
+      assert.ok(session.temporary);
+    } finally {
+      session.close();
+      desk.destroy();
+      storage.destroy();
+      h.restore();
+    }
+  });
+}

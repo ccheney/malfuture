@@ -18,6 +18,7 @@
 import { displaceGroundUnit, type GroundMotionFinder } from './groundMotion.js';
 import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { spendRepairAlloy } from './repairCost.js';
+import { BIOME } from '../map/constants.js';
 import type { BridgeSpan } from '../map/bridgeGeometry.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import {
@@ -31,6 +32,7 @@ import {
 } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
+import { workshopChanged, type WorkshopRuntime } from '../campaign/deadWeight/workshop.js';
 import {
   canExecuteChitinMorph,
   canPackRustbornFacility,
@@ -280,6 +282,7 @@ export interface FactionBeamLike {
 }
 
 export interface FactionMechanicsSimLike {
+  campaignRuntime?: WorkshopRuntime | null;
   legends?: { special(id: number): boolean };
   tick?: number;
   time?: number;
@@ -314,6 +317,7 @@ export interface FactionMechanicsSimLike {
   map?: {
     inBounds?: (tx: number, tz: number) => boolean;
     walkGrid?: Uint8Array;
+    biomes?: Uint8Array;
     worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
     getHeightAtWorld?: (wx: number, wz: number) => number;
@@ -1616,6 +1620,7 @@ function seedRootsInRadius(
   if (!cs) return;
   const f32Floor = Math.fround(floor) < floor ? Math.fround(floor + 1e-6) : floor;
   const walkGrid = sim.map?.walkGrid;
+  const biomes = sim.map?.biomes;
   const bldGrid = sim.pathfinder?.buildingGrid;
   const { roots, rootVariant } = cs;
   let disc = rootDiscs.get(owner);
@@ -1636,6 +1641,10 @@ function seedRootsInRadius(
   for (const idx of disc.indices) {
     if (!(roots[idx] < f32Floor)) continue;
     if ((walkGrid && walkGrid[idx] === 0) || (bldGrid && bldGrid[idx] !== 0)) continue;
+    // CrystalSim clears roots on pavement when publishing tiles. Don't
+    // grant an invisible tick of regeneration there between publications.
+    const biome = biomes?.[idx];
+    if (biome === BIOME.CONCRETE || biome === BIOME.ASPHALT) continue;
     roots[idx] = f32Floor;
     if (rootVariant && rootVariant[idx] === 0) rootVariant[idx] = CRYSTAL_VIRIDIAN;
     dirty = true;
@@ -2197,6 +2206,18 @@ export function stepAureliaShieldsAndDividends(sim: FactionMechanicsSimLike, dt:
 // 5. RUSTBORN NOMADS
 // ============================================================================
 
+export function scrapHpMult(tier = 0): number {
+  const C = FACTION_MECHANICS_CONSTANTS.rustborn;
+  return tier >= 2 ? C.scrapTier2HpMult : tier >= 1 ? C.scrapTier1HpMult : 1;
+}
+
+// The saved maximum includes the fitted hull, veterancy and armor. Only
+// scrap stacks on top. Its multipliers exceed one, so reversing the rounded
+// upgrade recovers the exact integer hull even before campaign flags load.
+export function hullBeforeScrap(maxHp: number, tier = 0): number {
+  return tier > 0 ? Math.round(maxHp / scrapHpMult(tier)) : maxHp;
+}
+
 /**
  * Spawns a collectible Scrap Crate in `sim.scrapCrates` (max 48, FIFO eviction) when vehicles die.
  */
@@ -2505,6 +2526,7 @@ export function stepRustbornFacilityPacking(sim: FactionMechanicsSimLike, dt: nu
       if (trailer) {
         trailer.packedBuildingType = packedType;
         trailer.hp = Math.max(1, Math.round(trailer.maxHp * hpRatio));
+        workshopChanged(sim.campaignRuntime, team, packedType, b.id, trailer.id);
         spawned.push(trailer);
       }
     }
@@ -2643,6 +2665,7 @@ export function deployRustbornTrailer(
     deployed.hp = Math.max(1, Math.round(deployed.maxHp * hpRatio));
     deployed.buildProgress = 1.0;
     deployed.constructing = false;
+    workshopChanged(sim.campaignRuntime, team, bType, unitId, deployed.id);
   }
   return deployed;
 }

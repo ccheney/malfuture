@@ -104,6 +104,8 @@ export type CampaignLaunchMode =
   | 'replay_ending';
 
 export interface CampaignLaunchRequest {
+  /** Inherit the last replay of the preceding operation, leaving the first victory intact. */
+  readonly warFork?: boolean;
   readonly commandId: CampaignCommandId;
   readonly kind: CampaignRunKind;
   readonly scenarioId: CampaignMissionId | CampaignHomeVisitId | CampaignEndingId;

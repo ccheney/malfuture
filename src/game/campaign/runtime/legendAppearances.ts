@@ -1,7 +1,7 @@
 import type { CampaignCommandId, CampaignMissionId } from '../types.js';
 
-// A guest joins the first active objective of this chapter. The choice at
-// The Last Lift still owns the later Skirmish reward and its memento.
+// A guest joins the first active objective of this chapter. Only a victory
+// at Pentad grants the subsequent Skirmish reward and its memento.
 interface Appearance {
   mission: CampaignMissionId;
   opening: string;

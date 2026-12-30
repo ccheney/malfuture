@@ -1159,6 +1159,11 @@ export interface SimSerializableSubsystem {
 }
 
 export interface SimRelicSystem extends SimSerializableSubsystem {
+  spawnRelicAt?: (
+    x: number,
+    z: number,
+    options?: { force?: boolean; revealAt?: number; expose?: boolean; cooldown?: number; source?: string }
+  ) => SimRelicEntry | null;
   trySocket: (unit: SimUnitState, building: SimBuildingState, decommission?: boolean) => unknown;
   getMaxTeamCores: () => number;
   getTeamCoreCount: (team: number) => number;
@@ -1187,6 +1192,7 @@ export interface SimRelicSystem extends SimSerializableSubsystem {
 }
 
 export interface SimCacheVaultSystem extends SimSerializableSubsystem {
+  grantOvershield: (unit: Pick<UnitState, 'overshield' | 'overshieldTimer'>, amount: number, duration: number) => void;
   vaults: VaultEntry[];
   neutralEntities: Array<SimExternalTarget & { id: number }>;
   caches: CacheEntry[];

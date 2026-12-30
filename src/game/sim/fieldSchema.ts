@@ -36,6 +36,8 @@ export const unitFields = [
 ] as const satisfies readonly Field<keyof SimUnitState & string>[];
 export const buildingFields = [
   ...mirror,
+  ['corrosionStacks', 'cs', 0],
+  ['corrosionTimer', 'ct', 0],
   ['thermalMarkTimer', 'tm', 0],
   ['preyMarkTimer', 'pm', 0],
   ['freezeTimer', 'ft', 0],

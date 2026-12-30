@@ -266,7 +266,7 @@ export function mantis(s: StoryStage, x: number, y: number, z: number, yaw = 0, 
 }
 // Long Mother is a chain, tail to crown. The wake-up bend propagates
 // from the neck down the plates while the last four stay on the salt.
-function mother(
+export function mother(
   s: StoryStage,
   x: number,
   y: number,
@@ -347,7 +347,7 @@ function arch(s: StoryStage, x: number, z: number, scale = 1) {
 function tin(s: StoryStage, x: number, y: number, z: number, yaw = 0, r = 1) {
   s.put(key('vessel'), x, y + 0.024 * r, z, yaw, r * 0.463);
 }
-function wetCave(s: StoryStage) {
+export function wetCave(s: StoryStage) {
   s.night(0.63);
   s.put(home('vault'), 0, 0, -8, 0, 0.84);
   for (const d of sides) {
@@ -357,7 +357,7 @@ function wetCave(s: StoryStage) {
   }
   arch(s, 0, -2.58, 0.914);
 }
-function valley(s: StoryStage) {
+export function valley(s: StoryStage) {
   for (const d of sides)
     for (let i = -2; i < 3; i++) {
       const x = d * (7.6 + 1.33 * cos(i));
@@ -378,7 +378,7 @@ function nursery(s: StoryStage, rows = 2) {
       grub(s, x + 0.144, 0.117, z, -7 * i, 0.82, 0.5 + 0.499 * sin(2 * sceneClock(s) + i));
     }
 }
-function gallery(s: StoryStage) {
+export function gallery(s: StoryStage) {
   s.night(0.72);
   s.put(site('coinFan'), 2.741, 2.16, -4.87, 0, 0.91);
   s.put(site('steamTins'), -2.597, 0, -2.44);

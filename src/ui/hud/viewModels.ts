@@ -2262,6 +2262,7 @@ export function getAlertButtonState(
       ? formatSimAlert(latestPing) || tacticalFallback
       : freshAlert
         ? formatSimAlert({
+            type: freshAlert.type,
             message: freshAlert.message ?? freshAlert.text,
             textKey: freshAlert.textKey,
             textParams: freshAlert.textParams,

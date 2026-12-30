@@ -10,23 +10,17 @@ import { listenerOptions } from './lifetime.js';
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
-import {
-  CAMPAIGN_CATALOG,
-  getCampaignCommand,
-  getCampaignHomeVisit,
-  getCampaignMission,
-} from '../game/campaign/catalog.js';
+import { COMMANDS, operationFor } from '../game/campaign/deadWeight/book.js';
+import { visitForId } from '../game/campaign/deadWeight/preparations.js';
 import { isCampaignCommandId } from '../game/campaign/profiles.js';
-import { CAMPAIGN_ENDING_ID, type CampaignCommandId } from '../game/campaign/types.js';
+import type { CampaignCommandId, CampaignHomeVisitId } from '../game/campaign/types.js';
 import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
 import { getLocalizedFactionName, getLocalizedMapName } from '../i18n/catalogFormat.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
-import {
-  FrontCampaignController,
-  type CampaignLaunchRequest,
-  type CampaignProfileStorageLike,
-} from './frontCampaign.js';
+import { DeadWeightDesk } from './deadWeightDesk.js';
+import { campaignPreview } from './deadWeightDeskParts.js';
+import { type CampaignLaunchRequest, type CampaignProfileStorageLike } from './frontCampaign.js';
 import {
   FRONT_MENU_ACCENTS,
   FRONT_MENU_MODES,
@@ -42,7 +36,7 @@ export { FRONT_MENU_ACCENTS, FRONT_MENU_MODES };
 type MenuChoice = LobbyGameMode | 'guided' | 'campaign';
 export const TUTORIAL_SPOTLIGHT_KEY = 'malfuture.tutorialSpotlight.v1';
 export const CAMPAIGN_MENU_BRIEF_TAGLINE =
-  'THE LAST DISTRICT — Five commands across twelve days on intact Vesper before the Fracture. Walk the district streets, keep the shifts running, and carry one Singularity Core to the Last Lift.';
+  'Five armies fight over the Singularity Core. The fleet is falling. Chitin is eating through the bedrock. Whoever holds Pentad chooses where the weight lands.';
 const memory = createMemoryStorage();
 
 function shouldFeatureTutorial(): boolean {
@@ -236,12 +230,12 @@ function resolveActiveCampaignContinueMeta(
 ): { readonly commandLabel: string; readonly chapterLabel: string } | null {
   if (!runtime) return null;
   const scenarioId = String(runtime.scenarioId ?? runtime.definition?.id ?? '').trim();
-  const mission = scenarioId ? getCampaignMission(scenarioId) : undefined;
-  const visit = !mission && scenarioId ? getCampaignHomeVisit(scenarioId) : undefined;
+  const mission = scenarioId ? operationFor(scenarioId) : undefined;
+  const visit = !mission && scenarioId ? visitForId(scenarioId as CampaignHomeVisitId) : undefined;
   const rawCmd = mission?.commandId ?? visit?.commandId ?? runtime.definition?.commandId;
   const commandId: CampaignCommandId | null = isCampaignCommandId(rawCmd) ? rawCmd : null;
   const commandLabel = commandId
-    ? getLocalizedFactionName(commandId, getCampaignCommand(commandId).name).toUpperCase()
+    ? getLocalizedFactionName(commandId, COMMANDS[commandId].name).toUpperCase()
     : t('uiFront.campaign.menuTitle', undefined, 'CAMPAIGN').toUpperCase();
 
   let chapterLabel: string;
@@ -252,13 +246,11 @@ function resolveActiveCampaignContinueMeta(
       `Chapter ${mission.index} · ${mission.title}`
     ).toUpperCase();
   } else if (visit) {
-    chapterLabel = `${getCampaignCommand(visit.commandId).home.title.toUpperCase()} · ${visit.title.toUpperCase()}`;
-  } else if (scenarioId === CAMPAIGN_ENDING_ID) {
-    chapterLabel = CAMPAIGN_CATALOG.ending.title.toUpperCase();
+    chapterLabel = `${visit.district.toUpperCase()} · ${visit.title.toUpperCase()}`;
   } else if (runtime.definition?.title && runtime.definition.title.trim()) {
     chapterLabel = runtime.definition.title.trim().toUpperCase();
   } else {
-    chapterLabel = t('uiFront.campaign.title', undefined, 'THE LAST DISTRICT').toUpperCase();
+    chapterLabel = t('uiFront.campaign.title', undefined, 'DEAD WEIGHT').toUpperCase();
   }
 
   return { commandLabel, chapterLabel };
@@ -359,7 +351,7 @@ export class FrontMenuController {
   modeList: HTMLElement | null;
   btnCampaign: HTMLButtonElement | null;
   btnMultiplayer: HTMLButtonElement | null;
-  campaignDesk: FrontCampaignController | null;
+  campaignDesk: DeadWeightDesk | null;
   briefPanel: HTMLElement | null;
   briefKind: HTMLElement | null;
   briefName: HTMLElement | null;
@@ -398,7 +390,7 @@ export class FrontMenuController {
     this.btnMultiplayer = byId('btn-front-multiplayer') as HTMLButtonElement | null;
     this.btnCampaign = this._ensureCampaignRow();
     this.campaignDesk = this.root
-      ? new FrontCampaignController(this.root, {
+      ? new DeadWeightDesk(this.root, {
           storage: callbacks.campaignStorage,
           onLaunch: (request) => {
             this._lastCampaignLaunch = request;
@@ -621,7 +613,7 @@ export class FrontMenuController {
         this.briefKind.textContent = t('uiFront.campaign.briefKind', undefined, 'STORY CAMPAIGN · 5 COMMANDS');
       }
       if (this.briefName) {
-        this.briefName.textContent = t('uiFront.campaign.title', undefined, 'THE LAST DISTRICT');
+        this.briefName.textContent = t('uiFront.campaign.title', undefined, 'DEAD WEIGHT');
       }
       if (this.briefTag) {
         this.briefTag.textContent = t('uiFront.campaign.briefOverview', undefined, CAMPAIGN_MENU_BRIEF_TAGLINE);
@@ -632,7 +624,11 @@ export class FrontMenuController {
       if (this.briefMaps) {
         this.briefMaps.textContent = t('uiFront.campaign.briefChapters', undefined, '45 MISSIONS · 15 HOME VISITS');
       }
-      this.briefStrip?.replaceChildren();
+      if (this.briefStrip && this.campaignDesk) {
+        this.briefStrip.replaceChildren(
+          campaignPreview(this.campaignDesk.selectedCommandId, (id, button) => void this.openCampaign(button, id))
+        );
+      }
       this.briefWin?.replaceChildren();
       this.briefLose?.replaceChildren();
       return;
@@ -789,10 +785,11 @@ export class FrontMenuController {
     if (typeof document.createElementNS === 'function') {
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
-      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('class', 'mode-emblem');
       svg.setAttribute('aria-hidden', 'true');
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', 'M2.5 3.5h4.2L8 4.8l1.3-1.3h4.2v9H9.3L8 13.5l-1.3-1H2.5zM8 4.8v8.7');
+      path.setAttribute('d', 'M2 4h6l4 2 4-2h6v15h-6l-4 2-4-2H2zM12 6v15M5 9h4m-4 4h4m6-4h4m-4 4h4');
       svg.appendChild(path);
       ico.appendChild(svg);
     }
@@ -803,7 +800,7 @@ export class FrontMenuController {
     mn.textContent = t('uiFront.campaign.menuTitle', undefined, 'CAMPAIGN');
     const kd = document.createElement('span');
     kd.className = 'fm-kd';
-    kd.textContent = t('uiFront.campaign.menuSubtitle', undefined, 'THE LAST DISTRICT · 5 COMMANDS');
+    kd.textContent = t('uiFront.campaign.menuSubtitle', undefined, 'DEAD WEIGHT');
     labelWrap.append(mn, kd);
     ico.appendChild(labelWrap);
 

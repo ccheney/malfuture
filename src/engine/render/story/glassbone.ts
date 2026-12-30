@@ -167,7 +167,7 @@ function insertHand(
     );
   model(s, material, ...tip, yaw, k, pitch);
 }
-function person(s: StoryStage, who: Role, x: number, y: number, z: number, yaw = 0, p: Pose = {}) {
+export function person(s: StoryStage, who: Role, x: number, y: number, z: number, yaw = 0, p: Pose = {}) {
   const k = p.scale ?? 1,
     step = ((p.walk ?? 0) * Math.PI) / (0.58 * k);
   const stride = p.walk === undefined ? 0 : Math.cos(step),
@@ -323,7 +323,7 @@ function queue(
     person(s, who, rx, y, rz, yaw, pose);
   }
 }
-function city(s: StoryStage, indoors = false) {
+export function city(s: StoryStage, indoors = false) {
   if (s.art === 'search-horizon') {
     // The launch towers have stood empty since the evacuation.
     for (const d of sides) {
@@ -781,7 +781,7 @@ function pharmacy(s: StoryStage) {
     }
   }
 }
-function train(s: StoryStage, x: number, z: number, y = 0) {
+export function train(s: StoryStage, x: number, z: number, y = 0) {
   // Let the engine lead the same two armoured freight cars used in a match.
   const direction = s.art === 'two-loads' ? -1 : 1;
   for (const lane of [-1, 0, 1]) s.put('nineRails', lane * 10, y, z);

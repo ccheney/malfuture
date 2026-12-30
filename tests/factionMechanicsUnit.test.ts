@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MAP_SIZE, SeededRNG, TILE_SIZE } from '../src/engine/math.js';
 import { BUILDINGS, UNITS } from '../src/game/config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../src/game/crystalSim.js';
+import { BIOME } from '../src/game/map/constants.js';
 import {
   FACTION_MECHANICS_CONSTANTS,
   absorbPersonalShield,
@@ -531,12 +532,18 @@ describe('3. Chitin Covenant mechanics', () => {
     buildingGrid[2] = 1;
     sim.map!.walkGrid![3] = 0;
     sim.map!.inBounds = (x, z) => !(x === 4 && z === 0);
+    const biomes = new Uint8Array(MAP_SIZE * MAP_SIZE);
+    sim.map!.biomes = biomes;
+    biomes[5] = BIOME.CONCRETE;
+    biomes[6] = BIOME.ASPHALT;
 
     stepChitinMycelialCultivation(sim, 0.05);
     assert.equal(cs._dirty, true);
     assert.equal(cs.rootVariant![0], CRYSTAL_VOLTAIC);
     assert.equal(cs.roots[1], 1);
     assert.deepEqual(Array.from(cs.roots.slice(2, 5)), [0, 0, 0]);
+    assert.equal(cs.roots[5], 0, 'Paved tiles must not briefly heal Chitin before the next crystal rebuild');
+    assert.equal(cs.roots[6], 0);
     assert.ok(cs.roots[radius] >= rootSeedFloor);
     assert.equal(cs.rootVariant![radius], CRYSTAL_VIRIDIAN);
     assert.equal(cs.roots[MAP_SIZE + radius], 0);
@@ -545,8 +552,10 @@ describe('3. Chitin Covenant mechanics', () => {
     stepChitinMycelialCultivation(sim, 0.05);
     assert.equal(cs._dirty, false);
     buildingGrid[2] = 0;
+    biomes[6] = BIOME.DIRT;
     stepChitinMycelialCultivation(sim, 0.05);
     assert.ok(cs.roots[2] >= rootSeedFloor);
+    assert.ok(cs.roots[6] >= rootSeedFloor, 'Breaking up the road exposes soil for cultivation');
     assert.equal(cs._dirty, true);
   });
 

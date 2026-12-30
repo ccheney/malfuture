@@ -152,8 +152,10 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
       : null;
   // A preset only honours an explicit top-level seed; procedural.seed is read for procedural maps only.
   const mapSeed = resolveSkirmishSeed(mapId, opts, procedural);
-  const startingCredits = opts.startingCredits ?? live.currentMatchOpts.startingCredits;
-  const mutators = opts.mutators ?? live.currentMatchOpts.mutators ?? null;
+  const startingCredits = opts.campaignScenario ? 0 : (opts.startingCredits ?? live.currentMatchOpts.startingCredits);
+  const mutators = opts.campaignScenario
+    ? { diplomacy: false }
+    : (opts.mutators ?? live.currentMatchOpts.mutators ?? null);
   const soloCallsignRaw = (live.dialogsRef?.mpCallsignInput?.value || live.cachedLocalStorageCallsign || 'Commander')
     .trim()
     .slice(0, 28);

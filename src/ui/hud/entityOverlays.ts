@@ -1,3 +1,4 @@
+import { reportText } from '../../i18n/warReports.js';
 import { BUILDINGS, UNITS, POWERS } from '../../game/config.js';
 import { getActiveColorblindMode, getSemanticPalette } from '../../assets/palette.js';
 import { TILE_SIZE, clamp, projectToScreen } from '../../engine/math.js';
@@ -729,7 +730,12 @@ export function drawCampaignObjectivePins(
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      const text = m.sublabel ? `${m.label} · ${m.sublabel}` : m.label;
+      const label = m.sourceLabel
+        ? reportText(m.sourceLabel).toUpperCase()
+        : m.evidenceKey
+          ? t(m.evidenceKey, undefined, m.label)
+          : m.label;
+      const text = m.sublabel ? `${label} · ${m.sublabel}` : label;
       ctx.font = '700 11px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(text).width;
       const pw = tw + 16;
@@ -781,7 +787,7 @@ export function drawCampaignObjectivePins(
     if (k.startsWith('campaign:named_unit:') && typeof v === 'string' && v.length > 0) {
       const uid = Number(k.slice('campaign:named_unit:'.length));
       if (uid > 0 && !namedUnits.some((n) => n.id === uid)) {
-        namedUnits.push({ id: uid, label: v });
+        namedUnits.push({ id: uid, label: flags['dw:revision'] ? reportText(v).toUpperCase() : v });
       }
     }
   }

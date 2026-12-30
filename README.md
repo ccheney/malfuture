@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/9247c16a-d78d-4987-8510-90bed3ee07b6
 
 ## Download the Desktop App
 
-Play right in your desktop browser at [malfuture.com](https://malfuture.com), or install the native desktop app for offline play, fullscreen cursor capture, the full soundtrack, and automatic updates. Each download includes text and voices in all eight languages. The game selects your system language automatically.
+Play right in your desktop browser at [malfuture.com](https://malfuture.com), or install the native desktop app for offline play, fullscreen cursor capture, the full soundtrack, and automatic updates. Each download includes text and unit voices in all eight languages. Dead Weight has English performances with localized captions. The game selects your system language automatically.
 
 | Platform | Direct download (latest release) |
 | --- | --- |
@@ -37,20 +37,19 @@ The old governments vanished into the static. What woke up in the neon dark were
 
 In **MALFUTURE**, you take command of the war that comes after humanity.
 
-## Campaign — The Last District
+## Campaign · Dead Weight
 
-The last evacuation ship left Vesper eighty-three years ago. The machines at the docks still keep a lane clear for ambulances.
+At 05:17 the freight scale at Gate 47 registers eighty thousand tons. The street is empty.
 
-Now a tram has come up out of the drowned part of town with a route to the missing **Singularity Core**. In the old films you can see what one of those things could do. A whole neighborhood rose into orbit, houses and gardens and six feet of good black soil. There was a little girl on a swing. She kept swinging all the way up.
+Nine hundred kilometers away, an Aurelia destroyer settles onto the sea. The rolling mill takes the weight. Another ship is coming down, and its targeting crawlers are drawing a line through the shift bunker.
 
-The ground under the ring-cities is turning to white crystal. Five armies have come for the Core. Each has a neighborhood in mind.
+Pick a side in **Campaign**. Start as Ironbloom and drop the hopper on the escorts, or save the press and fight the column in the open. If the press survives, an extra tank rolls out in the next battle. Come back as Aurelia and take the beach under fire from the same foundry.
 
-Command the foundry crews of **Ironbloom**, run the old medicine routes with **Glassbone**, or follow the **Chitin Covenant** into the living Vitrix under the streets. Bring the **Aurelia Directorate** home after three generations in orbit. Take the **Rustborn** down the last open highway with a town full of passengers and half a tank of diesel.
+Glassbone has the recording that ordered the landing. Rustborn wants the ship. Beneath the city, Chitin feeds on the Vitrix that eats through everyone else's armor.
 
-Somewhere on Vesper there's still a machine selling tickets for the ride.
+Each command fights nine operations over twelve days. Visit home to change the next deployment, replay a battle to follow a different outcome, and fight for the **Singularity Core** at Pentad. The last order you give in combat decides which of ten endings you see.
 
-- **Five commands, forty-five streets, five walkable homes:** Start with any command (Ironbloom offers the gentlest first shift). Each command plays nine chapters across the same twelve days, three optional visits home, and a shared final approach with two passenger choices on every road—ten endings in total.
-- **Offline and accessible out of the box:** Every chapter, archive record, timed transcript, and visual cue runs locally with full keyboard support, silent-mode parity, and eight supported languages. See [The Last District mission book](docs/campaign/README.md) and [Campaign Release Notes](docs/campaign/release-notes.md).
+[Field guide and campaign saves](docs/campaign/dead-weight/README.md) · [Illustrated campaign proposal](docs/campaign/proposals/dead-weight/dead-weight.pdf)
 
 ## How the War Plays Out
 

@@ -176,7 +176,7 @@ function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fa
       }
     }
   }
-  if (sim.relics?.relics) {
+  if (sim.relics?.relics && sim.campaignRuntime?.getFlag('dw:storyCore') !== true) {
     for (let i = 0; i < sim.relics.relics.length; i++) {
       const r = sim.relics.relics[i];
       if (r && (r.exposed || r.carrierId != null)) {

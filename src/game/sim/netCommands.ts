@@ -1,3 +1,4 @@
+import { acceptsFieldOrder } from '../campaign/deadWeight/fieldOrders.js';
 import { packHarvest } from './harvestState.js';
 import { packPropStates } from './propState.js';
 import { packFields, copyFields, unitFields, buildingFields, teamCooldowns } from './fieldSchema.js';
@@ -102,6 +103,8 @@ function getCampaignScenarioCommandFailure(
     Object.prototype.hasOwnProperty.call(state.sideJobs, sideJobId) ? state.sideJobs[sideJobId] : undefined;
 
   switch (cmd as CampaignNetCommandName) {
+    case 'campaign_field_order':
+      return acceptsFieldOrder(rt, sp.order) ? null : { code: 'REJECTED' };
     case 'campaign_accept_side_job': {
       const sj = lookupSideJob(sp.sideJobId as string);
       if (!sj) return { code: 'UNKNOWN_TYPE' };
@@ -752,6 +755,7 @@ function isFullSnapshotOf(
 
 // Fields a delta carries whole, only when they differ from the baseline.
 const WHOLE_FIELDS = [
+  'nextDebrisId',
   'orbitalSats',
   'orbitalSat',
   'structuralBreakups',
@@ -923,6 +927,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     netSeq: deltaSnap.netSeq,
     serverTime: deltaSnap.serverTime,
     eventSeq: deltaSnap.eventSeq,
+    nextDebrisId: deltaSnap.nextDebrisId ?? baseSnap.nextDebrisId,
     tick: deltaSnap.tick,
     time: deltaSnap.time,
     startingCredits: deltaSnap.startingCredits !== undefined ? deltaSnap.startingCredits : baseSnap.startingCredits,
@@ -1912,6 +1917,14 @@ export const netCommandsMethods = {
         );
       }
 
+      case 'campaign_field_order': {
+        const rt = this.campaignRuntime;
+        if (!rt || team !== rt.playerTeam || this.gameMode !== 'skirmish' || this.isNetClient) return false;
+        const check = sanitizeCampaignCommandPayload('campaign_field_order', p);
+        if (!check.ok || !acceptsFieldOrder(rt, check.payload.order)) return false;
+        rt.setFlag('dw:issued', check.payload.order);
+        return true;
+      }
       case 'campaign_accept_side_job': {
         const rt = this.campaignRuntime;
         if (this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
@@ -2391,6 +2404,7 @@ export const netCommandsMethods = {
     const fullSnap: NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields = {
       mapgenVersion,
       eventSeq: this._netEventSeq,
+      nextDebrisId: this._debrisSeq,
       tick: this.tick,
       time: r2(this.time),
       startingCredits: this.startingCredits,

@@ -295,7 +295,7 @@ export function createCampaignInteractivePanels(
     pauseButton.addEventListener('click', () => {
       paused = !paused;
       options.audio.setPaused(paused);
-      pauseButton.textContent = paused ? 'RESUME' : 'PAUSE';
+      stage.setPaused(paused);
     });
     const beginReading = (track: BroadcastRecording) => {
       options.audio.playBroadcastBeat({ id: track.id, speechPath: track.path, audioCueIds: [] });
@@ -306,7 +306,7 @@ export function createCampaignInteractivePanels(
       stage.setTitle(title);
       if (paused) options.audio.setPaused(false);
       paused = false;
-      pauseButton.textContent = 'PAUSE';
+      stage.setPaused(false);
       leadInMs = delayMs;
 
       elapsedMs = 0;

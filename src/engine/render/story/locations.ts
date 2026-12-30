@@ -20,6 +20,7 @@ export interface Location {
 }
 
 export function locationKey(id: string, command: CampaignCommandId) {
+  if (id.startsWith('dw/')) return id.split('/')[1];
   if (id.startsWith('of-') || /^b[123]-/.test(id) || id === 'twelve-days' || id === 'clinic') return 'concourse';
   if (
     id === 'last-mile' ||

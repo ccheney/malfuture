@@ -6,6 +6,7 @@
  */
 
 import { CAMPAIGN_CATALOG, getCampaignBroadcast, getCampaignHomeVisit, getCampaignMission } from './catalog.js';
+import { readWarHistory, WAR_REVISION } from './deadWeight/history.js';
 import {
   DEFAULT_PROFILE_TIMESTAMP_ISO,
   buildFreightManifestCard,
@@ -109,6 +110,15 @@ export interface CampaignProfileParseResult {
   readonly quarantinedRaw?: string;
 }
 
+/** A future version or an unrecoverable record must never be overwritten implicitly.
+ * A verified backup still allows safe repair after an interrupted write. */
+export function mustPreserveCampaign(result: CampaignProfileParseResult): boolean {
+  return (
+    result.diagnostics.some((d) => d.code === 'UNSUPPORTED_SCHEMA_VERSION') ||
+    (result.status === 'recovered_invalid' && !result.diagnostics.some((d) => d.code === 'RECOVERED_FROM_BACKUP'))
+  );
+}
+
 export interface SerializeEnvelopeOptions {
   readonly writeState?: CampaignProfileWriteState;
   readonly sequence?: number;
@@ -145,7 +155,7 @@ function asNonNegativeInt(value: unknown, fallback = 0): number {
 }
 
 function asNonNegativeNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value * 10) / 10 : null;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function normalizeDifficulty(value: unknown, fallback: CampaignDifficultyId = 'standard'): CampaignDifficultyId {
@@ -256,6 +266,8 @@ function sanitizeCheckpointSnapshot(raw: unknown): CampaignCheckpointSnapshot | 
     checkpointId,
     scenarioId,
     savedAtTick: asNonNegativeInt(raw.savedAtTick, 0),
+    // Keep the exact simulation time. Rounding 20 Hz checkpoints makes an
+    // unchanged durable record look like a conflicting run after a failed write.
     savedAtSimSec: asNonNegativeNumber(raw.savedAtSimSec) ?? 0,
     roadState: sanitizeStringRecord(raw.roadState),
     civilianStates: sanitizeStringRecord(raw.civilianStates),
@@ -470,6 +482,7 @@ function sanitizeActiveRun(
     commandId,
     difficulty: normalizeDifficulty(rawRun.difficulty, fallbackDifficulty),
     isReplay: Boolean(rawRun.isReplay),
+    ...(rawRun.warFork === true && kind === 'mission' && chapterIndex > 1 ? { warFork: true } : {}),
     chapterIndex: isCampaignMissionIndex(rawRun.chapterIndex) ? rawRun.chapterIndex : chapterIndex,
     startedAtIso: normalizeIsoTimestamp(rawRun.startedAtIso, fallbackIso),
     lastHeartbeatAtIso: normalizeIsoTimestamp(rawRun.lastHeartbeatAtIso, fallbackIso),
@@ -485,7 +498,8 @@ function hydrateCommandRecord(
   raw: unknown,
   nowIso: string,
   catalog: CampaignCatalog,
-  diagnostics: CampaignProfileDiagnostic[]
+  diagnostics: CampaignProfileDiagnostic[],
+  inWar: boolean
 ): CampaignCommandProfileRecord {
   const fresh = createFreshCommandProfile(commandId, nowIso);
   if (!isRecord(raw)) return fresh;
@@ -561,14 +575,17 @@ function hydrateCommandRecord(
           ? 'victory'
           : null;
 
+    const war = inWar && isCompleted ? readWarHistory(commandId, idx, rawRec?.war) : undefined;
+    const bestDuration = asNonNegativeNumber(rawRec?.bestDurationSec);
     missionRecords[mid] = {
+      ...(war ? { war } : {}),
       missionId: mid,
       index: idx,
       completed: isCompleted,
       completions,
       firstCompletedAtIso: isCompleted ? normalizeIsoTimestamp(rawRec?.firstCompletedAtIso, updatedAtIso) : null,
       lastCompletedAtIso: isCompleted ? normalizeIsoTimestamp(rawRec?.lastCompletedAtIso, updatedAtIso) : null,
-      bestDurationSec: asNonNegativeNumber(rawRec?.bestDurationSec),
+      bestDurationSec: bestDuration === null ? null : Math.round(bestDuration * 10) / 10,
       bestDifficulty: bestDiff,
       completedDifficulties: diffs,
       lastOutcome,
@@ -747,7 +764,7 @@ function hydrateCommandRecord(
   }
 
   const missionNineId = makeMissionId(commandId, 9);
-  const endingCompleted = Boolean(lastFreightCard);
+  const endingCompleted = inWar ? Boolean(missionRecords[missionNineId]?.war?.first.ending) : Boolean(lastFreightCard);
   const endingUnlocked = Boolean(raw.endingUnlocked) || completedMissionIds.includes(missionNineId) || endingCompleted;
 
   const activeRun = sanitizeActiveRun(
@@ -792,8 +809,16 @@ function hydrateFullStore(
   rawStore: Record<string, unknown>,
   nowIso: string,
   catalog: CampaignCatalog,
-  diagnostics: CampaignProfileDiagnostic[]
+  diagnostics: CampaignProfileDiagnostic[],
+  archive = false
 ): CampaignProfileStore {
+  const inWar = !archive && rawStore.campaignRevision === WAR_REVISION;
+  // Historical snapshots never undergo interruption recovery. Stop after one level,
+  // even if an imported record contains further nested archives.
+  const legacyCampaign =
+    inWar && isRecord(rawStore.legacyCampaign) && isRecord(rawStore.legacyCampaign.commands)
+      ? hydrateFullStore(rawStore.legacyCampaign, nowIso, catalog, diagnostics, true)
+      : undefined;
   const createdAtIso = normalizeIsoTimestamp(rawStore.createdAtIso, nowIso);
   const updatedAtIso = normalizeIsoTimestamp(rawStore.updatedAtIso, createdAtIso);
   const revision = asNonNegativeInt(rawStore.revision, 0);
@@ -835,7 +860,8 @@ function hydrateFullStore(
       commandsByCanonical.get(commandId),
       nowIso,
       catalog,
-      diagnostics
+      diagnostics,
+      inWar
     );
   }
 
@@ -869,6 +895,8 @@ function hydrateFullStore(
     createdAtIso,
     updatedAtIso,
     revision,
+    ...(inWar ? { campaignRevision: WAR_REVISION } : {}),
+    ...(legacyCampaign ? { legacyCampaign } : {}),
     worldPrologue: watched ? 'complete' : bookmark,
     lastPlayedCommandId,
     commands,
@@ -923,6 +951,25 @@ function tryParseSinglePayload(raw: string, nowIso: string, catalog: CampaignCat
     diagnostics.push({
       code: 'INVALID_PAYLOAD',
       message: 'Stored campaign profile root must be a JSON object.',
+    });
+    return {
+      ok: false,
+      interruptedWrite: false,
+      migrated: false,
+      unwrapped: false,
+      sourceSchemaVersion: null,
+      sequence: 0,
+      diagnostics,
+    };
+  }
+
+  const record =
+    parsed.format === CAMPAIGN_PROFILE_ENVELOPE_FORMAT && isRecord(parsed.payload) ? parsed.payload : parsed;
+  if (record.campaignRevision !== undefined && record.campaignRevision !== WAR_REVISION) {
+    diagnostics.push({
+      code: 'UNSUPPORTED_SCHEMA_VERSION',
+      field: 'campaignRevision',
+      message: 'Unsupported campaign edition.',
     });
     return {
       ok: false,

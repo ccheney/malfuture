@@ -1,3 +1,4 @@
+import { reportText } from '../i18n/warReports.js';
 import { LEGENDS, type LegendRoster, type Memento } from '../game/legendRoster.js';
 import type { Legend } from '../game/sim/legends.js';
 import type { Simulation } from '../game/simulation.js';
@@ -32,13 +33,20 @@ export function legendBadge(target: HTMLElement, key: unknown, roster?: LegendRo
     doc = target.ownerDocument ?? document;
   const badge = doc.createElement('div');
   badge.className = 'legend-badge' + (style ? '' : ' locked');
-  badge.innerHTML = portrait(id) + '<div><strong>' + def.name + '</strong><small></small></div>';
-  const sub = badge.querySelector('small');
-  if (sub)
-    sub.textContent = style
-      ? (reveal ? 'Legend unlocked for Skirmish' : 'Starting Legend') + ' · ' + def.mementos[style === 'first' ? 0 : 1]
-      : 'Complete this faction’s campaign to unlock';
-  badge.title = def.trait;
+  badge.innerHTML = portrait(id);
+  const copy = doc.createElement('div');
+  const name = doc.createElement('strong');
+  const sub = doc.createElement('small');
+  name.textContent = reportText(def.name);
+  sub.textContent = style
+    ? reportText(
+        (reveal ? 'Legend unlocked for Skirmish' : 'Starting Legend') + ' · ' + def.mementos[style === 'first' ? 0 : 1]
+      )
+    : reportText('Complete this faction’s campaign to unlock');
+  copy.appendChild(name);
+  copy.appendChild(sub);
+  badge.appendChild(copy);
+  badge.title = reportText(def.trait);
   target.appendChild(badge);
 }
 type Point = { x: number; z: number };
@@ -163,7 +171,7 @@ export class LegendHud {
         if (sim.isEnemyTeam(team, other.team)) {
           const previous = this.rivalCores.get(other.team);
           if (previous !== undefined && previous !== other.core)
-            this.controls.toast(LEGENDS[other.faction].name + (other.core ? ' awakened' : ' lost a Core'));
+            this.controls.toast(reportText(LEGENDS[other.faction].name + (other.core ? ' awakened' : ' lost a Core')));
           this.rivalCores.set(other.team, other.core);
         }
     }
@@ -186,9 +194,9 @@ export class LegendHud {
     const state = !u ? 'disabled' : l.core ? 'awakened' : (l.channel?.kind ?? 'active');
     if (state !== this.state && this.state) {
       if (state === 'disabled')
-        this.controls.toast(def.name + ' disabled' + (this.state === 'awakened' ? ' · Core dropped' : ''));
-      if (state === 'awakened') this.controls.toast(def.name + ' awakened');
-      if (state === 'active' && this.state === 'awaken') this.controls.toast('Awakening interrupted');
+        this.controls.toast(reportText(def.name + ' disabled' + (this.state === 'awakened' ? ' · Core dropped' : '')));
+      if (state === 'awakened') this.controls.toast(reportText(def.name + ' awakened'));
+      if (state === 'active' && this.state === 'awaken') this.controls.toast(reportText('Awakening interrupted'));
     }
     this.state = state;
     const story = sim.legends.appearance(l);
@@ -253,26 +261,24 @@ export class LegendHud {
     this.root.innerHTML =
       '<button class="legend-select" data-action="-1" aria-keyshortcuts="0">' +
       emblem +
-      '<span><strong>' +
-      def.name +
-      '</strong><small>' +
-      status +
-      '</small></span><kbd>0</kbd></button><div class="legend-vital"><i style="width:' +
+      '<span><strong></strong><small></small></span><kbd>0</kbd></button><div class="legend-vital"><i style="width:' +
       hp +
       '%"></i></div>';
+    this.root.querySelector('strong')!.textContent = reportText(def.name);
+    this.root.querySelector('small')!.textContent = reportText(status);
     const text = (s: string) => {
       const line = document.createElement('p');
-      line.textContent = s;
+      line.textContent = reportText(s);
       this.root.append(line);
     };
     const action = (a: number, label: string, disabled = false, title = '') => {
       const btn = document.createElement('button');
       btn.className = 'legend-action bt';
       btn.dataset.action = String(a);
-      btn.textContent = label;
+      btn.textContent = reportText(label);
       btn.disabled = disabled;
-      btn.title = title;
-      btn.dataset.tip = title;
+      btn.title = reportText(title);
+      btn.dataset.tip = btn.title;
       this.root.append(btn);
     };
     if (!u) {

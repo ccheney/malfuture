@@ -1,0 +1,446 @@
+/* Mission briefings and field orders share the operational map's scale. */
+.dwf {
+  --line: rgb(159 195 216 / 24%);
+  --base: #0c1620;
+  --faint: #a7bdce;
+  --ion: #59edf5;
+  --shade: #06121a;
+  pointer-events: none;
+  color: #edf3fb;
+  font: 500 15px/1.4 var(--font-ui);
+  text-transform: none;
+  text-align: left;
+  letter-spacing: normal;
+}
+.dwf [hidden] {
+  display: none !important;
+}
+.dwf * {
+  box-sizing: border-box;
+}
+.dwf-overlay,
+.dwf-rail {
+  pointer-events: auto;
+  position: fixed;
+}
+.dwf-label,
+.dwf-metric,
+.dwf-enemies,
+.dwf-location b {
+  font: 700 11px/1.45 var(--font-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.dwf-label {
+  color: var(--command);
+}
+.dwf-overlay {
+  inset: 0;
+  z-index: 72;
+  display: grid;
+  place-items: center;
+  padding: 3vh 3vw;
+  background: radial-gradient(ellipse at center, #10223073, #020811eb);
+}
+.dwf-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.24fr) minmax(320px, 1fr);
+  gap: clamp(20px, 3vw, 52px);
+  align-items: center;
+  max-height: 94vh;
+  width: min(1120px, 94vw);
+  overflow: auto;
+  padding: clamp(24px, 3vw, 48px);
+  background: linear-gradient(130deg, #142330, #09111c 70%);
+  border: 1px solid #44596a;
+  border-top: 3px solid var(--command);
+  box-shadow: 0 18px 120px #02060cc9;
+}
+.dwf-card.is-result {
+  display: block;
+  width: min(680px, 90vw);
+}
+.dwf-title {
+  margin: 10px 0 18px;
+  font: 800 clamp(32px, 3.4vw, 56px)/1.04 var(--font-ui);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  text-transform: none;
+  color: #fff;
+}
+.dwf-objective,
+.dwf-copy,
+.dwf-cost {
+  margin: 0 0 16px;
+}
+.dwf-objective {
+  font-size: clamp(18px, 1.45vw, 24px);
+  font-weight: 650;
+  line-height: 1.28;
+}
+.dwf-copy,
+.dwf-cost,
+.dwf-extra {
+  color: var(--faint);
+}
+.dwf-cost {
+  color: #ffc68b;
+  margin-top: 15px;
+}
+.dwf-plan {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.dwf-plan b {
+  font: 700 16px var(--font-mono);
+  color: var(--ion);
+}
+.dwf-plot .dwf-label {
+  color: #c7d8e3;
+}
+.dwf-previous {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  color: var(--faint);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.dwf-previous .dwf-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--command);
+}
+.dwf-survey {
+  margin: 10px 0;
+  position: relative;
+  aspect-ratio: 1;
+  outline: 1px solid var(--line);
+}
+@media (min-width: 841px) {
+  .dwf-plot:has(.dwf-previous) .dwf-survey {
+    max-width: clamp(310px, 57vh, 100%);
+    margin-inline: auto;
+  }
+  .dwf-plot:has(.dwf-load) .dwf-survey {
+    max-width: clamp(310px, 49vh, 100%);
+    margin-inline: auto;
+  }
+}
+.dwf-terrain {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.dwf-location {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 22%;
+  text-align: center;
+  line-height: 1.1;
+  font-size: 12px;
+}
+.dwf-location b {
+  letter-spacing: 0;
+  font-size: 14px;
+  color: #131817;
+  background: #ffb181;
+  padding: 3px 6px;
+  box-shadow: 0 2px 6px #060d14;
+}
+.dwf-location.is-home b {
+  color: var(--shade);
+  background: var(--ion);
+}
+.dwf-location span {
+  background: #030a12d9;
+  padding: 3px 5px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  color: white;
+}
+.dwf-enemies {
+  letter-spacing: 0.04em;
+  color: #ffc290;
+}
+.dwf-footer,
+.dwf-top,
+.dwf-actions,
+.dwf-pins {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dwf-footer {
+  margin-top: 24px;
+  justify-content: space-between;
+}
+.dwf-btn {
+  cursor: pointer;
+  border: 1px solid #53697a;
+  padding: 9px 16px;
+  background: #101e2a;
+  color: #e2edf5;
+  font: 650 14px/1.25 var(--font-ui);
+  letter-spacing: 0.01em;
+  text-align: center;
+  white-space: normal;
+}
+.dwf-btn:hover:not(:disabled) {
+  border-color: var(--ion);
+  background: #163648;
+  color: white;
+}
+.dwf-btn:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.dwf-btn:disabled {
+  opacity: 0.77;
+  color: #aabac5;
+  cursor: default;
+  border-color: var(--line);
+}
+.dwf-btn small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: 3px;
+}
+.dwf-deploy,
+.dwf-deploy:hover:not(:disabled) {
+  background: var(--ion);
+  border-color: var(--ion);
+  color: #06121a;
+  padding-inline: 34px;
+}
+.dwf-deploy:hover:not(:disabled) {
+  background: white;
+}
+.dwf-rail {
+  z-index: 23;
+  top: 100px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: clamp(282px, 21vw, 345px);
+  max-height: clamp(220px, calc(var(--ui-vh, 100vh) - 180px - var(--inspector-card-h, 0px)), 64vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px 13px 12px;
+  background: linear-gradient(115deg, #0a1620f5, #071019e6);
+  border: 1px solid #4c6173;
+  border-inline-start: 3px solid var(--command);
+  box-shadow: 0 6px 18px #04090966;
+  zoom: var(--hud-scale, 1);
+}
+.dwf-top {
+  flex-wrap: nowrap;
+}
+.dwf-top .dwf-label {
+  flex: 1;
+  font-size: 11px;
+  letter-spacing: 0.025em;
+}
+.dwf-top .dwf-btn {
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.dwf-rail.is-folded > :not(.dwf-top):not(.dwf-metric) {
+  display: none;
+}
+.dwf-task {
+  font-weight: 650;
+  line-height: 1.22;
+  font-size: 16px;
+}
+.dwf-metric {
+  color: var(--ion);
+  letter-spacing: 0.01em;
+  font-size: 12px;
+}
+.dwf-threat,
+.dwf-option,
+.dwf-signal {
+  color: #ffc38a;
+  font-size: 13px;
+  line-height: 1.32;
+}
+.dwf-option {
+  color: #bfd0de;
+}
+.dwf-signal {
+  color: #9af3bb;
+}
+.dwf-actions,
+.dwf-pins {
+  gap: 5px;
+}
+.dwf-actions:empty,
+.dwf-pins:empty,
+.dwf-signal:empty {
+  display: none;
+}
+.dwf-actions .dwf-btn {
+  flex: 1 0 46%;
+  padding: 7px 6px;
+  font-size: 13px;
+}
+.dwf-actions .dwf-btn:enabled {
+  background: #12333c;
+  color: #9dfaff;
+  border-color: #58b6bd;
+}
+.dwf-pins .dwf-btn {
+  font-size: 12px;
+  line-height: 1.1;
+  padding: 4px 6px;
+  color: #c9e0ef;
+  background: #11232e;
+  border-color: var(--line);
+}
+.dwf-pins .dwf-btn.urgent {
+  color: #ffb09c;
+  border-color: #d3846f;
+}
+.dwf-caption {
+  position: fixed;
+  z-index: 25;
+  bottom: 21%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #07121aee;
+  padding: 6px 14px;
+  font-size: 15px;
+}
+@media (max-height: 760px) {
+  .dwf-card {
+    padding: 22px 28px;
+    font-size: 14px;
+  }
+  .dwf-title,
+  .dwf-copy,
+  .dwf-objective,
+  .dwf-cost {
+    margin-block: 9px;
+  }
+  .dwf-title {
+    font-size: 34px;
+  }
+  .dwf-plan {
+    padding-block: 8px;
+  }
+  .dwf-footer {
+    margin-top: 12px;
+  }
+  .dwf-rail {
+    top: 84px;
+    max-height: clamp(128px, calc(100vh - 160px - var(--inspector-card-h, 0px)), calc(100vh - 154px));
+    gap: 5px;
+  }
+}
+@media (max-width: 840px) {
+  .dwf-card {
+    grid-template-columns: 1fr;
+  }
+  .dwf-plot {
+    width: min(100%, 440px);
+    justify-self: center;
+  }
+  .dwf-rail {
+    width: min(260px, 65vw);
+    max-height: clamp(142px, 42vh, 360px);
+    padding: 7px 9px;
+  }
+  .dwf-card {
+    overflow-wrap: anywhere;
+  }
+  .dwf-top,
+  .dwf-metric {
+    order: -2;
+  }
+  .dwf-heat {
+    order: -1;
+  }
+}
+
+.dwf-heat {
+  color: #ffb375;
+  font: 600 13px/1.4 var(--font-ui);
+}
+.dwf-heat:empty {
+  display: none;
+}
+.dwf-caption {
+  max-width: min(60vw, 760px);
+  white-space: pre-line;
+  border-inline-start: 3px solid var(--command);
+  text-align: center;
+  text-wrap: balance;
+}
+.dwf-log {
+  margin: 16px 0;
+}
+.dwf-log-items {
+  max-height: clamp(96px, 17vh, 210px);
+  padding: 0;
+  margin: 7px 0;
+  border-block: 1px solid var(--line);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--faint) #101920;
+}
+.dwf-log-items:focus-visible {
+  outline: 2px solid var(--ion);
+  outline-offset: 1px;
+}
+.dwf-log-items li {
+  display: grid;
+  grid-template-columns: 8ch auto;
+  gap: 12px;
+  padding: 7px 6px 7px 0;
+  line-height: 1.35;
+  font-size: 14px;
+}
+.dwf-log-items time {
+  color: var(--command);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.dwf-transmission span {
+  color: var(--ion);
+}
+
+.dwf-location {
+  width: 19.6%;
+}
+.dwf-load {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+}
+.dwf-load div {
+  display: grid;
+  grid-template-columns: 5.5em 1fr;
+  border-inline-start: 2px solid var(--command);
+  padding: 4px 8px;
+}
+.dwf-load b {
+  color: var(--command);
+  font-family: var(--font-mono);
+}
+.dwf-load div:nth-child(2) {
+  border-color: var(--ion);
+}
+.dwf-load div:nth-child(2) b {
+  color: var(--ion);
+}

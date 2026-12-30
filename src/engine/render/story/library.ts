@@ -8,6 +8,7 @@ import { chitinModels } from '../../../assets/campaign/story/chitin.js';
 import { rustbornModels } from '../../../assets/campaign/story/rustborn.js';
 import { aureliaModels } from '../../../assets/campaign/story/aurelia.js';
 import { broadcastModels } from '../../../assets/campaign/story/broadcast.js';
+import { deadWeightModels } from '../../../assets/campaign/story/deadWeight.js';
 import { fractureModels } from '../../../assets/campaign/story/fracture.js';
 import { STORY_BOX, STORY_GLOW } from './compose.js';
 
@@ -42,6 +43,7 @@ export function storyModels() {
     rustbornModels,
     broadcastModels,
     fractureModels,
+    deadWeightModels,
   ])
     build(models);
   return models;

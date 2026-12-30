@@ -256,7 +256,12 @@ export function sanitizeGuestCommandPayload(
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || hasForbiddenPrototypeKey(raw)) {
       return { ok: false, reason: 'REJECTED' };
     }
-    const idField = cmd === 'campaign_retry_checkpoint' ? raw.checkpointId : raw.sideJobId;
+    const idField =
+      cmd === 'campaign_field_order'
+        ? raw.order
+        : cmd === 'campaign_retry_checkpoint'
+          ? raw.checkpointId
+          : raw.sideJobId;
     if (typeof idField === 'string' && FORBIDDEN_PROTO_KEYS.has(idField.trim())) {
       return { ok: false, reason: cmd === 'campaign_retry_checkpoint' ? 'REJECTED' : 'UNKNOWN_TYPE' };
     }

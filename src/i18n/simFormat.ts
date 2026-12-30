@@ -7,6 +7,7 @@
  * place names into the viewer's active locale without ever mutating simulation state.
  */
 
+import { reportText } from './warReports.js';
 import {
   BUILDINGS,
   FACTIONS,
@@ -106,6 +107,7 @@ export function formatSimPopup(popup: { text?: string; textKey?: string; textPar
 
 /** Format a simulation alert or alert ping using its structured `textKey`/`textParams` when present. */
 export function formatSimAlert(alert: {
+  type?: string;
   message?: string;
   label?: string;
   textKey?: string;
@@ -115,7 +117,7 @@ export function formatSimAlert(alert: {
   if (alert.textKey) {
     return formatSimText(simText(alert.textKey, alert.textParams), fallback);
   }
-  return fallback ?? '';
+  return alert.type === 'campaign' ? reportText(fallback ?? '') : (fallback ?? '');
 }
 
 /** Format an `announce` audio event label in the viewer's locale. */

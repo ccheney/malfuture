@@ -15,7 +15,7 @@ import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.j
 import { guestVisibleSince } from './netVisibility.js';
 import { restoreWaypoints } from './commands.js';
 import { applySupportState, type SupportState } from './supportState.js';
-import { applyChitinForm } from './factionMechanics.js';
+import { applyChitinForm, hullBeforeScrap } from './factionMechanics.js';
 import { restoreAirlift, type AirliftState } from './airlift.js';
 import type { NetBuildingInterpFields } from './netCommands.js';
 
@@ -68,6 +68,7 @@ export function refreshGuestResearch(sim: Simulation, unitTeams: number, sightTe
     sim._recalcUnitStats(u);
     u.hp = hp;
     u.maxHp = maxHp;
+    u._baseMaxHp = hullBeforeScrap(maxHp, u.scrapTier);
   }
   if (!sightTeams) return;
   for (const b of sim.buildings) {
@@ -277,6 +278,7 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         u.broodlingTimer = 0;
         u.vetXp = 0;
       }
+      u._baseMaxHp = hullBeforeScrap(maxHp, u.scrapTier);
       u._netX = x;
       u._netY = y;
       u._netZ = z;

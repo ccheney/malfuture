@@ -191,7 +191,7 @@ export function getVaultTierSpecs(faction = 'ironbloom') {
   ];
 }
 
-function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitState {
+export function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitState {
   if (!unit || unit.hp <= 0) return false;
   if (unit.flying || unit.isDecoy || unit.type === 'leviathan' || unit.type === 'logistics') return false;
   if (unit.garrisonedIn) return false;
@@ -243,6 +243,10 @@ export class RelicSystem {
     this._teamBonusCache = new Map();
     this._netVer = 1;
     this._initInitialRelics();
+  }
+
+  private storyCore(): boolean {
+    return this.sim?.campaignRuntime?.getFlag?.('dw:storyCore') === true;
   }
 
   markNetDirty(): void {
@@ -427,6 +431,7 @@ export class RelicSystem {
     opts: { force?: boolean; revealAt?: number; expose?: boolean; cooldown?: number; source?: string } = {}
   ): RelicEntry | null {
     const sim = this.sim;
+    if (this.storyCore() && (opts.source !== 'pentad' || this.relics.length)) return null;
     if (sim?.mutators?.relics === false && !opts.force) return null;
     const safe = findSafeDropSpot(sim, wx, wz, 8);
     const revealAt =
@@ -700,6 +705,7 @@ export class RelicSystem {
   /** Remove the socket itself so heists, destruction and bonuses see the
    * same remaining inventory. This never touches cargo or an ally's bank. */
   sacrificeCore(team: number, id: number): boolean {
+    if (this.storyCore()) return false;
     if (!this.sim.teams?.[team] || (this.sacrifices[team] ?? 0) >= MAX_CORE_SACRIFICES) return false;
     if (isCommandCoreReserved(this.sim, team, id)) return false;
     const index = this.relics.findIndex(
@@ -753,6 +759,7 @@ export class RelicSystem {
 
   /** Convert a vault socket into a public mobile objective without spending the Core. */
   installCommandCore(unit: UnitState, coreId: number): boolean {
+    if (this.storyCore()) return false;
     if (unit.type !== 'leviathan' || unit.hp <= 0 || unit.hasRelicId != null) return false;
     const relic = this.relics.find((r) => r.id === coreId);
     if (!relic || relic.socketTeam !== unit.team || relic.socketBuildingId == null || relic.carrierId != null)
@@ -951,7 +958,7 @@ export class RelicSystem {
   }
 
   getTeamBonuses(team: number): RelicTeamBonusesFull {
-    const coreCount = this.getTeamCoreCount(team);
+    const coreCount = this.storyCore() ? 0 : this.getTeamCoreCount(team);
     const faction = String(this.sim?.teams?.[team]?.faction || 'ironbloom');
     const dropBunkerCooldown = Math.max(0, this.dropBunkerCooldowns[team] || 0);
     const dropBunkerBaseline = Boolean(this.sim?.strategy?.getDoctrineBonuses?.(team)?.dropBunkerBaseline);
@@ -1422,7 +1429,7 @@ export class RelicSystem {
     }
     return {
       totalCores: this.relics.length,
-      teamCoreCount: bonuses.coreCount,
+      teamCoreCount: this.storyCore() ? this.getTeamCoreCount(team) : bonuses.coreCount,
       teamCounts,
       bonuses,
       teamSockets,

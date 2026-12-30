@@ -8,7 +8,7 @@ export const LEGENDS = {
   ironbloom: {
     name: 'Forty-Seven',
     role: 'West Gate warden',
-    mementos: ['Apricot Street', 'Venn memorial'],
+    mementos: ['Flagship plate', 'Empty time clock'],
     color: '#ff8042',
     trait: 'Last Shift keeps damaged factories working and stabilizes a failing structure once a minute.',
     actions: ['Hold the Line', 'The Great Gate'],
@@ -20,7 +20,7 @@ export const LEGENDS = {
   glassbone: {
     name: 'Pell',
     role: 'Glass courier',
-    mementos: ['Rill’s song', 'Rill’s tapping'],
+    mementos: ['Index targeting card', 'Blank courier case'],
     color: '#caa2ff',
     trait: 'Borrowed Sight grows while Pell stands still. A street mirror watches the route for 45s.',
     actions: ['Street Eyes', 'False Delivery', 'Return to Sender'],
@@ -33,7 +33,7 @@ export const LEGENDS = {
   chitin: {
     name: 'Tik',
     role: 'Chorus keeper',
-    mementos: ['Long Mother', 'Nursery clutch'],
+    mementos: ['Orbital egg case', 'Buried city'],
     color: '#a0f366',
     trait: 'Living Ground lets nearby allies leave short healing trails.',
     actions: ['Listening Shell', 'Sever the Chorus', 'Living District'],
@@ -46,7 +46,7 @@ export const LEGENDS = {
   aurelia: {
     name: 'June',
     role: 'Claims director',
-    mementos: ['Glasshouse', 'Lighted windows'],
+    mementos: ['Landing pennant', 'Sheared coupler'],
     color: '#ffdf87',
     trait: 'Priority Clearance diverts power from a second factory to the nearest one during shortages.',
     actions: ['Executive Override', 'On the Record', '05:17 Photograph'],
@@ -59,7 +59,7 @@ export const LEGENDS = {
   rustborn: {
     name: 'Aunt Coil',
     role: 'Recovery chief',
-    mementos: ['School bell', 'Kitchen window'],
+    mementos: ['Foundry wheel', 'Bridge rivet'],
     color: '#ffba64',
     trait: 'Nothing Wasted collects up to six parts from nearby vehicle losses.',
     actions: ['Roadside Workshop', 'One More Mile', 'Good as New'],

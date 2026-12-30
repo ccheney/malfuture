@@ -39,6 +39,10 @@ export function shouldCopyStaticAsset(
   if (name.endsWith('provenance.json')) return false;
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
+  // The previous campaign's stills remain available to older web clients.
+  // The desktop archive only reads the record. Shipping this extra 460 MiB
+  // also exceeds the object-file limit when Rust embeds the offline game.
+  if ((desktop || bundleLocale) && parts[0] === 'campaign' && parts[1] === 'broadcasts') return false;
   // Social preview images belong to the website. Desktop still needs all voices.
   if (desktop && parts[0] === 'og') return false;
   if (bundleLocale) {
@@ -345,8 +349,9 @@ const BANNED_FRAMEWORK_PATTERNS = [
 
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
-  const desktop = process.env.MALFUTURE_DESKTOP === '1';
   const bundleLocale = resolveBundleLocale();
+  // Local Tauri builds populate the platform even without the CI flag.
+  const desktop = process.env.MALFUTURE_DESKTOP === '1' || (!bundleLocale && !!process.env.TAURI_ENV_PLATFORM);
   if (desktop && bundleLocale) throw new Error('Multilingual releases cannot pin a single locale');
   const appVersion = String(
     (JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version?: string }).version ||

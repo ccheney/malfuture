@@ -1,5 +1,4 @@
 import type { CampaignCommandId, CampaignMissionDef } from '../game/campaign/types.js';
-import { reserveButtonLabels } from './domUtils.js';
 import { CampaignPictures } from './campaignPictures.js';
 import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
@@ -87,15 +86,14 @@ export function playCampaignStory(
   }
   pause.addEventListener('click', () => {
     paused = !paused;
-    pause.textContent = paused ? 'RESUME' : 'PAUSE';
+    stage.setPaused(paused);
     audio.setPaused(paused);
   });
   skip.addEventListener('click', () => next(true));
-  if (intro) reserveButtonLabels(skip, 'SKIP PROLOGUE', 'SKIP');
   function start(startMs = 0) {
     const scene = scenes[index];
     const part = intro?.scenes[index];
-    skip.textContent = part ? 'SKIP PROLOGUE' : 'SKIP';
+    stage.setPrologue(Boolean(part));
     stage.setTitle(scene.title);
 
     position = startMs;
@@ -106,7 +104,7 @@ export function playCampaignStory(
     playSounds = storySoundTrack(audio, track, startMs);
     audio.setPaused(false);
     paused = false;
-    pause.textContent = 'PAUSE';
+    stage.setPaused(false);
     if (part) {
       bookmark();
       // A bookmark can land in a section whose score began on an earlier track.

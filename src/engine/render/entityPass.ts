@@ -1604,7 +1604,9 @@ export const entityPassMethods = {
             ? 'heart'
             : '';
       const specialModel = variant ? this.modelLibrary?.features?.['legend_' + variant] : null;
-      const vehicle = actor?.model ? this.modelLibrary?.features?.[actor.model] : null;
+      const vehicle = actor?.model
+        ? (this.modelLibrary?.features?.[actor.model] ?? this.modelLibrary?.props?.[actor.model])
+        : null;
       const model = specialModel ?? bus ?? bike ?? vehicle ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 

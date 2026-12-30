@@ -23,6 +23,7 @@ import {
 } from '../fogMemory.js';
 import { isGauntletCombatOrSpecialistUnit } from '../tacticalGauntletSystem.js';
 import { isCampaignDetachmentSelectionMode } from '../campaign/runtime/liveMissionBuilder.js';
+import { isCampaignConvoyUnit } from '../campaign/deadWeight/convoy.js';
 import { pickMapObjectAtScreen } from '../mapObjects.js';
 import { isTauriRuntime } from '../../net/tauriRuntime.js';
 import { type BuildingDef, type SimulationLike, type UnitDef, type UnitState } from '../types.js';
@@ -2582,6 +2583,7 @@ export class InputController {
     const picked: InputUnitLike[] = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
+      if (isCampaignConvoyUnit(sim, u.id)) continue;
       const scr = this._projectUnitToScreen(u, w, h);
       if (!scr || !scr.visible) continue;
       // A box that touches the vehicle picks it up, not only one that reaches its centre.
@@ -2635,6 +2637,7 @@ export class InputController {
     const ids: number[] = [];
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam || u.type !== unitType) continue;
+      if (isCampaignConvoyUnit(sim, u.id)) continue;
       const scr = this._projectUnitToScreen(u, w, h);
       if (scr && scr.visible && scr.x >= 0 && scr.x <= w && scr.y >= 0 && scr.y <= h) {
         ids.push(u.id);

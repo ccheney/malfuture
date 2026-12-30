@@ -775,15 +775,13 @@ export class CacheVaultSystem {
         break;
       }
       case 'nano_kit': {
-        this._hasActiveOvershield = true;
         let buffed = 0;
         for (let i = 0; i < units.length; i++) {
           const u = units[i];
           if (!u || u.hp <= 0 || !sim.isAllyTeam?.(team, u.team)) continue;
           if (Math.hypot(u.x - cache.x, u.z - cache.z) <= 8.0 || u.id === collector.id) {
             u.hp = u.maxHp;
-            u.overshield = Math.max((u.overshield as number) || 0, Math.round(u.maxHp * 0.35));
-            u.overshieldTimer = 15.0;
+            this.grantOvershield(u, Math.round(u.maxHp * 0.35), 15);
             buffed++;
           }
         }
@@ -1053,6 +1051,13 @@ export class CacheVaultSystem {
         }
       }
     }
+  }
+
+  /** All sources, including campaign armor, must wake the timer sweep. */
+  grantOvershield(unit: Pick<UnitState, 'overshield' | 'overshieldTimer'>, amount: number, duration: number): void {
+    unit.overshield = Math.max(unit.overshield ?? 0, amount);
+    unit.overshieldTimer = duration;
+    this._hasActiveOvershield = true;
   }
 
   update(dt: number): void {

@@ -5,7 +5,7 @@ import { applyFields, teamCooldowns } from './fieldSchema.js';
  */
 
 import { publishPropChange } from './propChanges.js';
-import { TILE_SIZE } from '../../engine/math.js';
+import { TILE_SIZE, MAP_SIZE } from '../../engine/math.js';
 import { applyDroneStatus } from './supportState.js';
 import {
   BASE_ALLOY_STORAGE,
@@ -55,6 +55,7 @@ import {
 } from './netCommands.js';
 import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+import { restoreCampaignTerrain } from '../campaign/deadWeight/terrain.js';
 import { applySimCampaignState, type CampaignCheckpointSimLike } from '../campaign/checkpoints.js';
 
 interface FactionNetApplyHost {
@@ -215,6 +216,9 @@ export const netSnapshotApplyMethods = {
       }
     }
     if (Number.isFinite(snap.tick)) this.tick = snap.tick;
+    if (snap.nextDebrisId && Number.isSafeInteger(snap.nextDebrisId) && snap.nextDebrisId > 0) {
+      this._debrisSeq = snap.nextDebrisId;
+    }
     if (typeof snap.startingCredits === 'number' && Number.isFinite(snap.startingCredits)) {
       this.startingCredits = Math.round(snap.startingCredits);
     }
@@ -290,7 +294,9 @@ export const netSnapshotApplyMethods = {
         const ts = this.teams[i];
         if (!ts || !st) continue;
         const prevLow = Boolean(ts.lowPower);
-        const rival = campaignRivalTeam(i, campaignSnap?.runtime?.scenarioId);
+        const rival = campaignSnap?.runtime?.flags['dw:revision']
+          ? undefined
+          : campaignRivalTeam(i, campaignSnap?.runtime?.scenarioId);
         if (rival) Object.assign(ts, rival);
         else if (typeof st.name === 'string' && st.name) ts.name = st.name;
         if (st.credits !== undefined) ts.credits = st.credits;
@@ -1229,6 +1235,12 @@ export const netSnapshotApplyMethods = {
       }
     }
 
+    // The exact field wins over the limited list of rounded impact events.
+    if (restoreCampaignTerrain(this.map, campaignSnap?.terrain)) {
+      this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+      this.crystalSim?.invalidateWorldHeights?.(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+      this.pathfinder?.invalidateReachabilityCache?.();
+    }
     if (snap.propStates) applyPropStates(this, snap.propStates, true);
     this._ensureCrystalObstructGrid();
     this._rebuildDiplomacyMatrices();

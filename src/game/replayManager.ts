@@ -1,4 +1,4 @@
-import { hashFields, unitFields, buildingFields, teamCooldowns } from './sim/fieldSchema.js';
+import { hashFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './sim/fieldSchema.js';
 /**
  * Deterministic 20 Hz Match Recorder, Gzipped `.malfreplay` v2 Exporter/Importer,
  * Deterministic Checkpoint Verifier, Keyframe-Backed Seeking, and 0.5x–8x PlaybackController.
@@ -78,8 +78,9 @@ export const REPLAY_VERSION = 2;
  * An attack-move goes on to its goal after each kill.
  * 2.19.0: Stable movement, fixed tick time, isolated visual randomness and revised combat rules.
  * 2.20.0: The gravity vortex pulls units in, tears structures down and grows with what it swallows.
+ * 2.21.0: Chitin roots no longer grant regeneration on concrete or asphalt.
  */
-export const REPLAY_SIM_VERSION = '2.20.0';
+export const REPLAY_SIM_VERSION = '2.21.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -786,6 +787,12 @@ export function collectRelicEvents(
   return out;
 }
 
+// Recordings through 2.20 omitted building corrosion. Keep their exact hash
+// on unaffected buildings, since even feeding two zeroes changes FNV-1a.
+const uncorrodedBuildingFields = buildingFields.filter(
+  ([name]) => name !== 'corrosionStacks' && name !== 'corrosionTimer'
+);
+
 /**
  * Deterministic 32-bit FNV-1a checksum over core simulation state for replay divergence detection.
  */
@@ -963,7 +970,8 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   feedInt(buildings.length);
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    hashFields(buildingFields, b, feedInt);
+    const { corrosionStacks = 0, corrosionTimer = 0 } = b as EffectState<typeof buildingFields>;
+    hashFields(corrosionStacks > 0 || corrosionTimer > 0 ? buildingFields : uncorrodedBuildingFields, b, feedInt);
     feedInt(b.id ?? 0);
     feedInt(b.team ?? 0);
     feedStr(b.type);

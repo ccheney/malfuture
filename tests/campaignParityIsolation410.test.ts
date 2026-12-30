@@ -1275,6 +1275,21 @@ describe('Issue #410 · Acceptance Check 2: Guest allowlist, payload sanitizatio
       readonly invalids: readonly Record<string, unknown>[];
     }> = [
       {
+        cmd: 'campaign_field_order',
+        valid: { order: 'drop-hopper', spoofTeam: 3, credits: 5000 },
+        expectedPayload: { order: 'drop-hopper' },
+        invalids: [
+          { order: '' },
+          { order: 'a'.repeat(32) },
+          { order: 5 },
+          { order: ['fire'] },
+          { order: 'bad space' },
+          { order: 'constructor' },
+          { order: 'prototype' },
+          { order: '__proto__' },
+        ],
+      },
+      {
         cmd: 'campaign_accept_side_job',
         valid: { sideJobId: 'ironbloom-03:sj:ok', unitId: 7, spoofTeam: 0, credits: 99999 },
         expectedPayload: { sideJobId: 'ironbloom-03:sj:ok', unitId: 7 },
@@ -1405,6 +1420,7 @@ describe('Issue #410 · Acceptance Check 2: Guest allowlist, payload sanitizatio
 
   test('2.2 strictly rejects every campaign command without mutating state in all 6 competitive game modes', () => {
     const payloads: Readonly<Record<CampaignNetCommandName, Record<string, unknown>>> = {
+      campaign_field_order: { order: 'drop-hopper' },
       campaign_accept_side_job: { sideJobId: 'ironbloom-01:sj:test' },
       campaign_abandon_side_job: { sideJobId: 'ironbloom-01:sj:test', reason: 'cancelled' },
       campaign_retry_checkpoint: { checkpointId: 'cp-01' },

@@ -63,7 +63,13 @@ import { StorageManager } from '../game/storageManager.js';
 import type { CampaignScenarioRuntimeDef } from '../game/campaign/runtime/types.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import { LegendHud } from '../ui/legendHud.js';
-import { createCampaignSessionController, type CampaignSessionController } from '../ui/campaignSession.js';
+import type { CampaignSessionController } from '../ui/campaignSession.js';
+import { operationFor } from '../game/campaign/deadWeight/book.js';
+import { warSlots } from '../game/campaign/deadWeight/scenario.js';
+import { warHeat } from '../game/sim/operations/warEnemy/index.js';
+import { createWarSession } from '../ui/warSession.js';
+import { isCampaignConvoyUnit } from '../game/campaign/deadWeight/convoy.js';
+import { workshopSelection } from '../ui/warWorkshopSelection.js';
 import { getCampaignHudRosterView } from '../game/campaign/chapterRoster.js';
 import { isCampaignDetachmentSelectionMode } from '../game/campaign/runtime/index.js';
 import type { SavePayloadLike } from '../game/storageWorker.js';
@@ -1936,13 +1942,13 @@ async function mountGame(app: GameApp) {
 
   const prevMusicTrack = () => {
     unlockAudio();
-    music.prevTrack?.();
+    if (!live.campaignSession?.changeTrack?.(-1)) music.prevTrack?.();
     audio.playClick();
   };
 
   const nextMusicTrack = () => {
     unlockAudio();
-    music.nextTrack();
+    if (!live.campaignSession?.changeTrack?.(1)) music.nextTrack();
     audio.playClick();
   };
 
@@ -2401,7 +2407,13 @@ async function mountGame(app: GameApp) {
     const includeAllDetachment = isCampaignDetachmentSelectionMode(live.sim);
     const ids = live.sim.units
       .filter(
-        (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (includeAllDetachment || isArmyUnit(u, gameMode))
+        (u) =>
+          u &&
+          !u.dead &&
+          u.hp > 0 &&
+          u.team === localTeam &&
+          !isCampaignConvoyUnit(live.sim, u.id) &&
+          (includeAllDetachment || isArmyUnit(u, gameMode))
       )
       .map((u) => u.id);
     if (ids.length > 0) {
@@ -2461,7 +2473,8 @@ async function mountGame(app: GameApp) {
     context: Record<string, unknown> = {},
     { bypassCooldown = false }: { bypassCooldown?: boolean } = {}
   ) => {
-    if (!live.settings.localAiEnabled) return;
+    // Campaign broadcasts, field orders and radio already account for the battle's actual outcome.
+    if (!live.settings.localAiEnabled || live.sim?.campaignRuntime) return;
     const activeSim = live.sim;
     const fac = faction || live.sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
     void localAi.generateFactionBanter({ faction: fac, event, context, bypassCooldown }).then((res) => {
@@ -3671,7 +3684,24 @@ async function mountGame(app: GameApp) {
     await live.dialogs.frontMenu.openCampaign(undefined, commandId);
   };
 
-  live.campaignSession = createCampaignSessionController({
+  live.campaignSession = createWarSession({
+    syncWorkshopSelection() {
+      if (live.sim && !isObserving()) uiState.selectedIds = workshopSelection(live.sim, uiState.selectedIds);
+    },
+    selectionHeat() {
+      const game = live.sim;
+      if (!game || uiState.selectedIds.length !== 1 || isObserving()) return null;
+      const unit = game.unitById.get(uiState.selectedIds[0]);
+      if (unit?.team === 0 && unit.hp > 0 && !unit.dead && unit.packedBuildingType === 'factory') return 0;
+      const item = game.buildingById.get(uiState.selectedIds[0]);
+      if (!item || item.team !== 0 || item.hp <= 0) return null;
+      return warHeat(item, game);
+    },
+    issueFieldOrder(order) {
+      if (!live.sim?.campaignRuntime || live.campaignSession?.isOverlayBlockingInput()) return false;
+      if (dispatchCommand('campaign_field_order', { order })) return false;
+      return Boolean(live.sim.executeNetCommand(0, 'campaign_field_order', { order }));
+    },
     storageManager: storage,
     closeFrontMenu: () => {
       live.dialogs.frontMenu.closeCampaign({ restoreFocus: false });
@@ -3691,14 +3721,18 @@ async function mountGame(app: GameApp) {
       }
     },
     getAudioSettings: campaignVolumeSettings,
-    startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
+    musicOutput: () => (audio.ctx && audio.musicGain ? { context: audio.ctx, bus: audio.musicGain } : undefined),
+    startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID),
     loadCampaignModels,
     startCampaignMatch: (payload) => {
       unlockAudio();
+      const op = operationFor(payload.request.scenarioId);
       startSkirmish({
         mapId: payload.map.campaign.spec.id,
         campaignMap: payload.map,
         campaignScenario: payload.scenarioDef,
+        ...(op ? { slots: warSlots(op) } : {}),
+        gameMode: 'skirmish',
         playerFaction: payload.request.commandId,
         aiFaction: payload.aiFaction,
         difficulty: payload.aiDifficulty,
@@ -3713,6 +3747,10 @@ async function mountGame(app: GameApp) {
     },
     getSim: () => live.sim,
     focusLocation: (x, z) => camera.jumpTo(x, z),
+    frameDeployment(x, z, height) {
+      camera.goalHeight = camera.height = clamp(height, camera.minHeight, camera.maxHeight);
+      camera.jumpTo(x, z, true);
+    },
     getControls: () => ({
       selectedIds: uiState.selectedIds,
       cameraX: camera.targetX,
@@ -3723,7 +3761,7 @@ async function mountGame(app: GameApp) {
       placement: uiState.placement.active ? uiState.placement : null,
       paused: uiState.paused,
     }),
-    isReducedMotion: () => normalizeReducedMotionMode(live.settings.reducedMotion) === 'on',
+    isReducedMotion: () => resolveEffectiveReducedMotion(live.settings.reducedMotionMode),
     isSoundCaptionsEnabled: () => Boolean(live.settings.soundCaptionsEnabled),
     onSoundCaptionsChange: (enabled: boolean) => {
       applySettings({ soundCaptionsEnabled: enabled });
@@ -6015,7 +6053,7 @@ async function mountGame(app: GameApp) {
       ...st,
       trackId: '',
       title: campTitle,
-      tag: 'The Last District OST',
+      tag: t('uiFront.deadWeight.title', undefined, 'Dead Weight') + ' OST',
       muted: Boolean(uiState.musicMuted),
     };
   };
@@ -6057,7 +6095,7 @@ async function mountGame(app: GameApp) {
     },
     nextMusicTrack: () => {
       unlockAudio();
-      music.nextTrack();
+      if (!live.campaignSession?.changeTrack?.(1)) music.nextTrack();
     },
     getStateSummary: () => {
       if (!live.sim) return null;

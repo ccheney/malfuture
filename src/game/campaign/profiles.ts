@@ -9,6 +9,7 @@
  */
 
 import { earnedMemento, type Memento } from '../legendRoster.js';
+import type { WarMissionHistory, WAR_REVISION } from './deadWeight/history.js';
 import { CAMPAIGN_CATALOG, getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from './catalog.js';
 import {
   CAMPAIGN_COMMAND_ORDER,
@@ -72,6 +73,8 @@ export interface CampaignDiscoveryRecord {
 }
 
 export interface CampaignMissionRecord {
+  /** Only present for victories in the new edition. Never inferred from legacy chapter access. */
+  readonly war?: WarMissionHistory;
   readonly missionId: CampaignMissionId;
   readonly index: CampaignMissionIndex;
   readonly completed: boolean;
@@ -119,6 +122,7 @@ export interface CampaignFreightManifestCard {
 export type CampaignRunKind = 'mission' | 'home_visit' | 'ending';
 
 export interface CampaignActiveRunMarker {
+  readonly warFork?: boolean;
   readonly runId: string;
   readonly kind: CampaignRunKind;
   readonly scenarioId: CampaignMissionId | CampaignHomeVisitId | CampaignEndingId;
@@ -154,6 +158,9 @@ export interface CampaignCommandProfileRecord extends CampaignProfileRecordContr
 export type WorldPrologueProgress = 'complete' | { readonly sceneId: string; readonly cueIndex: number };
 
 export interface CampaignProfileStore {
+  /** The storage envelope and the playable edition have independent revisions. */
+  readonly campaignRevision?: typeof WAR_REVISION;
+  readonly legacyCampaign?: Omit<CampaignProfileStore, 'campaignRevision' | 'legacyCampaign'>;
   readonly worldPrologue: WorldPrologueProgress | null;
   readonly schemaVersion: typeof CAMPAIGN_PROFILE_SCHEMA_VERSION;
   readonly createdAtIso: string;
@@ -233,6 +240,7 @@ export interface RecordMissionVictoryResult {
 }
 
 export interface StartCampaignRunInput {
+  readonly warFork?: boolean;
   readonly commandId: CampaignCommandId;
   readonly kind: CampaignRunKind;
   readonly scenarioId: CampaignMissionId | CampaignHomeVisitId | CampaignEndingId;
@@ -880,6 +888,7 @@ export function startCampaignRun(
   }
 
   const activeRun: CampaignActiveRunMarker = {
+    ...(input.warFork ? { warFork: true } : {}),
     runId: input.runId.trim() || `${input.scenarioId}:run`,
     kind: input.kind,
     scenarioId: input.scenarioId,

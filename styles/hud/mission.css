@@ -138,7 +138,7 @@
 #front-brief:not(.is-tutorial) :is(.fm-lessons, #btn-front-start-tutorial),
 #front-brief:not(.is-campaign) #btn-front-open-campaign,
 #front-brief.is-tutorial :is(.fm-meta, .fm-strip, .fm-wl, #btn-front-match-setup, #btn-front-host-online),
-#front-brief.is-campaign :is(.fm-strip, .fm-wl, #btn-front-match-setup, #btn-front-host-online) {
+#front-brief.is-campaign :is(.fm-wl, #btn-front-match-setup, #btn-front-host-online) {
   display: none;
 }
 

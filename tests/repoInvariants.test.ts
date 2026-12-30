@@ -336,6 +336,7 @@ test('web and desktop builds include campaign pictures, music, sounds and voices
   const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
   for (const folder of [
     'campaign/broadcasts',
+    'campaign/dead-weight',
     'campaign/gallery',
     'music/campaign',
     'sfx/campaign',
@@ -352,7 +353,11 @@ test('web and desktop builds include campaign pictures, music, sounds and voices
         path
       );
       assert.equal(shouldCopyStaticAsset(file, assetsDir), true, path);
-      assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), true, path);
+      // Old clients may still request these static picture cuts on the web.
+      // The desktop archive only needs the old save, never its retired film.
+      const current = folder !== 'campaign/broadcasts';
+      assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), current, path);
+      assert.equal(shouldCopyStaticAsset(file, assetsDir, 'en'), current, path);
     }
   }
 });

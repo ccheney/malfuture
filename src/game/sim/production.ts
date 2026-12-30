@@ -33,6 +33,7 @@ import {
 import {
   FACTION_MECHANICS_CONSTANTS,
   initPersonalAegisShield,
+  scrapHpMult,
   type FactionMechanicsSimLike,
 } from './factionMechanics.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
@@ -604,21 +605,16 @@ export const productionMethods = {
     const armorMult = u.type !== 'harvester' && u.type !== 'salvager' && ts.research.has('upg_armor_hp') ? 1.2 : 1.0;
     const overdriveHpMult =
       ts.isWaveDirector && this.waveSurvival ? WaveSurvivalSystem.computeOverdriveStatMult(this.waveSurvival.wave) : 1;
-    const scrapTier = u.scrapTier ?? 0;
-    const scrapHpMult =
-      scrapTier >= 2
-        ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier2HpMult
-        : scrapTier >= 1
-          ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1HpMult
-          : 1.0;
 
     const acidSurgeHpMult = isChitinAcidSurgeActive(this, ts.faction) ? CHITIN_ACID_SURGE_HP_MULT : 1.0;
 
     const oldMax = u.maxHp || def.hp;
     const basePreVet = Math.round(def.hp * faction.hpMult * docHpMult * armorMult * overdriveHpMult * acidSurgeHpMult);
-    const baseMax = Math.round(basePreVet * vet.hpMult);
+    // Story vehicles keep their fitted hull through rank and technology changes.
+    const hull = this.campaignRuntime?.getFlag('dw:hull:' + u.id);
+    const baseMax = Math.round(basePreVet * vet.hpMult * (typeof hull === 'number' ? hull : 1));
     u._baseMaxHp = baseMax;
-    const newMax = Math.round(baseMax * scrapHpMult);
+    const newMax = Math.round(baseMax * scrapHpMult(u.scrapTier));
     if (newMax > oldMax) {
       u.hp = Math.min(newMax, u.hp + (newMax - oldMax));
     } else if (u.hp > newMax) {

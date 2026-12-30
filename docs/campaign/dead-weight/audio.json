@@ -1,0 +1,2418 @@
+{
+  "music": [
+    {
+      "command": "ironbloom",
+      "title": "Strike Pay",
+      "selected": "https://suno.com/song/64f926ee-e8b0-4495-b560-180b554821f0",
+      "alternate": "https://suno.com/song/33196fc5-a152-4281-a316-07d1c90c88a5",
+      "durationMs": 95760
+    },
+    {
+      "command": "glassbone",
+      "title": "The Voice on the Order",
+      "selected": "https://suno.com/song/667663d0-6d68-4769-8a1f-47f3c9eebb88",
+      "alternate": "https://suno.com/song/c3e479c9-177f-4388-b6d0-a85b111d8c0c",
+      "durationMs": 124640
+    },
+    {
+      "command": "chitin",
+      "title": "Everything Above Us",
+      "selected": "https://suno.com/song/7e85933b-1a1b-4676-adb8-3c5b56a2bfee",
+      "alternate": "https://suno.com/song/2cd8d3d3-24ba-4d3d-b8fb-1a92d3339ce2",
+      "durationMs": 121480
+    },
+    {
+      "command": "aurelia",
+      "title": "The Price of Water",
+      "selected": "https://suno.com/song/e79c9690-7268-47e7-8444-a2c0c11418f5",
+      "alternate": "https://suno.com/song/86c1047b-fcba-434c-a966-cef4da7a0cb1",
+      "durationMs": 124800
+    },
+    {
+      "command": "rustborn",
+      "title": "Salvage Rights",
+      "selected": "https://suno.com/song/960ff8f9-7774-4f16-9c02-bbfaccec45e9",
+      "alternate": "https://suno.com/song/ea3a9a2e-9b20-4983-b568-c86893422bcf",
+      "durationMs": 126480
+    }
+  ],
+  "elevenLabsFlow": "4SF9q6Oqrq6t9QnBWXSl",
+  "audio": [
+    {
+      "key": "dw-radio-I1",
+      "actor": "Tack",
+      "prompt": "I can get her out, Marshal. I need the jack from that thing you just killed.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "NdcbCiJG19EwVfqYHCaO",
+      "durationMs": 3994
+    },
+    {
+      "key": "dw-radio-I2",
+      "actor": "May",
+      "prompt": "They gave me new wheels. I bit the man that put ’em on.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "cRVeOqgs15wrUrITbJ4C",
+      "durationMs": 3065
+    },
+    {
+      "key": "dw-radio-I3",
+      "actor": "Forty-Seven",
+      "prompt": "Stop firing. Read me the numbers off those bodies.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "JVmxn3nm55bqD558pPRL",
+      "durationMs": 3297
+    },
+    {
+      "key": "dw-radio-I4",
+      "actor": "Venn",
+      "prompt": "That’s my clock. Makes a double punch on the six. We’ve been after a new one for years.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "B0tdeC4o5zGFdp99Nfc4",
+      "durationMs": 5805
+    },
+    {
+      "key": "dw-radio-I5",
+      "actor": "Venn",
+      "prompt": "It’s a shift shelter, Marshal. I know whose shift. Drop the deck.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Z1IXVyRKqeiOOcuAid9g",
+      "durationMs": 4180
+    },
+    {
+      "key": "dw-radio-I6",
+      "actor": "Tack",
+      "prompt": "The loader’s empty. What’s making it that heavy is underneath it.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "cs3WWSYUgluNh9CRyoo7",
+      "durationMs": 3251
+    },
+    {
+      "key": "dw-radio-I7",
+      "actor": "Forty-Seven",
+      "prompt": "Venn, you said the fleet. Why are your guns turning this way?",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "PDM5zq1wtoqZ1jOwWf07",
+      "durationMs": 3483
+    },
+    {
+      "key": "dw-radio-I8",
+      "actor": "Tack",
+      "prompt": "Same shot as the mill, Marshal?",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "FdOZXOYzYA4oJjqHVexW",
+      "durationMs": 1393
+    },
+    {
+      "key": "dw-radio-I9",
+      "actor": "May",
+      "prompt": "You take the shot. I’ll be here when you need a door again.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2gcSZztfCvtY2LZIzXX4",
+      "durationMs": 2740
+    },
+    {
+      "key": "dw-radio-G1",
+      "actor": "Prism Tactician",
+      "prompt": "I have six thousand witnesses. Every one of them is me. Every one says I did it.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "uhAaQPH2UBtYXsc990Mv",
+      "durationMs": 5387
+    },
+    {
+      "key": "dw-radio-G2",
+      "actor": "Pell",
+      "prompt": "My father’s on that shelf. He gets cold when you turn it off.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "XeXnMt1AOx2R69MEDJIa",
+      "durationMs": 3483
+    },
+    {
+      "key": "dw-radio-G3",
+      "actor": "Auctioneer",
+      "prompt": "Lot twelve can surrender in your name in fourteen districts. Thirteen. We’ve lost the west.",
+      "voice_id": "HWWrpkZp1tOF9N7Hko0Y",
+      "model_id": "eleven_flash_v2_5",
+      "take": "PpfU0HhGUNCcnj07Y7xi",
+      "durationMs": 5619
+    },
+    {
+      "key": "dw-radio-G4",
+      "actor": "Pell",
+      "prompt": "Hear the wheel skip? Play it again. A wheel can’t skip the same way twice.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "687RiOJ8VzJm0V2enmon",
+      "durationMs": 5526
+    },
+    {
+      "key": "dw-radio-G5",
+      "actor": "The Index",
+      "prompt": "You signed the release when we put your mother back together. Read it.",
+      "voice_id": "onwK4e9ZLuTAKqWW03F9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "MIwkl50o8xHIhUqwPKDJ",
+      "durationMs": 4319
+    },
+    {
+      "key": "dw-radio-G6",
+      "actor": "Pell",
+      "prompt": "Something enormous just went past the ward window. We’re on the eighth floor.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "z6iNAboEajQhb1pnxc9R",
+      "durationMs": 4551
+    },
+    {
+      "key": "dw-radio-G7",
+      "actor": "Prism Tactician",
+      "prompt": "Give me an open channel. Leave the guns in the background.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "idbms6wn92ADJhgApELv",
+      "durationMs": 3297
+    },
+    {
+      "key": "dw-radio-G8",
+      "actor": "Pell",
+      "prompt": "I found you. You were filed under equipment.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lVeDUbO4gXKDcntm9rSk",
+      "durationMs": 2694
+    },
+    {
+      "key": "dw-radio-G9",
+      "actor": "The Index",
+      "prompt": "Before you cut us off, there’s a man here who wants to speak to his son.",
+      "voice_id": "onwK4e9ZLuTAKqWW03F9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nlx86KaqpafYLj9JZhxG",
+      "durationMs": 5201
+    },
+    {
+      "key": "dw-radio-C1",
+      "actor": "Foreman, last live call",
+      "prompt": "All crews, return to the lift. Leave the drill running. I can hear somebody in there.",
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "mOtjaBsUMC5HokbOpt7T",
+      "durationMs": 4644
+    },
+    {
+      "key": "dw-radio-C2",
+      "actor": "Tik",
+      "prompt": "When I make the sound of thirst, they bring the water to me.",
+      "voice_id": "cgSgspJ2msm6clMCkdW9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "jZksHk5GTJURsenVsLMo",
+      "durationMs": 2755
+    },
+    {
+      "key": "dw-radio-C3",
+      "actor": "Directorate pilot",
+      "prompt": "Control, that red line you said was a crack just took a corner.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "U4WJLu8dmp9qZI6S3DnQ",
+      "durationMs": 2833
+    },
+    {
+      "key": "dw-radio-C4",
+      "actor": "Long Mother",
+      "prompt": "They keep their dead in the wind. Bite where it comes out.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "BEMN4AQUg7wYN2Yo2tDJ",
+      "durationMs": 2893
+    },
+    {
+      "key": "dw-radio-C5",
+      "actor": "Tik",
+      "prompt": "It has a second skin that stops the sky. I want that one.",
+      "voice_id": "cgSgspJ2msm6clMCkdW9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "gLsCfiWZslO9hcP9tHtj",
+      "durationMs": 3637
+    },
+    {
+      "key": "dw-radio-C6",
+      "actor": "Ironbloom spotter",
+      "prompt": "Stop ranging on the big one. The bridge is alive.",
+      "voice_id": "CwhRBWXzGAHq8TQ4Fs17",
+      "model_id": "eleven_flash_v2_5",
+      "take": "c3CglP2YK5tB11t5BPTB",
+      "durationMs": 3111
+    },
+    {
+      "key": "dw-radio-C7",
+      "actor": "Long Mother",
+      "prompt": "I have lost the taste of my left hand. Grow me another in the pipe.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "c6zTvj20PRkVct3SPNTo",
+      "durationMs": 3543
+    },
+    {
+      "key": "dw-radio-C8",
+      "actor": "Tik, as the foreman",
+      "prompt": "Send another lift.",
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "6W9k85FzmVccafemo2eC",
+      "durationMs": 1207
+    },
+    {
+      "key": "dw-radio-C9",
+      "actor": "Long Mother",
+      "prompt": "Little hunter. Tell me how far up the warmth goes.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "3vxCsViDoQv2fsjTL7Zg",
+      "durationMs": 2568
+    },
+    {
+      "key": "dw-radio-A1",
+      "actor": "June",
+      "prompt": "First company ashore. I have somebody else’s casualty roll printing on my bridge.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "gHhMZBtuXi1vHHoz7Yrf",
+      "durationMs": 4737
+    },
+    {
+      "key": "dw-radio-A2",
+      "actor": "Orris",
+      "prompt": "Turn off the pools, Lieutenant. We’ve been piping that sound into the nurseries for thirty years.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "XFef8Lg6p8hMQbxMaWmk",
+      "durationMs": 5294
+    },
+    {
+      "key": "dw-radio-A3",
+      "actor": "June",
+      "prompt": "I watched one of them crawl up out of the burn. It was carrying the others.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2xIY3Ab30gP2H7dTHmgj",
+      "durationMs": 4551
+    },
+    {
+      "key": "dw-radio-A4",
+      "actor": "Auditor",
+      "prompt": "We have possession of the engine room. The rest of the factory is making a break for it.",
+      "voice_id": "pFZP5JQG7iQjIQuC4Bku",
+      "model_id": "eleven_flash_v2_5",
+      "take": "u7PDP4tkLdVZMDRMv2th",
+      "durationMs": 4644
+    },
+    {
+      "key": "dw-radio-A5",
+      "actor": "Orris",
+      "prompt": "One car may pass without power. I’ll make the arrangements with the passengers.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "9FpkuGvPXRsuBvAKyYO4",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-radio-A6",
+      "actor": "Flight control",
+      "prompt": "Catch confirmed. Incoming. They’re aiming at the place we put our hands.",
+      "voice_id": "lx89UDneDIMTZMGHnvS1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "tSP0aVzkK43cGhsB4cqi",
+      "durationMs": 8638
+    },
+    {
+      "key": "dw-radio-A7",
+      "actor": "June",
+      "prompt": "That ship you just cleared a lane for has one seat.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yFHrJ2JILo3gI9DPZCxa",
+      "durationMs": 2833
+    },
+    {
+      "key": "dw-radio-A8",
+      "actor": "June",
+      "prompt": "There’s my name. There’s my seal. Somebody’s put a whole city in the margin.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xXckxgHhFXWSoKiNDQVQ",
+      "durationMs": 4598
+    },
+    {
+      "key": "dw-radio-A9",
+      "actor": "Orris",
+      "prompt": "Director, the people on this bridge can hear you selecting targets.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "daqner45njEEKwgDOsJ2",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-radio-R1",
+      "actor": "Coil",
+      "prompt": "Never buy a gun that big. Let the owner bring it round and show you how it works.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "d39KdxDLHKpkGEmqdlqZ",
+      "durationMs": 5201
+    },
+    {
+      "key": "dw-radio-R2",
+      "actor": "Sunday",
+      "prompt": "That was a school bus. I still have the little bowls.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lYOLpiWVPbTn2wxzT9lY",
+      "durationMs": 3344
+    },
+    {
+      "key": "dw-radio-R3",
+      "actor": "Coil",
+      "prompt": "She’s steering a little left. Somebody fire the right gun.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "M6dl9dVULtTjBzTUvQ7w",
+      "durationMs": 3529
+    },
+    {
+      "key": "dw-radio-R4",
+      "actor": "Sunday",
+      "prompt": "You can have the stove when I’m finished with breakfast. Stand back.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "O7wm8hdy1bnexB3ASVx7",
+      "durationMs": 3808
+    },
+    {
+      "key": "dw-radio-R5",
+      "actor": "Coil",
+      "prompt": "Customer at the back door, Sunday. What’s the biggest thing we can afford to leave on?",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "AuwC1bousY3HC0qyYo2w",
+      "durationMs": 5294
+    },
+    {
+      "key": "dw-radio-R6",
+      "actor": "Thunderhead crew",
+      "prompt": "Got the catcher. Now who caught the rest of the bloody rocket?",
+      "voice_id": "IKne3meq5aSn9XLyUdCD",
+      "model_id": "eleven_flash_v2_5",
+      "take": "DVbSikhnuj2TNaSATKyH",
+      "durationMs": 3251
+    },
+    {
+      "key": "dw-radio-R7",
+      "actor": "Sunday",
+      "prompt": "That old road on your survey. Where’d you say we were living when you sold it?",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yeI7ZBuTZ7kaOBRfYAdT",
+      "durationMs": 4365
+    },
+    {
+      "key": "dw-radio-R8",
+      "actor": "Coil",
+      "prompt": "Sunday, I can get another axle. I can’t get another you.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nYoH2xXVZrzEuImau6es",
+      "durationMs": 3762
+    },
+    {
+      "key": "dw-radio-R9",
+      "actor": "Sunday",
+      "prompt": "I’ve got the first truck across. Am I charging the one behind it?",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "qST8kVCD2avuNFAx2oNA",
+      "durationMs": 3669
+    },
+    {
+      "key": "dw-scale",
+      "actor": "Tack",
+      "prompt": "May, back off the scale.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "rLbJkdfQMkvD46RwrWEe",
+      "durationMs": 1997
+    },
+    {
+      "key": "dw-wash",
+      "actor": "May",
+      "prompt": "I’m at the wash.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "B14sa7Gh8tNd1XPiyWH5",
+      "durationMs": 1115
+    },
+    {
+      "key": "dw-weight",
+      "actor": "Tack",
+      "prompt": "Then who the hell weighs eighty thousand tons?",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "hFdumpkBl4B4ZrikI1PY",
+      "durationMs": 2136
+    },
+    {
+      "key": "dw-berth",
+      "actor": "June",
+      "prompt": "Berth Six. First hull down. We have a live circuit on the other end.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lnIrOUyKTDlyoH7L3cxV",
+      "durationMs": 3901
+    },
+    {
+      "key": "dw-through",
+      "actor": "Orris",
+      "prompt": "Put it through.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "HSmVwhNoFeJ07LwEYAJV",
+      "durationMs": 882
+    },
+    {
+      "key": "dw-get-off",
+      "actor": "Tack",
+      "prompt": "Get it off us. Get it off us.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "SKmeBSwPsgfxUr6malM9",
+      "durationMs": 1579
+    },
+    {
+      "key": "dw-coordinates",
+      "actor": "Orris",
+      "prompt": "Thank you. Same coordinates for the second hull.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "uIApdi4heDNuUCYUMKa9",
+      "durationMs": 2694
+    },
+    {
+      "key": "dw-dishes",
+      "actor": "Venn",
+      "prompt": "Marshal. Shoot the ones with the dishes.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "gSMwH5PdcTluXxrm2WOL",
+      "durationMs": 2601
+    },
+    {
+      "key": "dw-order",
+      "actor": "Prism Tactician",
+      "prompt": "Triad Foundry. Empty ground. Cleared for landing.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "iRrqIifknuzO9kryTlzu",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-recall",
+      "actor": "Foreman",
+      "prompt": "All crews, return to the lift.",
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "dusDKT4nQNdyimcK8MQw",
+      "durationMs": 1910
+    },
+    {
+      "key": "dw-echo",
+      "actor": "Tik",
+      "prompt": "All crews, return to the lift.",
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "8lNbzd0pnTx0t6TKHaBC",
+      "durationMs": 1986
+    },
+    {
+      "key": "dw-doors",
+      "actor": "Long Mother",
+      "prompt": "Leave the doors open.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "aBHCGihR9OcRma5DyEmB",
+      "durationMs": 1221
+    },
+    {
+      "key": "dw-company",
+      "actor": "Orris",
+      "prompt": "Put those guns under. I have another company coming down.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "FifXa84rbA47M5xdGMtm",
+      "durationMs": 3019
+    },
+    {
+      "key": "dw-price",
+      "actor": "Coil",
+      "prompt": "You know what a ship like that costs?",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "SrGv2F7eYcZwTe1FoDXq",
+      "durationMs": 2183
+    },
+    {
+      "key": "dw-cost",
+      "actor": "Sunday",
+      "prompt": "We just drove through it.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "8oaJVZIClQrVyFWCP0kV",
+      "durationMs": 1625
+    },
+    {
+      "key": "dw-rail",
+      "actor": "Venn",
+      "prompt": "Listen to what happens when the train goes past.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "b40vkEetpR7WodFV5rAS",
+      "durationMs": 2879
+    },
+    {
+      "key": "dw-click",
+      "actor": "Pell",
+      "prompt": "That clicking?",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "5mr3XBlNF92nnVVHHJg5",
+      "durationMs": 929
+    },
+    {
+      "key": "dw-shift",
+      "actor": "Venn",
+      "prompt": "Twenty-six time clocks. That’s the morning shift punching in.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ToUodbHavhH2CqUExchV",
+      "durationMs": 4087
+    },
+    {
+      "key": "dw-pilot",
+      "actor": "Pilot",
+      "prompt": "Ground, I’ve lost sight of the marshaller.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Rzcg0yQ0Ewrm7SSACoZt",
+      "durationMs": 1765
+    },
+    {
+      "key": "dw-over-me",
+      "actor": "Tik",
+      "prompt": "You’re right on top of me.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "oBaA2NrTa5Kk0m5gtwgK",
+      "durationMs": 1362
+    },
+    {
+      "key": "dw-radio-I8-saved",
+      "actor": "Tack",
+      "prompt": "The mill crew got under the cab, Marshal. They’ve killed the spotters.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "LK53YpZH7rbJ5bR36wAm",
+      "durationMs": 3669
+    },
+    {
+      "key": "dw-contact",
+      "actor": "Pell",
+      "prompt": "I’m sorry. How did we meet?",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "pfajC4cCd0uMKVkGX6Pk",
+      "durationMs": 1950
+    },
+    {
+      "key": "dw-carrier",
+      "actor": "Pilot",
+      "prompt": "Hull breach on the cutter. And on the tug. And on the ship behind us.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "NwXtA45zD0UIWw5Su0a0",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-gone",
+      "actor": "Tack",
+      "prompt": "The door’s gone, Marshal.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "KkiajbyO93Z2m0tXKcL3",
+      "durationMs": 1393
+    },
+    {
+      "key": "dw-hole",
+      "actor": "Forty-Seven",
+      "prompt": "I know. I can feel the hole.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "31PbCc1kuOJ8zrmY7A2h",
+      "durationMs": 1718
+    },
+    {
+      "key": "load",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "An immense load arriving through a steel hull from below. A short descending metal buckle then a tight low mechanical impact, dry early warning, two seconds.",
+      "take": "ebvxECELfN8VBiSWW28I",
+      "durationMs": 1000
+    },
+    {
+      "key": "breach",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Heavy chitin scraping below pavement, three rising bolt ticks then rock tearing open from underneath with a rush of grit. Tight three second game cue.",
+      "take": "4WDyy9SNeWBQV9JSScZe",
+      "durationMs": 2000
+    },
+    {
+      "key": "hit",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Heavy steel bridge deck slams into a factory floor. Instant distorted metal impact, one low thump and debris settling, two seconds.",
+      "take": "6IrMya6TsfUKfe6CWWdy",
+      "durationMs": 1000
+    },
+    {
+      "key": "volley",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Two distant electromagnetic artillery batteries firing in staggered succession over an industrial river, crack followed by a rolling echo, three seconds.",
+      "take": "mq2wqE8Y9VBdywOdF361",
+      "durationMs": 4000
+    },
+    {
+      "key": "rail",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Fast passing heavy armored freight train with a braking wheel and a clean two-stroke track joint clack. Four seconds.",
+      "take": "pdW55eCEfgC138C9sdO4",
+      "durationMs": 2000
+    },
+    {
+      "key": "forge",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Rhythmic industrial forge stamping hot steel with deep stamping impacts and a pneumatic release, three seconds, abrupt final stop.",
+      "take": "WVqhvZjCk22VMfVcUPiJ",
+      "durationMs": 1000
+    },
+    {
+      "key": "water",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "A colossal launch strut drives into deep harbor water, propulsive rush of water and a low propeller groan underwater, three seconds.",
+      "take": "nFS3o70Ktc33RU55qezk",
+      "durationMs": 1000
+    },
+    {
+      "key": "static",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Encrypted field radio burst, very short dry squelch, pair of optical shutter clicks and a dying filtered hiss. Half a second.",
+      "take": "iEWXOa1wEnuboepwrI78",
+      "durationMs": 1000
+    },
+    {
+      "key": "tow",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Worn industrial truck winch motor pulling a chain tight, pitch climbs until a cable twangs sharply, two seconds.",
+      "take": "G6I7EIR7eiLFpyagq6T0",
+      "durationMs": 1000
+    },
+    {
+      "key": "burn",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Brief violent roar of an incendiary burst, low gas ignition and gritty crackling burnt rock, two seconds.",
+      "take": "3MVhgwb9LDiJiffI2TJl",
+      "durationMs": 1000
+    },
+    {
+      "key": "flight",
+      "node_type": "sfx",
+      "model_id": "eleven_text_to_sound_v2",
+      "context": "Original military real-time strategy game MALFUTURE cinematic and battlefield warning one-shot, isolated sound effect, no speech or music.",
+      "prompt": "Heavy retro boosters descending quickly past the listener, a violent near pass with doppler pitch drop then fast gate. Three seconds.",
+      "take": "KjbxvnYCOzhWFv2dYodq",
+      "durationMs": 1000
+    },
+    {
+      "key": "dw-record-I",
+      "actor": "Tack",
+      "prompt": "Twenty-six clocks. I can name everyone who punched in.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yefJozrkrwpCCI363bYL",
+      "durationMs": 2972
+    },
+    {
+      "key": "dw-witness-I",
+      "actor": "Forty-Seven",
+      "prompt": "Marshal. Roll me on my side. There’s a man under my left hand.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "OIkMhmnKfJ6lHOIVFqA5",
+      "durationMs": 3576
+    },
+    {
+      "key": "dw-open-I1",
+      "actor": "Forty-Seven",
+      "prompt": "That’s Gate Forty-Seven. They put legs under me so I could follow the shift.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "LqyEDaYu4K6ohLiW1KXx",
+      "durationMs": 4598
+    },
+    {
+      "key": "dw-close-I1",
+      "actor": "Tack",
+      "prompt": "Empty. Somebody towed May through the gate. Those tracks go straight to Number Two.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "KlMaAVW4BiG1DcMx4dlg",
+      "durationMs": 5108
+    },
+    {
+      "key": "dw-press",
+      "actor": "May",
+      "prompt": "That press you saved? The first hull’s yours.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Z3DxF7BrW9YpvZ0Ne9UN",
+      "durationMs": 2508
+    },
+    {
+      "key": "dw-open-I2",
+      "actor": "Venn",
+      "prompt": "Coil’s selling us our own bodies. She’s still got the garage on the north bank.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "pExwGAsmxh3TthV0rI4X",
+      "durationMs": 5387
+    },
+    {
+      "key": "dw-commit-I2",
+      "actor": "Tack",
+      "prompt": "First bed’s hot. I can put another tank on that bridge if you can keep the hooks off me.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yXnYOgAnvgpanmGD9dMv",
+      "durationMs": 4412
+    },
+    {
+      "key": "dw-hopper",
+      "actor": "Tack",
+      "prompt": "The wreckage stopped the escorts. The press is still under it.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "iRhcJGi23vh8v9WBlZaw",
+      "durationMs": 3019
+    },
+    {
+      "key": "dw-close-I2",
+      "actor": "May",
+      "prompt": "Read my tow docket. Three casting dies. Same hook that hauled me out went south for the shears.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "N1rtEpbVpMynU09u3Bve",
+      "durationMs": 5201
+    },
+    {
+      "key": "dw-open-I3",
+      "actor": "Coil",
+      "prompt": "All that armor on the bridge. Lovely. I was running low.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "58G3imrqAEs0WHLntlMQ",
+      "durationMs": 4319
+    },
+    {
+      "key": "dw-commit-I3",
+      "actor": "Forty-Seven",
+      "prompt": "It’s a magnet. A wreck weighs the same under either flag. Cut the road or put a round through it.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yi8pWS4NqC75lXlbPrhK",
+      "durationMs": 5248
+    },
+    {
+      "key": "dw-close-I3",
+      "actor": "Tack",
+      "prompt": "Union numbers. All of them. This one still has the rail pass he used to clear the landing.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "J17qP9QhjaljJim0bYjR",
+      "durationMs": 4783
+    },
+    {
+      "key": "dw-open-I4",
+      "actor": "Tack",
+      "prompt": "They’ve painted both cars black. I can’t tell which one has the firing record.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2rbBeMkMGesvm9yYqjvk",
+      "durationMs": 5201
+    },
+    {
+      "key": "dw-commit-I4",
+      "actor": "Venn",
+      "prompt": "Look at the rail, Tack. The one that sags. Bring that car to me.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "CAjcyhMMOHQjVmdGzvCQ",
+      "durationMs": 4551
+    },
+    {
+      "key": "dw-close-I4",
+      "actor": "Forty-Seven",
+      "prompt": "You can hear the whole shift behind the order. Patch that to every gun on the line.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "OXNAqdX8i8RaEVsCPumr",
+      "durationMs": 4180
+    },
+    {
+      "key": "dw-open-I5",
+      "actor": "Tack",
+      "prompt": "When they lift the bridge the hover tanks keep coming. We can get to the power house on foot.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "4HLlf4OigHvQfX7FO2tF",
+      "durationMs": 4783
+    },
+    {
+      "key": "dw-commit-I5",
+      "actor": "Venn",
+      "prompt": "Right under that counterweight is the shortest road to the sea.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "izdwOERXSG7qSrfJ4ULg",
+      "durationMs": 3622
+    },
+    {
+      "key": "dw-stair",
+      "actor": "May",
+      "prompt": "They took the stairs. Every bed in that shelter is still spoken for.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "oa3QD39KoCPP0rpipQ3a",
+      "durationMs": 3901
+    },
+    {
+      "key": "dw-close-I5",
+      "actor": "Tack",
+      "prompt": "Found their range card. Same foundations. They took the figures off North Scale.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "LhvkAvAGrt94FmwZ6Vz7",
+      "durationMs": 4969
+    },
+    {
+      "key": "dw-deck",
+      "actor": "May",
+      "prompt": "Fourteen places set for supper. The tanks went right over them.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "iHfbYa64KKlDyQgWQbtG",
+      "durationMs": 3344
+    },
+    {
+      "key": "dw-open-I6",
+      "actor": "Tack",
+      "prompt": "I put a hole in that thing. The green on the belt closed it right up.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "UJrA2ld9OHdevvq7bHHw",
+      "durationMs": 3019
+    },
+    {
+      "key": "dw-commit-I6",
+      "actor": "Forty-Seven",
+      "prompt": "Those loaders built our city. Run one backwards. See what’s left of their army on dry ground.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "515kmvZ2zVajfOeDGilJ",
+      "durationMs": 5898
+    },
+    {
+      "key": "dw-close-I6",
+      "actor": "Tack",
+      "prompt": "Look under the scale. Another tunnel. It runs all the way back to Triad.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "au9fM7dnSc7qNDZKbtMM",
+      "durationMs": 4551
+    },
+    {
+      "key": "dw-runway-I",
+      "actor": "Forty-Seven",
+      "prompt": "The Sector Six lights just went out. They’re under us.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "M6AzfJ8ZdyHZvhsUuGDZ",
+      "durationMs": 3437
+    },
+    {
+      "key": "dw-open-I7",
+      "actor": "May",
+      "prompt": "Sails above the kiln. Teeth underneath. I liked this job better when I had passengers.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Jw1RrnxisaGU3arhOMP8",
+      "durationMs": 5108
+    },
+    {
+      "key": "dw-commit-I7",
+      "actor": "Venn",
+      "prompt": "Take down the command barge. I’ve ordered the west guns to return fire on that fleet.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "bqGzUQuLtNjppopJiQw3",
+      "durationMs": 5387
+    },
+    {
+      "key": "dw-close-I7",
+      "actor": "Tack",
+      "prompt": "That was our dormitory. Same voice. Somebody’s changed the numbers in the middle of his order.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "7npBs5xfq0P9Pkbw9Py9",
+      "durationMs": 4458
+    },
+    {
+      "key": "dw-open-I8",
+      "actor": "Venn",
+      "prompt": "I’m in the ranging cab. Magazine’s right under my feet. Those guns are firing on a copy of me.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "fDq7F9IC6rII4JMaMF1o",
+      "durationMs": 6502
+    },
+    {
+      "key": "dw-commit-I8",
+      "actor": "Forty-Seven",
+      "prompt": "I can kill the spotters first. Or I can stop all three guns with one shot.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "kEZmUv5283YVr9IOx2JW",
+      "durationMs": 4365
+    },
+    {
+      "key": "dw-cab",
+      "actor": "Venn",
+      "prompt": "I taught you to walk. You came all the way back for me.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "pMrRfFqovY6uB993k2V1",
+      "durationMs": 3576
+    },
+    {
+      "key": "dw-close-I8",
+      "actor": "May",
+      "prompt": "West gate’s open. The flagship just turned its belly toward the foundry.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Vhe6s63OTd9FsPPMAai3",
+      "durationMs": 4412
+    },
+    {
+      "key": "dw-cab-burn",
+      "actor": "Forty-Seven",
+      "prompt": "I heard him thank me just before the round hit.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lmsbJxr9rXCAlnvCHygN",
+      "durationMs": 2043
+    },
+    {
+      "key": "dw-venn",
+      "actor": "Venn",
+      "prompt": "The reserve battery is on the hill. Give me the range, Marshal.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "d5R7EFNU8YABSXnRn6Po",
+      "durationMs": 3947
+    },
+    {
+      "key": "dw-open-I9",
+      "actor": "Forty-Seven",
+      "prompt": "The Singularity Core can send the whole landing straight back up the line.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Y8MalRm8oPkY7qRDNNnm",
+      "durationMs": 3762
+    },
+    {
+      "key": "dw-commit-I9",
+      "actor": "Tack",
+      "prompt": "Or take both hinges off. The arsenal goes down the hole. We’ll never cast another body here.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2OFdK5T4vruisrJIi7ER",
+      "durationMs": 4969
+    },
+    {
+      "key": "dw-venn-lost",
+      "actor": "Tack",
+      "prompt": "The magazine took Venn and half the west wall with him. We have two ways in.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "iZZO6AyEYAP38stYUrAu",
+      "durationMs": 4087
+    },
+    {
+      "key": "dw-end-IA-fleet",
+      "actor": "Tack",
+      "prompt": "They’re going back up. Right through the landing column.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "9MtteORvsrGJmf5DnI6z",
+      "durationMs": 2972
+    },
+    {
+      "key": "dw-end-IA-roll",
+      "actor": "May",
+      "prompt": "The new bodies are coming off the line. They’re all wearing Venn’s uniform.",
+      "voice_id": "FGY2WhTYpPnrIDTdsKH5",
+      "model_id": "eleven_flash_v2_5",
+      "take": "b7MheJN9mUtMQnDN1p7n",
+      "durationMs": 3994
+    },
+    {
+      "key": "dw-end-IA-voice",
+      "actor": "Venn · Recording",
+      "prompt": "First shift. Punch in.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "0b9dr602mQguotjowygi",
+      "durationMs": 2368
+    },
+    {
+      "key": "dw-end-IB-hinges",
+      "actor": "Forty-Seven",
+      "prompt": "Both hinges free. The arsenal’s going down the hole.",
+      "voice_id": "nPczCjzI2devNBz1zQrb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "7DAFAZSrxZw9b88p595V",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-end-IB-order",
+      "actor": "Shift foreman",
+      "prompt": "Number Two to Triad. How soon can we have the replacement bodies?",
+      "voice_id": "JBFqnCBsd6RMkjVDRZzb",
+      "model_id": "eleven_flash_v2_5",
+      "take": "i4xl5dT97dxPYp1HzTSL",
+      "durationMs": 4226
+    },
+    {
+      "key": "dw-record-G",
+      "actor": "Pell",
+      "prompt": "That click is the cut. Our people made the splice.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nLmTCPKpjN8oEP1sV9hO",
+      "durationMs": 3297
+    },
+    {
+      "key": "dw-witness-G",
+      "actor": "Pell",
+      "prompt": "I just heard you clear that ship to land. You’re standing here with me.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nI7XaU5tnrqYvg9evUa0",
+      "durationMs": 3808
+    },
+    {
+      "key": "dw-commit-G1",
+      "actor": "Pell",
+      "prompt": "That’s your voice on the order. Their guns can follow it home. There’s a second flash, behind the stair.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "RY7fZ74iBAt1Pbfwp7TU",
+      "durationMs": 6734
+    },
+    {
+      "key": "dw-close-G1",
+      "actor": "Pell",
+      "prompt": "Your original’s still in my drawer. Seal’s intact. That copy came through the hospital.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "WBnzKd7XwiEXHweaykQT",
+      "durationMs": 5201
+    },
+    {
+      "key": "dw-open-G2",
+      "actor": "Pell",
+      "prompt": "These are memory shelves. Every light is somebody talking to their dead.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ZwNP4JZgKIVFgiikIHhX",
+      "durationMs": 4365
+    },
+    {
+      "key": "dw-commit-G2",
+      "actor": "Prism Tactician",
+      "prompt": "Something’s eating up through the amplifiers. Cut the feeds before it reaches the vault.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xciGg0uy2jn10xKRY10W",
+      "durationMs": 4830
+    },
+    {
+      "key": "dw-close-G2",
+      "actor": "Pell",
+      "prompt": "Father remembers the thief. He’s selling our voices by the kilo at Quadrant.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "LlYcjwIX7IHqhOFwnZYB",
+      "durationMs": 4598
+    },
+    {
+      "key": "dw-open-G3",
+      "actor": "Auctioneer",
+      "prompt": "No refunds for dead relatives. Strike the hammer and they’re yours.",
+      "voice_id": "HWWrpkZp1tOF9N7Hko0Y",
+      "model_id": "eleven_flash_v2_5",
+      "take": "hMvtUfpvhuahJloy3I8M",
+      "durationMs": 3994
+    },
+    {
+      "key": "dw-commit-G3",
+      "actor": "Pell",
+      "prompt": "We can afford one rack. That truck will have a gun by the time they sell the next.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "1RzjiU0KT4x3yLuy8tU6",
+      "durationMs": 4737
+    },
+    {
+      "key": "dw-close-G3",
+      "actor": "Prism Tactician",
+      "prompt": "I know that squeal. There’s an original on the ringline. It’s still going round.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "5IPUxMxynftBJZJX4Oij",
+      "durationMs": 4830
+    },
+    {
+      "key": "dw-open-G4",
+      "actor": "Prism Tactician",
+      "prompt": "There’s a gun on each bank. How long between shots?",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "vh0m7j9sNel9CVTqFc2B",
+      "durationMs": 3158
+    },
+    {
+      "key": "dw-commit-G4",
+      "actor": "Pell",
+      "prompt": "Enough for a train. They’ll take the bait if their spotter can’t see the rails bending.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Z2rv3XwGQkHcYKK6m1Fd",
+      "durationMs": 4644
+    },
+    {
+      "key": "dw-close-G4",
+      "actor": "Pell",
+      "prompt": "The splice bears a Directorate stamp. We can get the master out of their works.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Vl40qx3qtn1idPsnOsH0",
+      "durationMs": 4598
+    },
+    {
+      "key": "dw-salvo",
+      "actor": "Pell",
+      "prompt": "One round left in the gun we took on the railway. Name the address.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "mop3v15ejUWYAnlODMQm",
+      "durationMs": 3529
+    },
+    {
+      "key": "dw-open-G5",
+      "actor": "Prism Tactician",
+      "prompt": "I just heard myself surrender. That’s the third time this morning.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Ck2GFNUXMdYbxrcit2Bs",
+      "durationMs": 3715
+    },
+    {
+      "key": "dw-commit-G5",
+      "actor": "Pell",
+      "prompt": "They turn the guns toward the loudest repeater. We can give them a very loud one.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "5Qxc07rJ5nQHjjEn9roR",
+      "durationMs": 4737
+    },
+    {
+      "key": "dw-close-G5",
+      "actor": "Pell",
+      "prompt": "They saved this hospital by putting the weight on Triad. Why is that buoy reading out our address?",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "eZb6Hdyz0MI15lMkrukO",
+      "durationMs": 5666
+    },
+    {
+      "key": "dw-open-G6",
+      "actor": "Pell",
+      "prompt": "Their sonar’s walking a whole colony up the street to intensive care.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "DnEBEbTay4srG3VvYcvm",
+      "durationMs": 3715
+    },
+    {
+      "key": "dw-commit-G6",
+      "actor": "Prism Tactician",
+      "prompt": "When a buoy dies, the pack goes for the nearest engine. Wait till they pass the pier.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "KW2RZ621J9teLxw2BCBY",
+      "durationMs": 5294
+    },
+    {
+      "key": "dw-close-G6",
+      "actor": "Pell",
+      "prompt": "Index clearance key in the last buoy. I can open every channel on the railway with this.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "5JigMnkjsliXRHh28XyN",
+      "durationMs": 5387
+    },
+    {
+      "key": "dw-runway-G",
+      "actor": "Prism Tactician",
+      "prompt": "I can hear my own breathing through that thing.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2QGBWPhTo2G7z9KaVqau",
+      "durationMs": 2461
+    },
+    {
+      "key": "dw-open-G7",
+      "actor": "The Index",
+      "prompt": "We fed them your name. They passed over the hospital. You can thank us when the war is over.",
+      "voice_id": "onwK4e9ZLuTAKqWW03F9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "qeQMxqfbaPT0DfhiDE4q",
+      "durationMs": 5944
+    },
+    {
+      "key": "dw-commit-G7",
+      "actor": "Pell",
+      "prompt": "Tell Ironbloom where the Index lives. Or give those guns an empty court. Your voice this time.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "HOqZix4eq9MpasounKf0",
+      "durationMs": 5898
+    },
+    {
+      "key": "dw-uncut",
+      "actor": "Prism Tactician",
+      "prompt": "Play the uncut order. Let them hear where the Index lives.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "AOeY7zkWO2Apwz8MNj6N",
+      "durationMs": 4226
+    },
+    {
+      "key": "dw-close-G7",
+      "actor": "Prism Tactician",
+      "prompt": "That reply’s from the archive beneath the baths. I haven’t sounded that young in years.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "6zPlerUE6AuIm0A7aaJM",
+      "durationMs": 4969
+    },
+    {
+      "key": "dw-fraud",
+      "actor": "Prism Tactician",
+      "prompt": "Strike the south court. I repeat, the south court.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "gf1OEr4SrRAJ7x3EXWkm",
+      "durationMs": 3483
+    },
+    {
+      "key": "dw-open-G8",
+      "actor": "Pell",
+      "prompt": "There’s a mirror in the baths. Get clear of the steam and I’ll pull you back through it.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "BkuAcnPYYpijN9MCnPYg",
+      "durationMs": 4319
+    },
+    {
+      "key": "dw-commit-G8",
+      "actor": "Prism Tactician",
+      "prompt": "If it breaks, use the drain. Bring the socket codes out. Burn the rest.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "HJw61BdTOqyS5my5KmWh",
+      "durationMs": 5248
+    },
+    {
+      "key": "dw-close-G8",
+      "actor": "Pell",
+      "prompt": "Somebody marked our whole city empty. The quarry receiver can take us off the list.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "7vLFcwuMBVzq5hrkIvZX",
+      "durationMs": 4783
+    },
+    {
+      "key": "dw-original",
+      "actor": "Pell",
+      "prompt": "The guns heard your broadcast. They’re turning on the Index.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "cfRzwY3hxoWFo1gwjHb1",
+      "durationMs": 3111
+    },
+    {
+      "key": "dw-open-G9",
+      "actor": "The Index",
+      "prompt": "Give us the Singularity Core. Ironbloom can carry the landing in our place.",
+      "voice_id": "onwK4e9ZLuTAKqWW03F9",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xdlZwvw9C0jG86vN602v",
+      "durationMs": 5062
+    },
+    {
+      "key": "dw-commit-G9",
+      "actor": "Pell",
+      "prompt": "Or cut the receiver. The weight lands on the archive. My father’s still on that shelf.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "dtZSizLfmoummkU4IBa2",
+      "durationMs": 5387
+    },
+    {
+      "key": "dw-forgery",
+      "actor": "Pell",
+      "prompt": "They took your word for it. There goes the empty court.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "kXvqSIXyTUQaoxCIkHkY",
+      "durationMs": 3111
+    },
+    {
+      "key": "dw-end-GA-tanks",
+      "actor": "Pell",
+      "prompt": "That’s a whole division. Watch the road swallow them.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "oI5Bp09ngEUOixlgh3aW",
+      "durationMs": 2972
+    },
+    {
+      "key": "dw-end-GA-terms",
+      "actor": "Prism Tactician",
+      "prompt": "This is Glassbone. State your terms. Every answer goes on the record.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Cn4ro4G60TCEmbT4mXnd",
+      "durationMs": 4783
+    },
+    {
+      "key": "dw-end-GB-arc",
+      "actor": "Prism Tactician",
+      "prompt": "Put the weight through the archive. Shut every receiver.",
+      "voice_id": "Xb7hH8MSUJpSbSDYk0k2",
+      "model_id": "eleven_flash_v2_5",
+      "take": "UsG3taB5QX405sz3hKhD",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-end-GB-turn",
+      "actor": "Pell",
+      "prompt": "He missed his turn. In a hundred years I’ve never seen a courier miss a turn.",
+      "voice_id": "XrExE9yKIg1WjnnlVkGX",
+      "model_id": "eleven_flash_v2_5",
+      "take": "5InwxEkDALrob2EiEvHk",
+      "durationMs": 4876
+    },
+    {
+      "key": "dw-record-C",
+      "actor": "Tik",
+      "prompt": "Every time that train comes I feel another line in your shell.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "HD9P0IepJ28FWBs99lXa",
+      "durationMs": 2894
+    },
+    {
+      "key": "dw-witness-C",
+      "actor": "Tik",
+      "prompt": "It cracked the roof. Mother, I can taste the sky.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "QBMhYI6EiXDtmULEXgnK",
+      "durationMs": 2569
+    },
+    {
+      "key": "dw-open-C1",
+      "actor": "Long Mother",
+      "prompt": "Forty went down in the cage. I have eaten all but the voice of the last.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "FxgyXoycm9vVOMTm5cUb",
+      "durationMs": 3775
+    },
+    {
+      "key": "dw-commit-C1",
+      "actor": "Tik",
+      "prompt": "The drill is coming back. I can feel the teeth taking the green from our feet.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "FhmgGDZCXbaRahD4s9wT",
+      "durationMs": 3916
+    },
+    {
+      "key": "dw-close-C1",
+      "actor": "Long Mother",
+      "prompt": "The lift is broken. Why is he still calling from below?",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "vHKjBDYLDIQnr6d6cL6C",
+      "durationMs": 3032
+    },
+    {
+      "key": "dw-open-C2",
+      "actor": "Long Mother",
+      "prompt": "They pull our roots from the earth and take them to that white pump.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "y1Gg8Ef7W5maVm1VGAkh",
+      "durationMs": 3218
+    },
+    {
+      "key": "dw-commit-C2",
+      "actor": "Tik",
+      "prompt": "Let one load go. We can put an entire clutch inside it.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ps3dntgTuADTeseUclqD",
+      "durationMs": 2848
+    },
+    {
+      "key": "dw-close-C2",
+      "actor": "Long Mother",
+      "prompt": "The shaft is ours. A greater thirst is drawing on the basin.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xRMF83YnxJpbGyJxe6dy",
+      "durationMs": 3450
+    },
+    {
+      "key": "dw-open-C3",
+      "actor": "Tik",
+      "prompt": "The ships drink the basin to slow their fall. Three bladders hold it all.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "BpOki2X8MaZxPLd6WaNq",
+      "durationMs": 4055
+    },
+    {
+      "key": "dw-commit-C3",
+      "actor": "Long Mother",
+      "prompt": "Open them before the ground burns. Keep the young away from the red spray.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "1uA9N4iHsCrKv1IYU2q7",
+      "durationMs": 3961
+    },
+    {
+      "key": "dw-close-C3",
+      "actor": "Tik",
+      "prompt": "An opening in the salt. Six thousand voices are breathing down it. They all sound the same.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "4ShlHKgPZ0tObaaOo6db",
+      "durationMs": 4520
+    },
+    {
+      "key": "dw-open-C4",
+      "actor": "Tik",
+      "prompt": "The cold air is sucking the wings off the first brood.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "aBdgX5YZ2Mezu2KsdOBS",
+      "durationMs": 2801
+    },
+    {
+      "key": "dw-commit-C4",
+      "actor": "Long Mother",
+      "prompt": "Turn the fan. Let the new brood open its eyes inside their walls.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "j0KK3JoSTkcOQJcDSPrp",
+      "durationMs": 3497
+    },
+    {
+      "key": "dw-close-C4",
+      "actor": "Tik",
+      "prompt": "Something heavy is walking on the eggs. Each step has the shape of a gun.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "kskEFvfcaYDCfMXvkS6w",
+      "durationMs": 4009
+    },
+    {
+      "key": "dw-open-C5",
+      "actor": "Long Mother",
+      "prompt": "The armored beast fires at the thickest part of the swarm. Scatter before the molt.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "CkL1oJQWNU82mazzWl7P",
+      "durationMs": 4193
+    },
+    {
+      "key": "dw-commit-C5",
+      "actor": "Tik",
+      "prompt": "The road machines are cutting it apart while it shoots. They want the same piece.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "LxJ5N0xlIGWZPchYjT4K",
+      "durationMs": 4380
+    },
+    {
+      "key": "dw-close-C5",
+      "actor": "Long Mother",
+      "prompt": "The newborns have survived a direct hit. Feed them to the river.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "8WUh3GCLtu2rbcOVi163",
+      "durationMs": 3125
+    },
+    {
+      "key": "dw-open-C6",
+      "actor": "Tik",
+      "prompt": "The river is running backwards. The iron spiders have learnt to starve us.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "pXbm1KonXY2eJ0TNSyBp",
+      "durationMs": 3823
+    },
+    {
+      "key": "dw-commit-C6",
+      "actor": "Long Mother",
+      "prompt": "Keep the Titan close to the small ones. They’ll carry its strength under the guns.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "810HcS5meXcC5ysGNC8x",
+      "durationMs": 4193
+    },
+    {
+      "key": "dw-titan",
+      "actor": "Long Mother",
+      "prompt": "Under its feet the small ones have pulled up the riverbed.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "MokFvimJVwVRdqHQNWUf",
+      "durationMs": 2986
+    },
+    {
+      "key": "dw-close-C6",
+      "actor": "Tik",
+      "prompt": "Two pumps below the plate. One of them is freezing the blood of the other.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "1MaXfBsLbIFH77FUbbtx",
+      "durationMs": 3870
+    },
+    {
+      "key": "dw-jaws",
+      "actor": "Long Mother",
+      "prompt": "The great one has fallen. It takes a thousand little jaws to lift that plate.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "1vjjwMrXz1g1JZokgX9V",
+      "durationMs": 3868
+    },
+    {
+      "key": "dw-runway-C",
+      "actor": "Long Mother",
+      "prompt": "Raise the arms. Bring him down where I can reach him.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Ahb0BiJgLV535yXiQqyD",
+      "durationMs": 3079
+    },
+    {
+      "key": "dw-open-C7",
+      "actor": "Long Mother",
+      "prompt": "One stomach fills with ice. The other, fire. Tear out the pumps that feed them.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "EPPeKttgSlmDym4Iw002",
+      "durationMs": 4332
+    },
+    {
+      "key": "dw-commit-C7",
+      "actor": "Tik",
+      "prompt": "Let me take the weaker bank. Everything that dies there will make a little more of me.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "uYvIWocsAcS9aBDi5FYp",
+      "durationMs": 4288
+    },
+    {
+      "key": "dw-close-C7",
+      "actor": "Long Mother",
+      "prompt": "Two drills beneath the silence. The iron crews have come back to their dead.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "k0mL3kv5ohGNDCGYoFZ6",
+      "durationMs": 4425
+    },
+    {
+      "key": "dw-close-C8",
+      "actor": "Tik",
+      "prompt": "Four armies above the stone. Above the armies, a ship. I can feel it through every foot.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "UNTazD6bExh5GLDKps6o",
+      "durationMs": 4380
+    },
+    {
+      "key": "dw-open-C9",
+      "actor": "Long Mother",
+      "prompt": "The Singularity Core. Break the sinks and pour the weight of their sky through every root.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "VdgwtW0UfJtaQfLKxLpr",
+      "durationMs": 4472
+    },
+    {
+      "key": "dw-commit-C9",
+      "actor": "Tik",
+      "prompt": "Or give me the clamps. I can breed faster than their ships can run.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "EsvU4BeOBvshfUn3K2P5",
+      "durationMs": 3080
+    },
+    {
+      "key": "dw-end-CA-seal",
+      "actor": "Cutter crew",
+      "prompt": "Close the loading seal. What’s holding it open?",
+      "voice_id": "N2lVS1w4EtoT3dr4eOWO",
+      "model_id": "eleven_flash_v2_5",
+      "take": "465MZ2ESRMrH9JLb8Z2J",
+      "durationMs": 2601
+    },
+    {
+      "key": "dw-end-CB-cities",
+      "actor": "Long Mother",
+      "prompt": "Four cities. Four mouths. Open.",
+      "voice_id": "xlicDQTKpL4FQEp0IehJ",
+      "model_id": "eleven_flash_v2_5",
+      "take": "m0xJlHRBE1rmr69Aas6d",
+      "durationMs": 2010
+    },
+    {
+      "key": "dw-end-CB-streets",
+      "actor": "Tik",
+      "prompt": "I can still see the streets. Now I can move them.",
+      "voice_id": "cjVigY5qzO86Huf0OWal",
+      "model_id": "eleven_flash_v2_5",
+      "take": "AHFMLv9pXqeiA0GXg8Ux",
+      "durationMs": 2384
+    },
+    {
+      "key": "dw-record-A",
+      "actor": "June",
+      "prompt": "I signed that landing sheet. I heard the shift.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "48JhJZ5EWxQZl3FK5J4O",
+      "durationMs": 2601
+    },
+    {
+      "key": "dw-witness-A",
+      "actor": "June",
+      "prompt": "That man on the circuit was in a factory. Nine hundred kilometers inland.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "oGadDfdsE0TiJuQsrs7W",
+      "durationMs": 4180
+    },
+    {
+      "key": "dw-open-A1",
+      "actor": "June",
+      "prompt": "That shift whistle’s coming through the landing gear. We just put eighty thousand tons on a factory.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "T83UzEwdJcp4dg21Kazb",
+      "durationMs": 5433
+    },
+    {
+      "key": "dw-close-A1",
+      "actor": "June",
+      "prompt": "I signed for touchdown. There were two copies, sir. The one on my bridge still lists the shift.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "Dbc4Njs42xWp2F3ecz9B",
+      "durationMs": 5016
+    },
+    {
+      "key": "dw-pier",
+      "actor": "June",
+      "prompt": "The gun off the pier is wired into the yard. Five crew made it with her.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "FPwx0o3KDvd1beFAOWM7",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-open-A2",
+      "actor": "June",
+      "prompt": "A pair of bikes just took the lights out on the east terrace. Their works are still drawing power.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xBZ6z4StMhg26U83fwXF",
+      "durationMs": 5062
+    },
+    {
+      "key": "dw-commit-A2",
+      "actor": "Orris",
+      "prompt": "One collector keeps the tugs aloft. You can spend the rest on a counterattack.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "tSxSJrkTp6wVaB2FwI93",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-pier-lost",
+      "actor": "June",
+      "prompt": "The pier gun went down with its crew. There’s a hole in the west line.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "dKoLxC3UhlI8pQluRe9A",
+      "durationMs": 3529
+    },
+    {
+      "key": "dw-close-A2",
+      "actor": "June",
+      "prompt": "Empty tiles. I thought there’d be a little water left. Send the reserve to the basin.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "juewfSP8KAIOkOmhD6bU",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-open-A3",
+      "actor": "June",
+      "prompt": "The harvesters are exposing a second crop under the crystal. It’s moving.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "eX8koQcpSDecdbERMuyX",
+      "durationMs": 4458
+    },
+    {
+      "key": "dw-commit-A3",
+      "actor": "Orris",
+      "prompt": "Charge the brakes. Burn the basin while you can still see the roots.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "PE4Evr6W0cuiBPyPspc2",
+      "durationMs": 3529
+    },
+    {
+      "key": "dw-close-A3",
+      "actor": "June",
+      "prompt": "They’re climbing the strut. That workshop heading out to sea is the only one big enough to cut it free.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "sMQVGcpK0ZQqyJp9880l",
+      "durationMs": 5526
+    },
+    {
+      "key": "dw-open-A4",
+      "actor": "Coil",
+      "prompt": "This yard’s a mile out to sea. Tell your lawyer to swim for it.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "B8heYX7vm7nTmWDJGHNo",
+      "durationMs": 4133
+    },
+    {
+      "key": "dw-commit-A4",
+      "actor": "Orris",
+      "prompt": "She has to open the shop to service her barges. That is when our people board.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "CC7v4xdJPcll8jnHHJWY",
+      "durationMs": 4226
+    },
+    {
+      "key": "dw-close-A4",
+      "actor": "June",
+      "prompt": "The infected shoe came off in one piece. A ranging mark underneath. Those rail guns already have us.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "UfOBtYpJt2t65MT2pjB7",
+      "durationMs": 5805
+    },
+    {
+      "key": "dw-radio-A4-lathe",
+      "actor": "Auditor",
+      "prompt": "We have the lathe. I’d like to enter the rest of the workshop as a shipping loss.",
+      "voice_id": "pFZP5JQG7iQjIQuC4Bku",
+      "model_id": "eleven_flash_v2_5",
+      "take": "gXA1R8zS2oPYwdDuaKbq",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-open-A5",
+      "actor": "June",
+      "prompt": "The cannon leaves a dark platform every time it fires. Glassbone’s waiting for that.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "8vLCrfad7TqgSKfAxYtL",
+      "durationMs": 4783
+    },
+    {
+      "key": "dw-commit-A5",
+      "actor": "Orris",
+      "prompt": "Then I suggest we do all our business in one shot.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "GAu9hAdKiD2dnJ6bj9Ui",
+      "durationMs": 2833
+    },
+    {
+      "key": "dw-close-A5",
+      "actor": "June",
+      "prompt": "The shot that hit our next car came from over the horizon. I traced the plume to Terrace Mesa.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "jQFGEREavMfpJZca9Kgq",
+      "durationMs": 5619
+    },
+    {
+      "key": "dw-open-A6",
+      "actor": "Flight control",
+      "prompt": "We can see over the ridge from orbit. Bringing the booster home.",
+      "voice_id": "lx89UDneDIMTZMGHnvS1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "JwATs8pEU0utTVjytQpX",
+      "durationMs": 5805
+    },
+    {
+      "key": "dw-commit-A6",
+      "actor": "June",
+      "prompt": "The Thunderheads can walk their shells right up that plume. Shield the pad or give them an empty shelf.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "OohVbkDtVWjaSen7OXR8",
+      "durationMs": 5759
+    },
+    {
+      "key": "dw-close-A6",
+      "actor": "June",
+      "prompt": "Put the orbital camera over Helios. We’ve got an army on the stairs and another one beneath them.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "YLTXaD30pUWNK6mo4L3V",
+      "durationMs": 5062
+    },
+    {
+      "key": "dw-radio-A6-shelf",
+      "actor": "Flight control",
+      "prompt": "They fired on the empty shelf. All crews, take the ridge.",
+      "voice_id": "lx89UDneDIMTZMGHnvS1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "iJoHvhldcb9Y8TkY2JfR",
+      "durationMs": 6084
+    },
+    {
+      "key": "dw-runway-A",
+      "actor": "Orris",
+      "prompt": "Suspend the ground signals. Use my launch corridor.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "2VBp3JzmqgZ5HzoUTNnM",
+      "durationMs": 3158
+    },
+    {
+      "key": "dw-open-A7",
+      "actor": "June",
+      "prompt": "The broadside always hits the tallest live mast. The Spire’s about to be very tall.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "GeVI7gNAdKJszdy4nCx0",
+      "durationMs": 5155
+    },
+    {
+      "key": "dw-commit-A7",
+      "actor": "Orris",
+      "prompt": "Then aim it carefully. I require a clear launch corridor.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "r6HTHAqMOj0s5Y8xW83X",
+      "durationMs": 3019
+    },
+    {
+      "key": "dw-close-A7",
+      "actor": "June",
+      "prompt": "The fleet office is empty. Someone’s transmitting the strike order on two different channels.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ugm228JPjixtIguOVkYM",
+      "durationMs": 4876
+    },
+    {
+      "key": "dw-open-A8",
+      "actor": "Orris",
+      "prompt": "Rustborn is taking the engines. Glassbone’s taking the orders.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "x05z6nxuVMlc9dvCFKP4",
+      "durationMs": 3483
+    },
+    {
+      "key": "dw-commit-A8",
+      "actor": "June",
+      "prompt": "Give me the flight recorder. I want to see what you did with my report.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "i3zpNjfvDqQKUlC6FTzl",
+      "durationMs": 3622
+    },
+    {
+      "key": "dw-close-A8",
+      "actor": "June",
+      "prompt": "There’s a weight allowance missing from this list. The flagship itself. Put its couplers on my board.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "4jKh9eDqO58cOYFYkKUl",
+      "durationMs": 5991
+    },
+    {
+      "key": "dw-reserve",
+      "actor": "June",
+      "prompt": "The reserve engines are turning. We can still lose a tow and make the water.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lfI7UdtA9QFJaDpV6raM",
+      "durationMs": 3947
+    },
+    {
+      "key": "dw-open-A9",
+      "actor": "Orris",
+      "prompt": "You asked for a way home. The Singularity Core will put the weight through the last kilns at Triad.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "wDPwVdiSGuaMuLC8tVZD",
+      "durationMs": 5480
+    },
+    {
+      "key": "dw-commit-A9",
+      "actor": "June",
+      "prompt": "I asked for a berth. You gave me a firing solution.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "b5ISmvqoDVBRMpu6nWjc",
+      "durationMs": 2879
+    },
+    {
+      "key": "dw-end-AA-flag",
+      "actor": "Orris",
+      "prompt": "Fleet secure. Raise the colors over Triad.",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "j54gGAWU2mfHiTgMdux5",
+      "durationMs": 2508
+    },
+    {
+      "key": "dw-end-AA-water",
+      "actor": "New arrival",
+      "prompt": "Is it supposed to leave a mark on your hand?",
+      "voice_id": "hpp4J3VqNfWAUOO0d1Us",
+      "model_id": "eleven_flash_v2_5",
+      "take": "b1Lo0i9Rm7D6bhuO8nEk",
+      "durationMs": 2090
+    },
+    {
+      "key": "dw-end-AB-shear",
+      "actor": "June",
+      "prompt": "Cut the couplers. All transports, follow me through.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "bg8EZHWJnTFSJIpHPfrO",
+      "durationMs": 2647
+    },
+    {
+      "key": "dw-end-AB-tables",
+      "actor": "Ground crew",
+      "prompt": "Those are tables from the admiral’s mess. Turn them over. We need stretchers.",
+      "voice_id": "SOYHLrjzK2X1ezoPC6cr",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ha3kafql05qY9n195209",
+      "durationMs": 5062
+    },
+    {
+      "key": "dw-record-R",
+      "actor": "Sunday",
+      "prompt": "Coil. What did you tell them was here when you sold the chart?",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nXes1UBhxhCjG8cCEGAT",
+      "durationMs": 3669
+    },
+    {
+      "key": "dw-witness-R",
+      "actor": "Sunday",
+      "prompt": "Coil, that hull just stole our road.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "ZE5OJyf6KhTGpmxKtPhi",
+      "durationMs": 2694
+    },
+    {
+      "key": "dw-close-R1",
+      "actor": "Sunday",
+      "prompt": "Your survey’s still in that gunsight, Coil. And there’s a Glassbone account number on the back.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "7PmYJ0kuvl1C8JfnLubi",
+      "durationMs": 5944
+    },
+    {
+      "key": "dw-open-R2",
+      "actor": "Coil",
+      "prompt": "Loaned us a smelter and a tow. What a decent fellow.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "nIPqaSMjKHV3xOgwDz1b",
+      "durationMs": 3669
+    },
+    {
+      "key": "dw-commit-R2",
+      "actor": "Sunday",
+      "prompt": "That decent fellow sent reclaimers to empty the fields before we get there.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "W9o1R0sTx58dQOaRIukW",
+      "durationMs": 4644
+    },
+    {
+      "key": "dw-close-R2",
+      "actor": "Coil",
+      "prompt": "Three casting dies on the ledger. I’ve put us down as next of kin.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "O23LrcivyxQXhWIZ4dP6",
+      "durationMs": 4133
+    },
+    {
+      "key": "dw-open-R3",
+      "actor": "Sunday",
+      "prompt": "Half a factory, no brakes, and a bridge full of union tanks.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "QnFYPjAFcYwIMAjtTVx1",
+      "durationMs": 4087
+    },
+    {
+      "key": "dw-commit-R3",
+      "actor": "Coil",
+      "prompt": "We get a gun with every die we pour. I’ll take the magnet. You keep the floor level.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "M3S0NK8nIeWa0ND7WkGu",
+      "durationMs": 5851
+    },
+    {
+      "key": "dw-close-R3",
+      "actor": "Auditor",
+      "prompt": "Under the terms of the landing contract, your workshop and everything bolted to it now belong to the fleet.",
+      "voice_id": "pFZP5JQG7iQjIQuC4Bku",
+      "model_id": "eleven_flash_v2_5",
+      "take": "t2PlhVgKaRP0Zb4fC0fh",
+      "durationMs": 6594
+    },
+    {
+      "key": "dw-open-R4",
+      "actor": "Coil",
+      "prompt": "Her boarding hooks can’t catch a folded shop.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "rgdMT9GhKwfDSH7DQWdY",
+      "durationMs": 2554
+    },
+    {
+      "key": "dw-commit-R4",
+      "actor": "Sunday",
+      "prompt": "And our guns won’t fire through a raised deck. Who’s going to open up first?",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "MyBKLCdUeqG7OzSFT7zU",
+      "durationMs": 5433
+    },
+    {
+      "key": "dw-close-R4",
+      "actor": "Sunday",
+      "prompt": "Pull that chain in before it goes cold. Wait. There’s something on the end of it.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "luFZeMbwb3KG5QbFlmkj",
+      "durationMs": 5341
+    },
+    {
+      "key": "dw-open-R5",
+      "actor": "Sunday",
+      "prompt": "I shut down the west stove. Whatever’s under the sand made a turn for the garage.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "fjkRKyfolcg1yek3Icbm",
+      "durationMs": 4923
+    },
+    {
+      "key": "dw-commit-R5",
+      "actor": "Coil",
+      "prompt": "Funny thing. Glassbone’s put a lovely new plant just over that ridge.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "27rD3ODRkEqk0jlt2gOz",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-close-R5",
+      "actor": "Coil",
+      "prompt": "See that rocket? Give me their catch rig and a hundred axles and I’ll put a ship on the road.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "tzI7YnXFXnpixLoZaQkc",
+      "durationMs": 5016
+    },
+    {
+      "key": "dw-tractor",
+      "actor": "Coil",
+      "prompt": "The garage made it. I had them run off a spare gun tractor.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "qifRNdLwf7JLwr9TKZZs",
+      "durationMs": 3947
+    },
+    {
+      "key": "dw-open-R6",
+      "actor": "Sunday",
+      "prompt": "They can see our guns from orbit.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "S6aN1rjCdgwd2qgehQi2",
+      "durationMs": 2043
+    },
+    {
+      "key": "dw-commit-R6",
+      "actor": "Coil",
+      "prompt": "Yes. And they’re going to tell us exactly where to shoot when that booster comes back.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "xQsCZhRDl9Azpo9AqZhc",
+      "durationMs": 5108
+    },
+    {
+      "key": "dw-close-R6",
+      "actor": "Sunday",
+      "prompt": "The cradle’s hanging over both lanes. We’ll have to take the high bridge.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "W4iW7Y9NGBtJ519nOHZU",
+      "durationMs": 4505
+    },
+    {
+      "key": "dw-runway-R",
+      "actor": "Coil",
+      "prompt": "Put the wheels on every shop. Even the ones we can’t afford to move.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "KoBmt0iMGUR32o0QQ10S",
+      "durationMs": 4272
+    },
+    {
+      "key": "dw-open-R7",
+      "actor": "Coil",
+      "prompt": "We’ve got armor on the bridge and hover tanks in the shallows. Both sides want that cradle.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "6Xnlgo7eI1ymiegmu84I",
+      "durationMs": 5248
+    },
+    {
+      "key": "dw-commit-R7",
+      "actor": "Sunday",
+      "prompt": "Let them have the bridge. That was our camp underneath it.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "lFHWtyLWkJFUwsAoOso1",
+      "durationMs": 3251
+    },
+    {
+      "key": "dw-close-R7",
+      "actor": "Sunday",
+      "prompt": "There’s a stove in that tree. Take the last road. The one that goes through the mine.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "mwNswybXxFuikg9BFcYH",
+      "durationMs": 5433
+    },
+    {
+      "key": "dw-open-R8",
+      "actor": "Coil",
+      "prompt": "There’s enough good iron in those two wrecks for one War-Rig. Watch the salvage crews.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "MbvYNtwy8c7WZNZJCdN8",
+      "durationMs": 5294
+    },
+    {
+      "key": "dw-commit-R8",
+      "actor": "Sunday",
+      "prompt": "Put the axle where the stoves were. I’m getting out.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "uDkGrdK44yJcqAkgn4Jy",
+      "durationMs": 3390
+    },
+    {
+      "key": "dw-close-R8",
+      "actor": "Sunday",
+      "prompt": "Hand me that pan. You can reach the ship from here.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "p6GkpFk7CLztn7vWgGKS",
+      "durationMs": 2879
+    },
+    {
+      "key": "dw-open-R9",
+      "actor": "Coil",
+      "prompt": "The Singularity Core can put the landing through the mine. That leaves us a whole ship on wheels.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "v5BXvoGIx5LvDCFYO3e4",
+      "durationMs": 5851
+    },
+    {
+      "key": "dw-commit-R9",
+      "actor": "Sunday",
+      "prompt": "Turn the cradle the other way and we’ve got a bridge. Everyone gets out.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "9RMbZpP8LYEbsTj0YdSX",
+      "durationMs": 4551
+    },
+    {
+      "key": "dw-end-RA-axles",
+      "actor": "Sunday",
+      "prompt": "A hundred axles. Four thousand people behind us, and you’ve stopped at the first crossing.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "bW1uxq9FYCtGt7QKqDGi",
+      "durationMs": 5480
+    },
+    {
+      "key": "dw-end-RA-chain",
+      "actor": "Coil",
+      "prompt": "That’s right. Twelve a head. Children half.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "EWk46LjcLaCK1HdJeNSI",
+      "durationMs": 3111
+    },
+    {
+      "key": "dw-end-RB-road",
+      "actor": "Sunday",
+      "prompt": "Clear to the other side. Bring everybody across.",
+      "voice_id": "nyQ6Ftl3gFwx4EgtQvN1",
+      "model_id": "eleven_flash_v2_5",
+      "take": "cHE1DJbcLNTOBDl6hU73",
+      "durationMs": 2786
+    },
+    {
+      "key": "dw-end-RB-chair",
+      "actor": "Coil",
+      "prompt": "I’m keeping the captain’s chair.",
+      "voice_id": "FNhoq0qHG3T8YOWzBtd6",
+      "model_id": "eleven_flash_v2_5",
+      "take": "pr7iTgd4r0iu2GicxJ2O",
+      "durationMs": 1579
+    },
+    {
+      "key": "dw-dead-line",
+      "actor": "Tack",
+      "prompt": "That’s the foreman from Twin Seep. Three weigh stations, same voice. We cut those wires when we buried him.",
+      "voice_id": "iP95p4xoKVk53GoZ742B",
+      "model_id": "eleven_flash_v2_5",
+      "take": "yDqUsJeri2cWkV5u3z1s",
+      "durationMs": 6687
+    },
+    {
+      "key": "dw-seam",
+      "actor": "Venn",
+      "prompt": "That vein of Vitrix runs all the way to the harbor. A ship touches down on their end, and our floor takes the weight.",
+      "voice_id": "pqHfZKP75CvOlQylNhV4",
+      "model_id": "eleven_flash_v2_5",
+      "take": "unpfHJnwnefzM4R1qBVG",
+      "durationMs": 8313
+    },
+    {
+      "key": "dw-grid",
+      "actor": "June",
+      "prompt": "The tugs are failing. At Pentad, the Singularity Core can put the weight of the entire fleet through any city on that grid.",
+      "voice_id": "EXAVITQu4vr4xnSDxMaL",
+      "model_id": "eleven_flash_v2_5",
+      "take": "dhS6HClj1Ky1BL9aNxv0",
+      "durationMs": 7059
+    },
+    {
+      "key": "dw-factories",
+      "actor": "Orris",
+      "prompt": "How many foundries can we take out with one landing?",
+      "voice_id": "pNInz6obpgDQGcFmaJgB",
+      "model_id": "eleven_flash_v2_5",
+      "take": "GiXh1CbSq3pc2QGExEnX",
+      "durationMs": 2601
+    }
+  ]
+}

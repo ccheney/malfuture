@@ -30,6 +30,7 @@ import { createLegendModels } from './campaign/legends.js';
 import { buildRoadHome } from './campaign/homes/rustborn.js';
 import { buildQuarryLoader } from './campaign/quarryLoader.js';
 import { buildShiftBus } from './campaign/shiftBuses.js';
+import { warVehicles } from './campaign/warVehicles.js';
 import { createCampaignProps } from './campaign/props.js';
 
 export type Vec3Tuple = [number, number, number];
@@ -611,7 +612,7 @@ function buildWreckagePile(): ModelDef<CpuMesh> {
 
 /** The districts, homes and street furniture that only campaign maps and films place: a quarter of all vertices. */
 export function buildCampaignScenery(): ModelMap<CpuMesh> {
-  const districts = { ...createDistrictModels(), ...createHomeWorks() };
+  const districts = { ...createDistrictModels(), ...createHomeWorks(), ...warVehicles() };
   installDistrictLibrary(districts);
   measureLotRadii(districts);
   return { ...createCampaignProps(), ...districts };

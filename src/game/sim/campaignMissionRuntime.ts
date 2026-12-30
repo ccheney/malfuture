@@ -11,6 +11,8 @@
  *    `sim.campaignRuntime` (inheriting full save/checkpoint/replay parity)
  */
 
+import { initWar, stepWar } from './operations/war/index.js';
+import { initWarHome, stepWarHome } from './operations/warHome.js';
 import { updateBasePlan } from './operations/basePlan.js';
 import { sideJobStory } from '../campaign/runtime/sideJobStories.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -215,6 +217,7 @@ function countHostilesNear(sim: Simulation, x: number, z: number, radius: number
 export function initCampaignStartingForces(sim: Simulation): boolean {
   if (!isCampaignSim(sim)) return false;
 
+  if (initWarHome(sim) || initWar(sim)) return true;
   const cmap = sim.map;
   const engine = sim.campaignRuntime!;
   const scenarioId = engine.definition.id;
@@ -1049,7 +1052,9 @@ export function stepCampaignMissionRuntime(sim: Simulation, dt: number): void {
   const engine = sim.campaignRuntime!;
   if (engine.getState().outcome !== 'running' || engine.briefingPaused) return;
 
+  if (stepWarHome(sim)) return;
   introduceLegend(sim);
+  if (stepWar(sim, dt)) return;
   if (engine.definition.id === 'ironbloom-01') {
     stepIronbloom01(sim);
   } else {

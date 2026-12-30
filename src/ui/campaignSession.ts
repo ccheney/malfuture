@@ -195,6 +195,7 @@ export interface CampaignSessionController {
     readonly reducedMotion?: boolean;
   }): void;
   getActiveTrackTitle(): string | null;
+  changeTrack?(direction: -1 | 1): boolean;
   isActive(): boolean;
   isOverlayBlockingInput(): boolean;
   teardown(): void;

@@ -28,4 +28,6 @@
 @import './hud/campaignDebrief.css';
 @import './hud/legends.css';
 @import './hud/cameraHousing.css';
+@import './hud/deadWeightDesk.css';
+@import './hud/warField.css';
 @import './hud/responsive.css';

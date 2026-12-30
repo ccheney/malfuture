@@ -9,6 +9,16 @@ interface Appearance {
   readonly description: string;
 }
 
+const crawler = {
+  model: 'campaign_dw_crawler',
+  description: 'Aurelia targeting crawler. Its dish directs the landing battery.',
+};
+const blackCar = {
+  model: 'campaign_dw_car',
+  description: 'Armored recording carriage. Listen for the wheel and watch the rails.',
+};
+const twin = { ...blackCar, model: 'campaign_dw_twin' };
+
 const loader = { model: 'campaign_quarry_loader', description: 'An overhead quarry loader blocking the spillway.' };
 const west = { ...loader, name: 'West loader' };
 const east = { ...loader, name: 'East loader' };
@@ -20,7 +30,10 @@ const cutter = {
   name: 'Cutter Cart',
   description: 'Cuts a lock rod after twelve uninterrupted seconds parked at a cleared mark.',
 };
-const receiver = { faction: 'chitin', description: 'The Chitin courier sent to take the Bell at the filter plate.' };
+const receiver = {
+  faction: 'chitin',
+  description: 'The Chitin courier sent to take the Singularity Core at the filter plate.',
+};
 const mantis = { faction: 'chitin', description: 'A Mantis Stalker from the mine.' };
 const skimmer = { faction: 'aurelia', description: 'A Valkyrie Skimmer from the coast.' };
 const house = {
@@ -46,6 +59,15 @@ const uphillSchool = { ...school, description: 'The lead tractor is pulling the 
 // stats or orders to give a visiting actor its original silhouette.
 export function campaignFieldIdentity(story: Story, entity: FieldEntity): Appearance | undefined {
   if (!story || !entity.id) return;
+  if (entity.type === 'logistics') {
+    if (story.scenarioId === 'ironbloom-01') {
+      if (entity.id === story.getFlag?.('dw:site:lead') || entity.id === story.getFlag?.('dw:site:rear'))
+        return crawler;
+    } else if (story.scenarioId === 'ironbloom-04' || story.scenarioId === 'glassbone-04') {
+      if (entity.id === story.getFlag?.('dw:site:car')) return blackCar;
+      if (entity.id === story.getFlag?.('dw:site:twin')) return twin;
+    }
+  }
   if (story.scenarioId === 'ironbloom-06' && entity.type === 'power') {
     if (entity.id === story.getFlag?.('ib06:west-loader')) return west;
     if (entity.id === story.getFlag?.('ib06:east-loader')) return east;

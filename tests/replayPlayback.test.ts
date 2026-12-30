@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SIM_DT } from '../src/game/config.js';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, type SimBuildingState } from '../src/game/simulation.js';
 import { createRustbasinRewindSim } from './testModeHelpers.js';
 import {
   ReplayManager,
@@ -158,8 +158,26 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
   assert.equal(environmentTogglesLocked({ recording: false, gameOver: false, playback: false }), false);
 });
 
+test('skirmish checkpoints retain the 2.20 Yard hash until corrosion is active', () => {
+  const yard = { id: 1, hp: 1000, type: 'yard', team: 0 } as SimBuildingState;
+  const match = { tick: 300, time: 10, buildings: [yard] };
+  const original = '886e28c2'; // Recorded with the 2.20 building schema.
+  assert.equal(computeSimCheckpointHash(match), original);
+  const hash = (stacks: number, timer: number) => {
+    yard.corrosionStacks = stacks;
+    yard.corrosionTimer = timer;
+    return computeSimCheckpointHash(match);
+  };
+  assert.notEqual(hash(1, 0), original);
+  assert.notEqual(hash(0, 1), original);
+  assert.notEqual(hash(1, 1), hash(2, 1));
+  assert.notEqual(hash(1, 1), hash(1, 1.01));
+  assert.equal(hash(0, 0), original);
+});
+
 test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
-  assert.equal(REPLAY_SIM_VERSION, '2.20.0', 'the gravity vortex destroys what it passes');
+  assert.equal(REPLAY_SIM_VERSION, '2.21.0', 'Chitin roots no longer grant regeneration on pavement');
+  assert.equal(replaySimVersionDiffers({ simVersion: '2.20.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.19.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.17.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.16.0' }), true);

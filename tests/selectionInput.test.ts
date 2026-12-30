@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Camera } from '../src/engine/camera.js';
 import { projectToScreen } from '../src/engine/math.js';
 import { InputController } from '../src/game/input.js';
+import { FIELD_REVISION } from '../src/game/campaign/deadWeight/scenario.js';
 import { Simulation } from '../src/game/simulation.js';
 import { clearSyntheticTile } from './helpers.js';
 import { must } from './simBatchHelpers.js';
@@ -87,6 +88,28 @@ test('looking around never costs you your units', () => {
   click(112, 92);
   click(112, 92);
   assert.deepEqual(uiState.selectedIds, [], 'a double-click on open ground lets them go');
+});
+
+test('box and type selection leave the train on its rails while direct clicks still inspect a carriage', () => {
+  const { sim, uiState, input, click, drag, spawn } = table();
+  const car = spawn(0, 'logistics', 96, 100);
+  const twin = spawn(0, 'logistics', 100, 100);
+  const truck = spawn(0, 'logistics', 104, 100);
+  const flags = new Map<string, string | number>([
+    ['dw:revision', FIELD_REVISION],
+    ['dw:site:car', car.id],
+    ['dw:site:twin', twin.id],
+  ]);
+  Object.assign(sim, { campaignRuntime: { scenarioId: 'glassbone-04', getFlag: (k: string) => flags.get(k) } });
+  drag([96, 100], [104, 100], 26);
+  assert.deepEqual(uiState.selectedIds, [truck.id]);
+  click(96, 100);
+  assert.deepEqual(uiState.selectedIds, [car.id]);
+  input._selectAllVisibleOfType(sim as never, 'logistics');
+  assert.deepEqual(uiState.selectedIds, [truck.id]);
+  flags.delete('dw:revision');
+  drag([96, 100], [104, 100], 26);
+  assert.deepEqual(uiState.selectedIds, [car.id, twin.id, truck.id]);
 });
 
 test('going home keeps your units, and going again selects the yard', () => {

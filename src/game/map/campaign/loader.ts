@@ -17,7 +17,6 @@ import {
   type AmbientEmitterAnchor,
   type CatenaryLink,
   type CrystalTile,
-  type GameMapLike,
   type MapBridge,
   type MapEdgePortal,
   type MapProp,
@@ -65,9 +64,14 @@ interface LoaderTileArrays {
   infantryOnlyMask: Uint8Array;
 }
 
-export function isCampaignMap(map: GameMapLike | null | undefined): map is CampaignGameMap {
-  return Boolean(
-    map && (map as Partial<CampaignGameMap>).isCampaignMap === true && (map as Partial<CampaignGameMap>).campaign
+export function isCampaignMap(map: unknown): map is CampaignGameMap {
+  return (
+    typeof map === 'object' &&
+    map !== null &&
+    'isCampaignMap' in map &&
+    map.isCampaignMap === true &&
+    'campaign' in map &&
+    !!map.campaign
   );
 }
 

@@ -5,9 +5,9 @@ import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import type { SimNetEvent, Simulation } from '../simulation.js';
 import type { NetSnapshot, NetTeamSnapshot, NetWorldState } from '../types.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
-import type { NetFactionSnapshotFields } from './netCommands.js';
+import type { NetCampaignSnapshotFields, NetFactionSnapshotFields } from './netCommands.js';
 
-type Wire = NetSnapshot & NetFactionSnapshotFields;
+type Wire = NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields;
 export const guestVisibleSince = new WeakMap<object, number>();
 const projectedAudience = new WeakMap<NetSnapshot, number>();
 const activeHosts = new WeakSet<Simulation>();
@@ -379,6 +379,11 @@ export function projectSnapshot(sim: Simulation, source: Wire, mask: number): Wi
       unitOrders: records(source.tacticalGauntlet.unitOrders).filter((r) => ownUnit(r.unitId)),
       pendingSkydrops: records(source.tacticalGauntlet.pendingSkydrops).filter((r) => ally(r.team)),
     };
+  // The global sequence advances on unseen deaths as well as visible ones.
+  delete out.nextDebrisId;
+  // The campaign runtime is a save record with private enemy orders and
+  // complete terrain. Only the full simulation view may carry it.
+  delete out.campaign;
   projectedAudience.set(out, mask);
   return out;
 }

@@ -1793,6 +1793,7 @@ function findSecondaryTarget(
     let bestBldIdx = Infinity;
     forEachSpatialBuildingInRadius(sim, x, z, maxRange + 5.5, (b, i) => {
       if (b.hp <= 0 || b._deadHandled || !sim.isEnemyTeam(team, b.team)) return;
+      if (team === 0 && sim.campaignRuntime?.getFlag('dw:manual:' + b.id)) return;
       const bRadius = Math.max(b.w, b.h) * COMBAT_RULES.attack.buildingRadiusMult;
       const lim = maxRange + bRadius;
       const dx = b.x - x;

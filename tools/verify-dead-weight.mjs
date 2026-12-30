@@ -1,0 +1,223 @@
+/**
+ * node tools/verify-dead-weight.mjs [http://127.0.0.1:PORT] [I G C A R] [--plan=A|B]
+ *
+ * With --shared instead of route flags, earn both endings of every faction
+ * in one disposable profile, reload and screen all ten recorded outcomes.
+ * Otherwise each route owns a disposable Chrome profile. The game handles menus,
+ * deployment, simulation, checkpoints, unlocks, archives and skirmish.
+ * Only the battle clock and player orders are automated inside the field.
+ * I --plan=B also verifies muted checkpoint, defeat, retry and victory reload.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  ROOT,
+  cleanupSessionResources,
+  findChromeBinary,
+  getFreePort,
+  launchChromeCdp,
+  openGame,
+  pressKey,
+  startViteDevServer,
+  waitFor,
+} from './cdp-browser.mjs';
+
+const command = { I: 'ironbloom', G: 'glassbone', C: 'chitin', A: 'aurelia', R: 'rustborn' };
+const args = process.argv.slice(2);
+const url = args.find((option) => /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(option));
+const shared = args.includes('--shared');
+const flags = args.filter((option) => option.startsWith('--plan='));
+const codes = args.filter((option) => Object.hasOwn(command, option));
+assert.ok(flags.length <= 1 && flags.every((option) => /^--plan=[AB]$/.test(option)));
+assert.ok(!shared || (!codes.length && !flags.length), '--shared always runs all five commands');
+assert.equal(
+  args.length,
+  codes.length + Number(!!url) + flags.length + Number(shared),
+  'Invalid campaign verification options'
+);
+const plans = flags.length ? [flags[0].at(-1)] : ['A', 'B'];
+const pilot = execFileSync(
+  'bun',
+  ['build', 'tools/deadWeightBrowser.ts', '--target=browser', '--format=iife', '--minify'],
+  { cwd: ROOT, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }
+);
+const chrome = findChromeBinary();
+assert.ok(chrome, 'Set CHROME_BIN to a Chrome or Chromium executable');
+const sim = 'window.__MALFUTURE__.getSim()';
+
+async function run(base, routes) {
+  const tab = await launchChromeCdp(chrome, 1280, 720, 'malfuture-war-');
+  try {
+    const { cdp } = tab;
+    const failures = [];
+    cdp.ws.addEventListener('message', ({ data }) => {
+      const { method, params } = JSON.parse(data);
+      // The recovery test intentionally leaves a running match in this
+      // disposable tab. Accept its navigation prompt just like Reload.
+      if (method === 'Page.javascriptDialogOpening' && params.type === 'beforeunload') {
+        void cdp.send('Page.handleJavaScriptDialog', { accept: true }).catch((err) => failures.push(String(err)));
+      }
+      if (method === 'Runtime.exceptionThrown') {
+        failures.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+      }
+      if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
+        failures.push(params.args.map((arg) => arg.description ?? arg.value).join(' '));
+      }
+    });
+    const element = (sel) =>
+      `[...document.querySelectorAll(${JSON.stringify(sel)})].find(el=>el.checkVisibility() && !el.disabled && !el.closest('[inert]'))`;
+    const ready = (sel) => waitFor(cdp, `Boolean(${element(sel)})`, 20000, sel);
+    async function click(sel) {
+      await ready(sel);
+      await cdp.eval(`${element(sel)}.click()`);
+    }
+    async function film() {
+      await ready('.cb-story #game-canvas');
+      await click('.cb-story .cb-btn-skip');
+    }
+    async function enterDesk(faction, reload = false) {
+      if (reload) {
+        await cdp.send('Page.navigate', { url: 'about:blank' });
+        await waitFor(cdp, "location.href==='about:blank'", 10000, 'leaving the old campaign page');
+      }
+      await openGame(cdp, base);
+      await cdp.eval(pilot);
+      // The QA API is available before the splash has necessarily closed.
+      const deadline = Date.now() + 25000;
+      while (!(await cdp.eval(`Boolean(${element('#btn-front-campaign')})`))) {
+        if (await cdp.eval(`Boolean(${element('#btn-setup-back')})`)) {
+          await click('#btn-setup-back');
+          break;
+        }
+        if (Date.now() > deadline) throw new Error('Campaign button missing from the front menu');
+        await pressKey(cdp, 'Enter', 'Enter', 13);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      if (shared && !reload) {
+        // Open through the command portrait. No corrective selection on the desk.
+        await cdp.eval("document.querySelector('#btn-front-campaign').focus()");
+        await click(`[data-preview-command="${faction}"]`);
+      } else {
+        await click('#btn-front-campaign');
+        await click(`[data-campaign-command="${faction}"]`);
+      }
+    }
+    async function fight(code, plan, index, firstOpening) {
+      const faction = command[code];
+      const id = faction + '-0' + index;
+      const equip = [2, 5, 8].includes(index);
+      await ready(`[data-war-deploy="${id}"]`);
+      if (equip) {
+        if (!shared && plan === 'A') {
+          await click('#btn-campaign-visit');
+          await ready('.dwh');
+          for (const i of [1, 2]) {
+            const spot = '.dwh-sites button:nth-child(' + i + ')';
+            await click(spot);
+            await cdp.eval(`{const s=${sim}; for(let j=0;j<1040;j++) s.step(0.05)}`);
+            await ready(spot + '[data-visited="true"]');
+          }
+        }
+        await click(`[data-war-home="${plan}"]`);
+        await click('[data-war-commit]');
+        await ready(`[data-war-deploy="${id}"]`);
+      }
+      await click('#btn-campaign-primary');
+      if (firstOpening || index === 5 || index === 7) await film();
+      await film();
+      await click('.chud-btn-deploy');
+      await ready('.dwf-rail');
+      const recovery = code === 'I' && index === 1 && plan === 'B';
+      if (recovery) {
+        await click('#btn-mute');
+        await click('#btn-music');
+        await ready('#btn-mute[aria-pressed="true"]');
+        await ready('#btn-music[aria-pressed="true"]');
+        const checkpoint = await cdp.eval(`playFoundryRecovery(${sim}, false)`);
+        await waitFor(cdp, '!!document.querySelector(".dwf-signal")?.textContent', 10000, 'first contact saved');
+        await enterDesk(faction, true);
+        await click('[data-war-deploy="ironbloom-01"]');
+        await ready('.dwf-rail');
+        assert.ok((await cdp.eval(sim + '.tick')) >= checkpoint, 'Cold load returned to deployment');
+        const lostAt = await cdp.eval(`playFoundryRecovery(${sim}, true)`);
+        await click('.dwf-card.is-result .dwf-deploy');
+        await ready('.dwf-rail');
+        const retry = await cdp.eval(sim + '.tick');
+        assert.ok(retry >= checkpoint && retry < lostAt, 'Retry must restore the first contact checkpoint');
+        console.log('Muted checkpoint, cold resume, bunker defeat and retry passed');
+      }
+      const outcome = await cdp.eval(`playDeployedMission(${sim}, '${id}', '${plan}')`);
+      assert.equal(outcome.command, code + index + plan);
+      assert.ok(outcome.saves > 0);
+      if (equip) assert.equal(outcome.home, plan);
+      if (recovery) {
+        await ready('.cb-story #game-canvas');
+        await enterDesk(faction, true);
+        await ready('[data-war-deploy="ironbloom-02"]');
+        console.log('Victory survived a reload during the film');
+      } else {
+        await film();
+        await click('.dwf-card.is-result .dwf-deploy');
+      }
+      await ready(`[data-war-mission="${id}"][data-won="true"]`);
+      console.log(outcome.command, 'won at tick', outcome.tick, 'with', outcome.saves, 'checkpoints');
+    }
+    const firstFaction = command[routes[0][0]];
+    await enterDesk(firstFaction);
+    const screenings = [];
+    for (const [position, [code, plan]] of routes.entries()) {
+      const faction = command[code];
+      if (position) await click(`[data-campaign-command="${faction}"]`);
+      for (let index = 1; index <= 9; index++) {
+        await fight(code, plan, index, position === 0 && index === 1);
+      }
+      screenings.push([faction, plan]);
+      if (shared) {
+        const alternate = plan === 'A' ? 'B' : 'A';
+        await click(`[data-war-mission="${faction}-09"]`);
+        await fight(code, alternate, 9, false);
+        screenings.push([faction, alternate]);
+      }
+    }
+    if (shared) await enterDesk(firstFaction, true);
+    await click('#btn-campaign-archive');
+    await click('[data-war-tab="endings"]');
+    await ready('[data-war-film]');
+    assert.equal(await cdp.eval("document.querySelectorAll('[data-war-film]').length"), screenings.length);
+    for (const [faction, plan] of screenings) {
+      const recording = `[data-war-film="${faction}-09-aftermath"][data-war-film-plan="${plan}"]`;
+      await click(recording);
+      await film();
+      await ready(recording);
+    }
+    await pressKey(cdp, 'Escape', 'Escape', 27);
+    if (!shared) {
+      await click('#btn-war-pentad');
+      await click('#btn-war-pentad-start');
+      await waitFor(cdp, `! ${sim}?.campaignRuntime && ${sim}?.teams.length === 5`, 20000, 'The Fifth Claim');
+    }
+    assert.deepEqual(failures, []);
+    if (shared) console.log('Five commands on one profile, ten endings after reload and ten screenings passed');
+    else console.log(firstFaction, routes[0][1], 'archive and The Fifth Claim passed');
+  } finally {
+    await cleanupSessionResources(tab);
+  }
+}
+
+const server = url ? null : await startViteDevServer(await getFreePort());
+try {
+  const base = url ?? server.url;
+  if (shared)
+    await run(base, [
+      ['I', 'A'],
+      ['C', 'B'],
+      ['A', 'B'],
+      ['G', 'A'],
+      ['R', 'B'],
+    ]);
+  else
+    for (const code of codes.length ? codes : Object.keys(command))
+      for (const plan of plans) await run(base, [[code, plan]]);
+} finally {
+  await cleanupSessionResources(null, server);
+}

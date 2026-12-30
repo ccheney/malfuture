@@ -1,4 +1,5 @@
 import { TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
+import { FIELD_REVISION } from '../campaign/deadWeight/scenario.js';
 import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
 import { UNITS } from '../config.js';
 import { LEGENDS, type LegendSeats, type Memento } from '../legendRoster.js';
@@ -104,7 +105,7 @@ export class LegendSystem {
     }
   }
   // Story powers are scoped to one authored appearance. Never create a
-  // relic, change the Bell, or consult an earned Skirmish seat here.
+  // relic, spend the Singularity Core, or consult an earned Skirmish seat here.
   appearance(l: Legend) {
     const scenario = this.sim.campaignRuntime?.definition;
     if (l.team !== 0 || scenario?.commandId !== l.faction) return;
@@ -116,7 +117,9 @@ export class LegendSystem {
     const appearance = legendAppearance(scenario.commandId, scenario.id);
     if (!appearance || this.sim.teams[0]?.faction !== scenario.commandId) return;
     const memorial =
-      scenario.commandId === 'ironbloom' && this.sim.campaignRuntime?.getFlag('ironbloom.venn_alive') === false;
+      scenario.commandId === 'ironbloom' &&
+      (this.sim.campaignRuntime?.getFlag('ironbloom.venn_alive') === false ||
+        this.sim.campaignRuntime?.getFlag('dw:result:I8:venn') === false);
     const tapping =
       scenario.commandId === 'glassbone' && this.sim.campaignRuntime?.getFlag('glassbone.m2.rill_released') === false;
     const hero = fresh(0, scenario.commandId, memorial || tapping ? 'second' : 'first');
@@ -215,7 +218,7 @@ export class LegendSystem {
     const u = this.unit(l.id);
     return living(u) && u.team === l.team && u.empTimer <= 0 && l.disabledUntil <= this.sim.time ? u : undefined;
   }
-  private eligible(u: Unit, team: number) {
+  eligibleAlly(u: Unit, team: number) {
     return (
       living(u) &&
       u.team === team &&
@@ -228,7 +231,35 @@ export class LegendSystem {
     );
   }
   private nearby(l: Legend, range = 12) {
-    return this.sim.units.filter((u) => this.eligible(u, l.team) && distance(u, l) <= range);
+    return this.sim.units.filter((u) => this.eligibleAlly(u, l.team) && distance(u, l) <= range);
+  }
+  private lastWitness(l: Legend) {
+    const rt = this.sim.campaignRuntime;
+    if (
+      l.faction === 'glassbone' &&
+      this.appearance(l)?.mission === 'glassbone-08' &&
+      rt?.getFlag('dw:revision') === FIELD_REVISION
+    )
+      return rt;
+  }
+  private recallTarget(l: Legend) {
+    const sensor = this.unit(l.sensor);
+    if (living(sensor)) return sensor;
+    // The bath mirror is already installed when Pell arrives. Street Eyes
+    // still takes precedence, and flooding the baths cuts off this exit.
+    const rt = this.lastWitness(l);
+    if (!rt) return;
+    const valve = this.sim.buildingById.get(Number(rt.getFlag('dw:site:valve')));
+    if (!valve || valve.hp <= 0 || valve.team === l.team) return;
+    const mirror = this.sim.buildingById.get(Number(rt.getFlag('dw:site:mirror')));
+    return mirror && mirror.hp > 0 && mirror.team === l.team ? mirror : undefined;
+  }
+  private recallParty(l: Legend) {
+    const party = this.nearby(l);
+    const courier = this.lastWitness(l)?.getFlag('dw:courier');
+    const seat = party.findIndex((u) => u.id === courier);
+    if (seat > 0) party.unshift(...party.splice(seat, 1));
+    return party.slice(0, 5).map((u) => u.id);
   }
   private vehicles(l: Legend) {
     // The three Shard Skimmers on the stair mission use the droid
@@ -290,6 +321,14 @@ export class LegendSystem {
   }
   private canBuild(l: Legend, w?: Wreck) {
     if (!w || this.sim.teams[l.team].alloy < w.cost) return false;
+    // R8's convoy has no Yard. Reclaiming a fallen escort restores an
+    // existing crew slot, even with zero capacity for ordinary recruitment.
+    if (
+      l.faction === 'rustborn' &&
+      this.appearance(l) &&
+      this.sim.campaignRuntime?.getFlag('dw:revision') === FIELD_REVISION
+    )
+      return true;
     const pop = this.sim.getPopUsage(l.team);
     return pop.used + pop.queued + (UNITS[w.type]?.popCost ?? 1) <= pop.cap;
   }
@@ -335,9 +374,7 @@ export class LegendSystem {
       return false;
     switch (l.faction) {
       case 'glassbone':
-        return (
-          a === 0 || (a === 1 ? this.vehicles(l).length > 0 : living(this.unit(l.sensor)) && !!this.nearby(l).length)
-        );
+        return a === 0 || (a === 1 ? this.vehicles(l).length > 0 : !!this.recallTarget(l) && !!this.nearby(l).length);
       case 'aurelia': {
         if (a === 1) return !!this.markTarget(l, { x, z });
         if (a === 2) return this.inPhoto(l).some((v) => (v.shieldHp ?? 0) > 0);
@@ -389,15 +426,7 @@ export class LegendSystem {
             const d = this.echo(l, v, v.type, 10, 1);
             if (d) this.sim.issueMove([d.id], point.x, point.z, { attackMove: false });
           }
-        if (a === 2)
-          channel(
-            'recall',
-            3,
-            l.sensor,
-            this.nearby(l)
-              .slice(0, 5)
-              .map((v) => v.id)
-          );
+        if (a === 2) channel('recall', 3, this.recallTarget(l)!.id, this.recallParty(l));
         break;
       case 'chitin':
         if (a === 0) this.place(l, false, 35);
@@ -479,15 +508,11 @@ export class LegendSystem {
   }
   private advance(l: Legend, u: Unit) {
     const c = l.channel!;
-    const target = this.unit(c.target);
+    const target = c.kind === 'recall' ? this.recallTarget(l) : undefined;
     const wreck = c.kind === 'garage' ? this.wreck(l, c.target) : undefined;
     const socket = c.kind === 'awaken' ? this.socket(l, c.target) : undefined;
     const valid =
-      c.kind === 'awaken'
-        ? !!socket
-        : c.kind === 'garage'
-          ? this.canBuild(l, wreck)
-          : living(target) && l.sensor === c.target;
+      c.kind === 'awaken' ? !!socket : c.kind === 'garage' ? this.canBuild(l, wreck) : target?.id === c.target;
     if (!valid || distance(c, u) > 0.85 || u.hp < c.hp || !this.controlled(l)) {
       l.channel = null;
       return;
@@ -536,7 +561,7 @@ export class LegendSystem {
       const landings: Point[] = [];
       for (const id of c.passengers) {
         const v = this.unit(id);
-        if (!v || !this.eligible(v, l.team) || distance(v, u) > 12) continue;
+        if (!v || !this.eligibleAlly(v, l.team) || distance(v, u) > 12) continue;
         for (let i = 0; i < 24; i++) {
           const x = target.x + Math.sin(i * 2.4) * (2 + i * 0.2),
             z = target.z + Math.cos(i * 2.4) * (2 + i * 0.2);

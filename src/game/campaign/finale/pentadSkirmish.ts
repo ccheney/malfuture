@@ -23,7 +23,7 @@ export function mapCampaignDifficultyToAi(difficulty: CampaignDifficultyId): 'ea
   return 'normal';
 }
 
-/** After The Last Lift, the five commands contest each floating district under ordinary Skirmish rules. */
+/** The Fifth Claim rotates five independent armies through the orbital districts under ordinary Skirmish rules. */
 export function buildPentadSkirmish(
   commandId: CampaignCommandId,
   difficulty: CampaignDifficultyId,

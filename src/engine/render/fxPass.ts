@@ -4,6 +4,7 @@
  */
 
 import { renderSlagPools, type FactionFxSimLike } from './factionFxPass.js';
+import { drawWarVisuals } from './warVisuals.js';
 import { drawCommandFields } from './commandFields.js';
 import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
@@ -1211,6 +1212,7 @@ export const fxPassMethods = {
 
     renderSlagPools(this, sim as unknown as FactionFxSimLike, camera, time, fxBounds);
     drawCommandFields(this, sim, uiState, alpha, fxBounds);
+    if (sim?.campaignRuntime) drawWarVisuals(this, sim, camera, fxBounds);
     this._pushSelectionAndUnitAuras(sim, uiState, time, alpha, fxBounds);
     this._pushPlacementOverlay(sim, uiState, time);
     this._pushConstructionFx(sim, camera, time, fxBounds);

@@ -22,6 +22,7 @@ import {
   type CampaignRosterSimLike,
 } from '../../game/campaign/chapterRoster.js';
 import { isCampaignDetachmentSelectionMode } from '../../game/campaign/runtime/index.js';
+import { isCampaignConvoyUnit } from '../../game/campaign/deadWeight/convoy.js';
 import { UPKEEP_GRACE_SEC, upkeepFactor } from '../../game/sim/upkeep.js';
 import { STARSHIP_PHASE_LABELS } from '../../game/entityStats.js';
 import { getLocalizedTrackMood, getLocalizedTrackTag, getLocalizedTrackTitle } from '../../i18n/catalogFormat.js';
@@ -165,6 +166,7 @@ export function updateTacticalStrip(
   }
   for (const u of sim.units || []) {
     if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
+    if (isCampaignConvoyUnit(sim, u.id)) continue;
     if (isCampaignDetachment) {
       armyCount++;
     } else if (isHarvesterDockUnit(u)) harvCount++;

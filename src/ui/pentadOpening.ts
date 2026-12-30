@@ -172,7 +172,7 @@ export function openPentad(options: PentadOpeningOptions) {
     const bed = launched ? ascent : index === 0 ? trainBed : null;
     if (paused || suspended) bed?.pause();
     else if (bed?.paused && !bed.ended) void bed.play().catch(() => {});
-    stage.pause.textContent = paused ? 'RESUME' : 'PAUSE';
+    stage.setPaused(paused);
   }
   function dispose() {
     if (disposed) return;

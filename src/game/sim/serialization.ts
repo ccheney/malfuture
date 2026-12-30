@@ -1,6 +1,7 @@
 import { SAVE_VERSION } from './saveVersion.js';
 import { applyPropStates, finishPropCollapse, packPropStates } from './propState.js';
 import { packHarvest, applyHarvest, type HarvestState } from './harvestState.js';
+import { restoreCampaignTerrain } from '../campaign/deadWeight/terrain.js';
 import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
  * Full simulation save-state serialization and restoration.
@@ -26,7 +27,13 @@ import {
   normalizeGameModeId,
   normalizeSiegeConfig,
 } from '../config.js';
-import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+import {
+  hullBeforeScrap,
+  type CraterMineEntry,
+  type PhotonicLinkEntry,
+  type ScrapCrateEntry,
+  type SlagPoolEntry,
+} from './factionMechanics.js';
 import { FogOfWar } from '../fogOfWar.js';
 import {
   MAPGEN_VERSION,
@@ -423,6 +430,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   structuralBreakups?: Simulation['structuralBreakups'];
   rubblePiles?: SimRubblePile[];
   wreckage?: SimWreckage[];
+  nextDebrisId?: number;
   craters?: SavedCrater[];
   crystals?: number[];
   crystalState?: Record<string, unknown> | null;
@@ -1354,6 +1362,7 @@ export const serializationMethods = {
       structuralBreakups: this.structuralBreakups.map((b) => ({ ...b })),
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
       wreckage: this.wreckage.map((w) => ({ ...w })),
+      nextDebrisId: this._debrisSeq,
       craters: (this._craterHistory || []).map((c) => ({ ...c })),
       crystals,
       crystalState: this.crystalSim?.serialize?.() || null,
@@ -1446,7 +1455,9 @@ export const serializationMethods = {
         const siegeRole: SiegeRole | undefined =
           st.siegeRole === 'defender' || st.siegeRole === 'attacker' ? st.siegeRole : undefined;
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
-          campaignScenarioId: snap.campaign?.runtime?.scenarioId ?? this.campaignRuntime?.scenarioId,
+          campaignScenarioId: snap.campaign?.runtime?.flags['dw:revision']
+            ? undefined
+            : (snap.campaign?.runtime?.scenarioId ?? this.campaignRuntime?.scenarioId),
           name: st.name,
           allianceTeam: st.allianceTeam,
           colorIndex: st.colorIndex,
@@ -1751,6 +1762,11 @@ export const serializationMethods = {
       this.pathfinder.updateBuildingObstacles(this.buildings, this.teams);
     }
 
+    // Older shells may have cratered a completed foundation. Replay
+    // flattened pads first, then restore the exact current surface.
+    if (restoreCampaignTerrain(this.map, snap.campaign?.terrain)) {
+      this.crystalSim?.invalidateWorldHeights?.(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+    }
     // 7. Recreate exact units
     if (Array.isArray(snap.units)) {
       for (let i = 0; i < snap.units.length; i++) {
@@ -1892,6 +1908,7 @@ export const serializationMethods = {
         }
         u.takingRad = Boolean(su.takingRad);
         if (typeof su.scrapTier === 'number' && Number.isFinite(su.scrapTier)) u.scrapTier = su.scrapTier;
+        u._baseMaxHp = hullBeforeScrap(u.maxHp, u.scrapTier);
         if (su.anchored !== undefined) u.anchored = Boolean(su.anchored);
         if (su.anchorTarget !== undefined) {
           u.anchorTarget = Boolean(su.anchorTarget);
@@ -1983,6 +2000,16 @@ export const serializationMethods = {
     this.structuralBreakups = (snap.structuralBreakups ?? []).map((b) => ({ ...b }));
     this.rubblePiles = Array.isArray(snap.rubblePiles) ? snap.rubblePiles.map((r) => ({ ...r })) : [];
     this.wreckage = Array.isArray(snap.wreckage) ? snap.wreckage.map((w) => ({ ...w })) : [];
+    // A tow rig holds a wreck by ID. Rubble consumes the same sequence, and the
+    // last ID may have been salvaged or bulldozed before the checkpoint.
+    const next = snap.nextDebrisId;
+    this._debrisSeq = next && Number.isSafeInteger(next) && next > 0 ? next : 1;
+    // Older saves only have the surviving debris. Never reuse a live ID.
+    for (const pieces of [this.rubblePiles, this.wreckage]) {
+      for (const piece of pieces) {
+        if (Number.isSafeInteger(piece.id) && piece.id >= this._debrisSeq) this._debrisSeq = piece.id + 1;
+      }
+    }
     this.rubbleVersion++;
     this.wreckageVersion++;
     {

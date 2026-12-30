@@ -188,7 +188,7 @@ export function marshal(s: StoryStage, x: number, y: number, z: number, yaw = 0,
 
 type Point = [number, number, number];
 type ChairPose = Pose & { leftContact?: Point; rightContact?: Point };
-function venn(
+export function venn(
   s: StoryStage,
   x: number,
   y: number,
@@ -333,7 +333,7 @@ function road(s: StoryStage, x: number, y: number, z: number, count: number, sca
 function home(s: StoryStage, id: string, x: number, z: number, r = 1, yaw = 0) {
   s.put(localModelId('ironbloom', true, id), x, 0, z, yaw, r);
 }
-function outside(s: StoryStage, gate = false) {
+export function outside(s: StoryStage, gate = false) {
   home(s, 'kiln', -13, -9, 1.1, 24);
   home(s, 'casting', 12, -11, 1.1, -29);
   home(s, gate ? 'threshold' : 'crane', 0, -11);
@@ -553,7 +553,7 @@ function prologue(s: StoryStage) {
   }
 }
 
-function coach(s: StoryStage, may: boolean, x: number, y: number, z: number, blink = 0) {
+export function coach(s: StoryStage, may: boolean, x: number, y: number, z: number, blink = 0) {
   s.put('campaign_bus_' + (may ? 'may' : 'brother'), x, y, z);
   if (s.art === 'shift-answer') s.box(x, y + 2.303, z + 2.079, 1.127, 0.293, 0.013, dark);
   if (blink > 0.08)

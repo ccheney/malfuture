@@ -8,6 +8,8 @@ import {
   type CombatCueTeams,
   type CombatMusicContext,
 } from '../game/visibilityHelpers.js';
+import { contactNotice } from '../game/campaign/deadWeight/survey.js';
+import { isCampaignMap } from '../game/map/campaign/loader.js';
 import { LEGACY_BUS_CUES } from '../game/sim/economy.js';
 import type { HudSimLike } from '../ui/hud.js';
 import { alertToastOptions, unannouncedCoreCue, type AlertToastOptions } from '../ui/alertStack.js';
@@ -112,7 +114,12 @@ export function dispatchAudioCues(bindings: GameBindings): void {
             (ev.cue && VOICE_CUES.includes(ev.cue) ? getTransmissionMetaForCue(ev.cue, fac).title : null);
           if (toastMsg) {
             // The alert stack merges same-family chips near each other (presentation only).
-            live.hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
+            const alert = alertToastOptions(ev.cue, ev.pingKind, wx, wz);
+            const text =
+              alert.family === 'combat' && live.sim.campaignRuntime && isCampaignMap(live.sim.map)
+                ? contactNotice(live.sim.map, toastMsg, alert.x, alert.z, cueVisible)
+                : toastMsg;
+            live.hud.showToast?.(text, ev.pingKind ? 4200 : 2800, alert);
           }
           if (ev.cue === 'under_attack' || ev.cue === 'unit_under_attack') {
             // The sim raises these only for the local team's own units and buildings.

@@ -10,7 +10,11 @@
  * zero DOM, storage, fs, net, engine/render, ui, factionLore, or i18n imports.
  */
 
+import { operationFor } from '../deadWeight/book.js';
+import { FIELD_REVISION } from '../deadWeight/scenario.js';
+import { warMarkers } from '../deadWeight/fieldOrders.js';
 import { operationLosses } from './operationLosses.js';
+import { visitForId } from '../deadWeight/preparations.js';
 import { sideJobStory } from './sideJobStories.js';
 import { operationGoals } from '../../sim/operations/index.js';
 import { WATCHES, isDelivery, objectiveCoordVisitedFlag } from './fieldRules.js';
@@ -40,6 +44,9 @@ import type {
 export type CampaignWorldMarkerTone = 'primary' | 'secondary' | 'side_job' | 'discovery' | 'extract';
 
 export interface CampaignWorldMarker {
+  /** Text before casing, resolved against the local HUD catalog. */
+  readonly sourceLabel?: string;
+  readonly evidenceKey?: string;
   readonly id: string;
   readonly coord: SurveyGridCoord;
   readonly x: number;
@@ -90,11 +97,12 @@ function resolveEndingDockTarget(
  */
 export function isCampaignDetachmentSelectionMode(sim: unknown): boolean {
   const s = sim as {
-    campaignRuntime?: { definition?: { id?: string } } | null;
+    campaignRuntime?: { definition?: { id?: string }; getFlag?(id: string): unknown } | null;
     map?: { isCampaignMap?: boolean; campaign?: { starterBase?: unknown } } | null;
   } | null;
   if (!s?.campaignRuntime || !s.map?.isCampaignMap) return false;
   const id = s.campaignRuntime.definition?.id ?? '';
+  if (s.campaignRuntime.getFlag?.('dw:revision') === FIELD_REVISION) return operationFor(id)?.mode === 'Detachment';
   return !s.map.campaign?.starterBase || id === CAMPAIGN_ENDING_ID || isCampaignHomeVisitId(id);
 }
 
@@ -641,6 +649,7 @@ export function collectCampaignWorldMarkers(
 ): readonly CampaignWorldMarker[] {
   const state = engine.getState();
   if (state.outcome !== 'running') return [];
+  if (state.flags['dw:revision']) return warMarkers(engine, map, fog);
 
   const markers: CampaignWorldMarker[] = [];
   const seenCoords = new Set<string>();
@@ -650,7 +659,8 @@ export function collectCampaignWorldMarkers(
     label: string,
     sublabel: string,
     tone: CampaignWorldMarkerTone,
-    urgent: boolean
+    urgent: boolean,
+    evidenceKey?: string
   ) => {
     let pos = resolveCampaignCellWorldCenter(map, coord);
     let height: number | undefined;
@@ -670,7 +680,18 @@ export function collectCampaignWorldMarkers(
     const key = `${coord}:${tone}`;
     if (seenCoords.has(key)) return;
     seenCoords.add(key);
-    markers.push({ id, coord, x: pos.x, z: pos.z, label, sublabel, tone, urgent, ...(height ? { height } : {}) });
+    markers.push({
+      id,
+      coord,
+      x: pos.x,
+      z: pos.z,
+      label,
+      sublabel,
+      tone,
+      urgent,
+      ...(height ? { height } : {}),
+      ...(evidenceKey ? { evidenceKey } : {}),
+    });
   };
 
   // Tailored progressive street-level guidance for Ironbloom 01 ("Six minutes past")
@@ -710,6 +731,23 @@ export function collectCampaignWorldMarkers(
       }
     }
 
+    return markers;
+  }
+
+  if (state.flags['dw:homeVisit']) {
+    const visit = visitForId(engine.definition.id as CampaignHomeVisitId);
+    visit?.evidence.forEach((spot, index) => {
+      if (!state.flags['dw:visited:' + spot.cell])
+        pushMarker(
+          'dw:site:' + spot.cell,
+          spot.cell,
+          spot.label,
+          spot.cell,
+          'secondary',
+          false,
+          'dw.' + visit.id + '.' + index + '.label'
+        );
+    });
     return markers;
   }
 

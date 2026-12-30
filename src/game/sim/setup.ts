@@ -29,6 +29,10 @@ import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
 import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
+import { seedStoryCore } from './operations/war/pentad/custody.js';
+import { operationFor } from '../campaign/deadWeight/book.js';
+import { FIELD_REVISION, warSlots } from '../campaign/deadWeight/scenario.js';
+import { rememberCampaignGrids } from '../campaign/deadWeight/terrain.js';
 import { CampaignScenarioEngine } from '../campaign/runtime/index.js';
 import type { SiegeRole } from '../types.js';
 import { createTeamState } from './economy.js';
@@ -80,7 +84,7 @@ export function initializeSimulation(
     difficulty = 'normal',
     seed = providedMap?.seed ?? resolveMapSeed(mapId),
     enableAI = true,
-    slots = null,
+    slots: configuredSlots = null,
     startingCredits = STARTING_CREDITS,
     localTeam = options.playerTeam ?? 0,
     isNetClient = false,
@@ -147,6 +151,7 @@ export function initializeSimulation(
 
   this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
   if ((this.map as { isCampaignMap?: boolean }).isCampaignMap) {
+    rememberCampaignGrids(this.map);
     if (mutators?.relics === undefined) this.mutators.relics = false;
     if (mutators?.caches === undefined) this.mutators.caches = 'off';
     if (mutators?.disasters === undefined) this.mutators.disasters = 'off';
@@ -241,6 +246,11 @@ export function initializeSimulation(
     return FACTION_ORDER[fallbackIdx % FACTION_ORDER.length] || 'ironbloom';
   };
 
+  const operation =
+    this.campaignRuntime?.getFlag('dw:revision') === FIELD_REVISION
+      ? operationFor(this.campaignRuntime.scenarioId)
+      : undefined;
+  const slots: readonly SimulationSlot[] | null = operation ? warSlots(operation) : configuredSlots;
   const spawnCount = Math.max(2, this.map.spawns?.length || 2);
   const maxSlots = Math.min(6, spawnCount);
   const baseStorage =
@@ -427,7 +437,7 @@ export function initializeSimulation(
 
   this.teams = resolvedSlots.map((slot, idx) =>
     createTeamState(idx, slot.faction, {
-      campaignScenarioId: this.campaignRuntime?.scenarioId,
+      campaignScenarioId: operation ? undefined : this.campaignRuntime?.scenarioId,
       name: slot.name,
       allianceTeam: slot.allianceTeam,
       colorIndex: slot.colorIndex,
@@ -647,6 +657,7 @@ export function initializeSimulation(
   this.relics = new RelicSystem(
     this as unknown as ConstructorParameters<typeof RelicSystem>[0]
   ) as unknown as SimRelicSystem;
+  seedStoryCore(this);
   this.legends = new LegendSystem(this, campaignScenario ? undefined : options.legendSeats);
   this.caches = new CacheVaultSystem(
     this as unknown as ConstructorParameters<typeof CacheVaultSystem>[0]
@@ -698,7 +709,7 @@ export function initializeSimulation(
   this._simInitialized = true;
 
   this.aiControllers =
-    enableAI && !this.isNetClient
+    enableAI && !operation && !this.isNetClient
       ? createAiControllersForSim(this, (i) =>
           Boolean(this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(i))
         )

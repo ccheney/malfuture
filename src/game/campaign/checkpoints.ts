@@ -5,6 +5,10 @@
  * Pure deterministic module: zero DOM, storage, fs, net, engine, ui, i18n, RNG, or wall-clock calls.
  */
 
+import { captureCampaignTerrain, type CampaignTerrain } from './deadWeight/terrain.js';
+import { applyWarRoster } from './deadWeight/roster.js';
+import { operationFor } from './deadWeight/book.js';
+import { FIELD_REVISION, warScenario } from './deadWeight/scenario.js';
 import { SAVE_VERSION } from '../sim/saveVersion.js';
 import {
   CAMPAIGN_ENDING_ID,
@@ -50,6 +54,7 @@ export const CAMPAIGN_CHECKPOINT_STORE_VERSION = 1 as const;
 export const CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID = `${CAMPAIGN_ENDING_ID}:docked` as const;
 
 export const CAMPAIGN_NET_COMMAND_LIST = Object.freeze([
+  'campaign_field_order',
   'campaign_accept_side_job',
   'campaign_abandon_side_job',
   'campaign_retry_checkpoint',
@@ -104,6 +109,18 @@ export function sanitizeCampaignCommandPayload(
   raw: Record<string, unknown>
 ): { readonly ok: true; readonly payload: Record<string, unknown> } | { readonly ok: false; readonly reason: string } {
   switch (cmd) {
+    case 'campaign_field_order': {
+      const { order } = raw;
+      if (
+        typeof order !== 'string' ||
+        !/^[a-z][a-z0-9-]{0,30}$/.test(order) ||
+        order === 'constructor' ||
+        order === 'prototype'
+      ) {
+        return { ok: false, reason: 'REJECTED' };
+      }
+      return { ok: true, payload: { order } };
+    }
     case 'campaign_accept_side_job': {
       const rawId = raw.sideJobId;
       if (!isSafeCampaignIdentifier(rawId)) {
@@ -198,6 +215,7 @@ export interface SerializedCampaignChapterRoster {
 }
 
 export interface SerializedCampaignSimState {
+  readonly terrain?: CampaignTerrain;
   readonly schemaVersion: 1;
   readonly runtime?: CampaignRuntimeStateSnapshot;
   readonly runtimeCheckpoints?: readonly SerializedCampaignRuntimeCheckpointEntry[];
@@ -209,6 +227,7 @@ export interface SerializedCampaignSimState {
 }
 
 export interface CampaignCheckpointSimLike {
+  map?: unknown;
   tick?: number;
   time?: number;
   localTeam?: number;
@@ -529,6 +548,7 @@ export function captureSimCampaignState(
   return {
     schemaVersion: 1,
     ...(runtime ? { runtime } : {}),
+    ...(runtime?.flags['dw:revision'] === FIELD_REVISION ? { terrain: captureCampaignTerrain(sim?.map) } : {}),
     ...(runtimeCheckpoints && runtimeCheckpoints.length > 0 ? { runtimeCheckpoints } : {}),
     ...(briefingPauseStartSimMs !== undefined ? { briefingPauseStartSimMs } : {}),
     ...(eventLog ? { eventLog } : {}),
@@ -559,12 +579,20 @@ export function applySimCampaignState(
   if (serialized.runtime && serialized.runtime.schemaVersion === CAMPAIGN_RUNTIME_SCHEMA_VERSION) {
     const snap = serialized.runtime;
     let engine = sim.campaignRuntime instanceof CampaignScenarioEngine ? sim.campaignRuntime : null;
-    if (!engine || engine.scenarioId !== snap.scenarioId) {
-      engine = new CampaignScenarioEngine(buildMirrorScenarioDefFromSnapshot(snap), {
-        seed: snap.seed,
-        difficulty: snap.difficulty,
-        initialPaidRewardIds: snap.paidRewardIds,
-      });
+    if (
+      !engine ||
+      engine.scenarioId !== snap.scenarioId ||
+      engine.getFlag('dw:revision') !== snap.flags['dw:revision']
+    ) {
+      const op = snap.flags['dw:revision'] === FIELD_REVISION ? operationFor(snap.scenarioId) : undefined;
+      engine = new CampaignScenarioEngine(
+        op ? warScenario(op, snap.difficulty, snap.flags) : buildMirrorScenarioDefFromSnapshot(snap),
+        {
+          seed: snap.seed,
+          difficulty: snap.difficulty,
+          initialPaidRewardIds: snap.paidRewardIds,
+        }
+      );
       sim.campaignRuntime = engine;
     }
 
@@ -600,7 +628,14 @@ export function applySimCampaignState(
     appliedAny = true;
   }
 
-  if (serialized.chapterRoster) {
+  const war =
+    serialized.runtime?.flags?.['dw:revision'] === FIELD_REVISION
+      ? operationFor(serialized.runtime.scenarioId)
+      : undefined;
+  if (war) {
+    applyWarRoster(sim, war);
+    appliedAny = true;
+  } else if (serialized.chapterRoster) {
     const policy = deserializeChapterRoster(serialized.chapterRoster);
     if (policy) {
       attachCampaignChapterRoster(sim, policy);

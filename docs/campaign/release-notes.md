@@ -1,3 +1,5 @@
+> These notes cover the previous campaign. See the [Dead Weight field guide](dead-weight/README.md) for current missions, save compatibility and verification.
+
 # MALFUTURE: The Last District — Release Notes & Asset Provenance
 
 *Player release notes, asset provenance inventory, save recovery guide, and rollback boundary for the single-player campaign (**Epic #324**).*

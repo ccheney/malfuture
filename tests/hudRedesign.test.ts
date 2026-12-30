@@ -1666,10 +1666,8 @@ test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and m
   assert.equal(pushed.length, 1);
 
   const main = appSource;
-  assert.match(
-    main,
-    /hud\.showToast\?\.\(toastMsg, ev\.pingKind \? 4200 : 2800, alertToastOptions\(ev\.cue, ev\.pingKind, wx, wz\)\);/
-  );
+  assert.match(main, /const alert = alertToastOptions\(ev\.cue, ev\.pingKind, wx, wz\);/);
+  assert.match(main, /hud\.showToast\?\.\(text, ev\.pingKind \? 4200 : 2800, alert\);/);
   // A placed chip jumps to its own place; [B] still jumps to the latest sim alert ping.
   assert.match(main, /onJumpToAlertAt: jumpToAlertAt,/);
   assert.match(read('src', 'ui', 'hudV2.ts'), /this\.cb\.onJumpToAlertAt\(c\.x, c\.z\);\s*return;/);

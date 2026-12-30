@@ -643,6 +643,15 @@ describe('Issue #336: Campaign command desk from main menu', () => {
 
       (btnCampaign as unknown as FrontFakeElement).dispatchEvent('pointerenter');
       assert.equal(btnOpenCampaignBrief.hidden, false);
+      const strip = dom.get('front-brief-strip');
+      const preview = strip.querySelector('[data-preview-command="chitin"]')!;
+      preview.dispatchEvent('pointerenter');
+      assert.equal(strip.querySelector('.dw-preview-title')!.textContent, 'The Drill Came Back');
+      preview.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(campaignDesk.selectedCommandId, 'chitin');
+      assert.equal(campaignDesk.btnPrimary.dataset.warDeploy, 'chitin-01');
+      campaignDesk.btnBack.click();
       btnOpenCampaignBrief.click();
       assert.equal(campaignDesk.isOpen, true);
       await new Promise((resolve) => setTimeout(resolve, 0));

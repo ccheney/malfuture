@@ -31,7 +31,7 @@ function liveVault(sim: Simulation, team: number, id: number): boolean {
 export function commandCoreOffer(world: unknown, team: number): CommandCoreOffer {
   const sim = world as Simulation;
   // Only the match rule decides access. A heist or a temporarily empty map never unlocks a reactor.
-  if (sim.mutators?.relics === false) {
+  if (sim.mutators?.relics === false || sim.campaignRuntime?.getFlag?.('dw:storyCore') === true) {
     return {
       coreId: 0,
       cost: 16000,
@@ -68,7 +68,7 @@ export function queuedPopulation(item: { type?: string; commandCoreId?: number }
 
 /** Recheck the original reservation before production advances, even if a different Core is available. */
 export function validCommandCore(sim: Simulation, team: number, coreId: number | undefined): boolean {
-  if (sim.mutators.relics === false) return coreId === 0;
+  if (sim.mutators.relics === false || sim.campaignRuntime?.getFlag?.('dw:storyCore') === true) return coreId === 0;
   if (!coreId) return false;
   const core = sim.relics.relics.find((entry) => entry.id === coreId);
   return (
