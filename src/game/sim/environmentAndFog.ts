@@ -116,12 +116,7 @@ function revealHomeDistrict(sim: Simulation, fog: SimFog, teamId: number) {
 function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
   revealTeamInfluence(sim, fog, teamId);
   revealHomeDistrict(sim, fog, teamId);
-  if (
-    !globalThis.__MALFUTURE_NO_CAMPAIGN__ &&
-    teamId === 0 &&
-    sim.campaignRuntime?.scenarioId === 'ironbloom-06' &&
-    isCampaignSim(sim)
-  )
+  if (teamId === 0 && sim.campaignRuntime?.scenarioId === 'ironbloom-06' && isCampaignSim(sim))
     revealQuarryCameras(sim, fog);
   if (sim.orbitalSats && sim.orbitalSats.length > 0) {
     for (let t = 0; t < sim.orbitalSats.length; t++) {
@@ -317,7 +312,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
 
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
-    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && initCampaignStartingForces(this)) return;
+    if (initCampaignStartingForces(this)) return;
     const spawns = this.map.spawns || [];
     const teamSpawns = resolveTeamSpawns(this);
     const centerTile = MAP_SIZE * 0.5;

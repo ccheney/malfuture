@@ -502,13 +502,7 @@ export function startSkirmish(bindings: GameBindings, opts: MatchOpts = {}): voi
   const themeLine = getLocalizedMapIntro(mapId, introTheme);
   const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
-  if (
-    !globalThis.__MALFUTURE_NO_CAMPAIGN__ &&
-    live.renderer &&
-    orbitalFront &&
-    opts.showPentadOpening &&
-    mapId === PENTAD_SKIRMISH_MAP_ID
-  ) {
+  if (live.renderer && orbitalFront && opts.showPentadOpening && mapId === PENTAD_SKIRMISH_MAP_ID) {
     introSession.start({ playIntro: true, isMultiplayer: false, isReplay: false });
     document.body.classList.add('is-match-intro', 'intro-active');
     live.pentad = openPentad({

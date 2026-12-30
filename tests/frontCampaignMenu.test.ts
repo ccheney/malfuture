@@ -487,7 +487,6 @@ describe('Issue #336: Campaign command desk from main menu', () => {
 
       const launched: CampaignLaunchRequest[] = [];
       const menu = new FrontMenuController({
-        campaignEnabled: true,
         onOpenSetup: () => {},
         onHostOnline: () => {},
         onOpenMultiplayer: () => {},
@@ -622,22 +621,44 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     }
   });
 
-  test('the shipped main menu offers no way into the campaign', async () => {
+  test('the campaign row and its brief both open the Command Desk and let players start a command', async () => {
     const dom = createCampaignFrontHarness();
     try {
-      const dialogs = new DialogsController({});
+      const launches: CampaignLaunchRequest[] = [];
+      const dialogs = new DialogsController({
+        onLaunchCampaign: (request) => {
+          launches.push(request);
+        },
+      });
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
-      const menu = dialogs.frontMenu;
-      assert.equal(menu.btnCampaign, null);
-      assert.equal(menu.btnOpenCampaignBrief, null);
-      assert.equal(menu.campaignDesk, null);
-      await menu.openCampaign();
-      assert.equal(menu.isCampaignOpen(), false);
+      const { btnCampaign, btnOpenCampaignBrief, campaignDesk } = dialogs.frontMenu;
+      assert.ok(btnCampaign && btnOpenCampaignBrief && campaignDesk);
+      assert.equal(btnCampaign.parentNode, dom.get('btn-front-multiplayer').parentNode);
+      assert.ok(!btnCampaign.hidden && !btnCampaign.disabled);
 
-      const multiplayer = dom.get('btn-front-multiplayer');
-      const labels = [...multiplayer.parentNode!.children].map((el) => el.id);
-      assert.ok(labels.includes('btn-front-multiplayer'));
-      assert.ok(!labels.includes('btn-front-campaign'));
+      btnCampaign.click();
+      assert.equal(campaignDesk.isOpen, true);
+      campaignDesk.btnBack.click();
+      assert.equal(campaignDesk.isOpen, false);
+
+      (btnCampaign as unknown as FrontFakeElement).dispatchEvent('pointerenter');
+      assert.equal(btnOpenCampaignBrief.hidden, false);
+      btnOpenCampaignBrief.click();
+      assert.equal(campaignDesk.isOpen, true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const command of CAMPAIGN_COMMAND_ORDER) {
+        const card: HTMLButtonElement | null = campaignDesk.commandRail.querySelector(
+          `[data-campaign-command="${command}"]`
+        );
+        assert.ok(card && !card.hidden && !card.disabled);
+        card.click();
+        campaignDesk.btnPrimary.click();
+      }
+      assert.deepEqual(
+        launches.map((request) => request.scenarioId),
+        CAMPAIGN_COMMAND_ORDER.map((id) => makeMissionId(id, 1))
+      );
+      campaignDesk.destroy();
     } finally {
       dom.restore();
     }
@@ -646,7 +667,7 @@ describe('Issue #336: Campaign command desk from main menu', () => {
   test('Escape inside campaign desk does not open Command Menu inside DialogsController', async () => {
     const dom = createCampaignFrontHarness();
     try {
-      const dialogs = new DialogsController({ campaignEnabled: true });
+      const dialogs = new DialogsController();
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
       await dialogs.frontMenu.openCampaign(dialogs.frontMenu.btnCampaign);
       assert.equal(dialogs.frontMenu.isCampaignOpen(), true);
@@ -822,7 +843,7 @@ describe('Issue #336: Campaign command desk from main menu', () => {
       const seeded = advanceMissions(createFreshCampaignProfileStore('2026-05-01T00:00:00.000Z'), 'ironbloom', 2);
       await storage.saveCampaignProfiles(seeded);
 
-      const dialogs = new DialogsController({ campaignEnabled: true });
+      const dialogs = new DialogsController();
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
       dialogs.setAutosaveInfo({
         mapId: 'rustbasin',

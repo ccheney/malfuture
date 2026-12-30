@@ -6,7 +6,7 @@ Each 32-byte model vertex has float32 position at byte 0, normalized signed-byte
 
 ## Measurements
 
-The campaign-inclusive library at c6cd3ee9 had 3,778,926 vertices and 1,291,961 triangles. After welding the same 3,133 unique meshes have 2,454,556 vertices and the same triangle count, or 1.900 vertices per triangle. The packed model streams, including ink distances and indices, occupy 105,934,006 bytes before compression. Only skirmish models ship with the campaign disabled. A distant cut at camera height above 46 omits detached, unlit details below 0.15 world units on 210 meshes. It can remove 12,785 triangles from the complete skirmish library while keeping each connected surface intact.
+The campaign-inclusive library at c6cd3ee9 had 3,778,926 vertices and 1,291,961 triangles. After welding the same 3,133 unique meshes have 2,454,556 vertices and the same triangle count, or 1.900 vertices per triangle. The packed model streams, including ink distances and indices, occupy 105,934,006 bytes before compression. The initial packs contain the skirmish models. The first campaign map or film loads the additional scenery on demand. A distant cut at camera height above 46 omits detached, unlit details below 0.15 world units on 210 meshes. It can remove 12,785 triangles from the complete skirmish library while keeping each connected surface intact.
 
 Run `node tools/bench/model-pack.mjs` after a build. With Chrome 159 on Apple M5 Max, a local run loaded 2,555 skirmish meshes, 1,802,827 vertices and 946,646 triangles. Worker and download time was 187 ms. Creating the model handles on the page took 5.9 ms. Actual GPU transfers are spread across subsequent frames. Network and driver times will vary.
 

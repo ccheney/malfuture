@@ -151,6 +151,24 @@ async function verifyRememberedSetup(cdp) {
   assert.match(shown[2], /Helios Commons/);
   console.log("Remembered setup", shown[2]);
 }
+// A production build must be playable from the menu, including the film and the mission itself.
+async function verifyCampaign(cdp) {
+  await cdp.eval("document.getElementById('btn-setup-back').click()");
+  await click(cdp, "#btn-front-campaign");
+  await waitFor(cdp, "document.activeElement.matches('[data-campaign-command]')", 5000, "Command Desk");
+  assert.equal(await cdp.eval("document.querySelectorAll('#campaign-command-rail button:enabled').length"), 5);
+  await click(cdp, '[data-campaign-command="ironbloom"]');
+  await click(cdp, "#btn-campaign-primary");
+  await waitFor(cdp, "document.querySelector('.cb-story #game-canvas')?.checkVisibility()", 20000, "opening film");
+  await click(cdp, ".cb-story .cb-btn-skip"); // World prologue
+  await click(cdp, ".cb-story .cb-btn-skip"); // Faction opening
+  await click(cdp, ".chud-btn-deploy");
+  const sim = "window.__MALFUTURE__.getSim()";
+  await waitFor(cdp, `${sim}?.tick > 5`, 10000, "campaign clock");
+  assert.equal(await cdp.eval(`${sim}.campaignRuntime?.scenarioId`), "ironbloom-01");
+  assert.equal(await cdp.eval("document.getElementById('campaign-hud-root')?.checkVisibility()"), true);
+  console.log("Campaign deployed from the Command Desk");
+}
 // Esc must not close the result of a match: nothing would be left on screen to restart or exit with.
 async function verifyResultStays(cdp, result) {
   const open = "[...document.querySelectorAll('dialog[open]')].map(d=>d.id)";
@@ -252,6 +270,7 @@ try {
   );
   await verifySoloDefeat(cdp);
   await verifyRememberedSetup(cdp);
+  await verifyCampaign(cdp);
   await verifySurrenderFromIntro(cdp);
   await verifyLostBase(cdp);
   const before = await cdp.eval("observerCount()");

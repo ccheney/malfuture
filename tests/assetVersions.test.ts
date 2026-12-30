@@ -69,30 +69,44 @@ test('a changed file gets a new version and every other file keeps its own', () 
     for (const folder of ['lobby-bg', 'logos', 'music', 'portraits', 'posters', 'sfx'])
       write(`${folder}/a.mp3`, folder);
     write('portraits/source.png', 'not shipped');
-    write('music/campaign/closed.mp3', 'campaign');
+    write('campaign/broadcasts/scene.webp', 'scene');
+    write('music/campaign/theme.mp3', 'theme');
+    write('sfx/voices/en/campaign/line.mp3', 'line');
+    write('sfx/voices/en/campaign/broadcasts/intro.mp3', 'intro');
     for (const bank of ['en/chitin', 'en/aurelia', 'de/chitin'])
       for (const line of ['hello', 'bye']) write(`sfx/voices/${bank}/${line}.mp3`, bank + line);
     const before = hashAssets(dir);
     assert.deepEqual(Object.keys(before), [
+      'campaign/broadcasts',
       'lobby-bg/a.mp3',
       'logos/a.mp3',
       'music/a.mp3',
+      'music/campaign/theme.mp3',
       'portraits/a.mp3',
       'posters/a.mp3',
       'sfx/a.mp3',
       'sfx/voices/de/chitin',
       'sfx/voices/en/aurelia',
+      'sfx/voices/en/campaign/broadcasts',
+      'sfx/voices/en/campaign',
       'sfx/voices/en/chitin',
     ]);
     for (const version of Object.values(before)) assert.match(version, /^[A-Za-z0-9_-]{6}$/);
 
+    write('campaign/broadcasts/scene.webp', 'updated scene');
     write('music/a.mp3', 'new take');
+    write('sfx/voices/en/campaign/broadcasts/intro.mp3', 'new intro');
     write('sfx/voices/en/chitin/bye.mp3', 'en/chitinBYE');
     // Files that a computer leaves in a folder do not count.
     write('sfx/voices/en/aurelia/.DS_Store', 'left by the Finder');
     const after = hashAssets(dir);
     const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
-    assert.deepEqual(changed, ['music/a.mp3', 'sfx/voices/en/chitin']);
+    assert.deepEqual(changed, [
+      'campaign/broadcasts',
+      'music/a.mp3',
+      'sfx/voices/en/campaign/broadcasts',
+      'sfx/voices/en/chitin',
+    ]);
 
     // A page from either release, asking the other for its own version, gets an answer the browser may not keep.
     for (const [page, server] of [
@@ -126,6 +140,8 @@ test('a web build versions every sound, track and picture the game loads by name
 
   const voices = globSync('sfx/voices/*/{aurelia,chitin,glassbone,ironbloom,rustborn}/*.mp3', { cwd: ASSETS });
   assert.ok(voices.length > 1800);
+  const campaign = globSync('**/campaign/**/*.{webp,mp3}', { cwd: ASSETS });
+  assert.ok(campaign.length > 1200);
   const addresses = [
     ...Object.values(SFX_MANIFEST).flatMap((entry) => entry.urls),
     ...Object.values(SOUND_BED_URLS),
@@ -135,8 +151,8 @@ test('a web build versions every sound, track and picture the game loads by name
     ...Object.values(MAP_INTRO_STINGERS).map((stinger) => stinger.url),
     ...[...CORP_BILLBOARD_LOGOS, ...SIGNAGE_POSTERS, ...SOLARPUNK_SIGNAGE_POSTERS].map((sign) => sign.url),
     ...LOBBY_SCENES.map((_, scene) => lobbySceneSources(scene).src),
-    ...voices.map((voice) => './assets/' + voice.replaceAll('\\', '/')),
-  ].filter((address) => !address.includes('/campaign/'));
+    ...[...voices, ...campaign].map((file) => './assets/' + file.replaceAll('\\', '/')),
+  ];
   assert.ok(addresses.length > 2200);
   for (const address of [...addresses.map(resolveAssetUrl), portraitUrl('chitin')])
     assert.equal(cacheControl(address), 'public, max-age=31536000, immutable', address);

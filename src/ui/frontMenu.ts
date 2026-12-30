@@ -17,7 +17,6 @@ import {
   getCampaignMission,
 } from '../game/campaign/catalog.js';
 import { isCampaignCommandId } from '../game/campaign/profiles.js';
-import { CAMPAIGN_ENABLED } from './campaignAvailability.js';
 import { CAMPAIGN_ENDING_ID, type CampaignCommandId } from '../game/campaign/types.js';
 import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
 import { getLocalizedFactionName, getLocalizedMapName } from '../i18n/catalogFormat.js';
@@ -144,8 +143,6 @@ export interface FrontMenuCallbacks {
   onOpenCampaign?: () => void;
   onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
   campaignStorage?: CampaignProfileStorageLike | null;
-  /** Defaults to `CAMPAIGN_ENABLED`; tests turn it on to cover the campaign menu. */
-  campaignEnabled?: boolean;
   getBriefContext?: (mode: LobbyGameMode) => LobbyBriefContext;
   renderMapThumbnail?: (mapId: string, canvas: HTMLCanvasElement, mode: LobbyGameMode) => void;
 }
@@ -399,24 +396,22 @@ export class FrontMenuController {
     this.btnContinueDiscard = byId('btn-discard-autosave') as HTMLButtonElement | null;
     this.modeList = byId('front-mode-list');
     this.btnMultiplayer = byId('btn-front-multiplayer') as HTMLButtonElement | null;
-    const campaignEnabled = !globalThis.__MALFUTURE_NO_CAMPAIGN__ && (callbacks.campaignEnabled ?? CAMPAIGN_ENABLED);
-    this.btnCampaign = campaignEnabled ? this._ensureCampaignRow() : null;
-    this.campaignDesk =
-      campaignEnabled && this.root && typeof document !== 'undefined'
-        ? new FrontCampaignController(this.root, {
-            storage: callbacks.campaignStorage,
-            onLaunch: (request) => {
-              this._lastCampaignLaunch = request;
-              return callbacks.onLaunchCampaign?.(request);
-            },
-            onBack: () => {
-              if (this.root?.dataset) delete this.root.dataset.campaignOpen;
-            },
-            onStoreChange: () => {
-              this._syncCampaignEntryBadge();
-            },
-          })
-        : null;
+    this.btnCampaign = this._ensureCampaignRow();
+    this.campaignDesk = this.root
+      ? new FrontCampaignController(this.root, {
+          storage: callbacks.campaignStorage,
+          onLaunch: (request) => {
+            this._lastCampaignLaunch = request;
+            return callbacks.onLaunchCampaign?.(request);
+          },
+          onBack: () => {
+            if (this.root?.dataset) delete this.root.dataset.campaignOpen;
+          },
+          onStoreChange: () => {
+            this._syncCampaignEntryBadge();
+          },
+        })
+      : null;
     this.briefPanel = byId('front-brief');
     this.briefKind = byId('front-brief-kind');
     this.briefName = byId('front-brief-name');
@@ -428,7 +423,7 @@ export class FrontMenuController {
     this.briefLose = byId('front-brief-lose');
     this.btnMatchSetup = byId('btn-front-match-setup') as HTMLButtonElement | null;
     this.btnHostOnline = byId('btn-front-host-online') as HTMLButtonElement | null;
-    this.btnOpenCampaignBrief = campaignEnabled ? this._ensureCampaignBriefButton() : null;
+    this.btnOpenCampaignBrief = this._ensureCampaignBriefButton();
     this.btnGuidedSkirmish = byId('btn-front-guided-skirmish') as HTMLButtonElement | null;
     this.btnSettings = byId('btn-front-settings') as HTMLButtonElement | null;
 

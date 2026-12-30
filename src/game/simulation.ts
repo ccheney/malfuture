@@ -552,7 +552,7 @@ export class Simulation {
       this._checkLocalAlerts();
     }
 
-    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && this.campaignRuntime) {
+    if (this.campaignRuntime) {
       stepCampaignMissionRuntime(this, stepDt);
       this.campaignRuntime.stepFromSimulation(this, stepDt, cinLocked);
     }

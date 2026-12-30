@@ -136,7 +136,7 @@ export function initializeSimulation(
   }
   this.victoryReason = null;
   this.seed = resolveMapSeed(mapId, seed);
-  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && campaignScenario) {
+  if (campaignScenario) {
     this.campaignRuntime = new CampaignScenarioEngine(campaignScenario, { seed: this.seed });
     this.campaignRuntime.applySuppressionToMutators(this.mutators);
   }

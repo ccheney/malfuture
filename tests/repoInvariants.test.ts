@@ -23,7 +23,6 @@ import { Simulation } from '../src/game/simulation.js';
 import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
 import { SUPPORTED_COMMAND_LIST } from '../src/net/netSync.js';
 import { buildCpuModels } from '../src/assets/models.js';
-import { CAMPAIGN_ENABLED } from '../src/ui/campaignAvailability.js';
 import { shouldCopyStaticAsset } from '../vite.config.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -332,14 +331,9 @@ test('server functions load only the small shared files they use, never the game
   assert.deepEqual([...reached].filter((name) => !name.startsWith('api/')).sort(), shared, 'the list has no leftovers');
 });
 
-test('campaign media ship exactly when players can open the campaign, and no other file depends on it', () => {
+test('web and desktop builds include campaign pictures, music, sounds and voices', () => {
   const assetsDir = join(ROOT, 'assets');
-  const files = readdirSync(assetsDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
-  const inCampaignFolder = (file: string) => relative(assetsDir, file).split(sep).slice(0, -1).includes('campaign');
-  // Notes on where the media came from never ship.
-  const campaign = files.filter((file) => inCampaignFolder(file) && !file.endsWith('provenance.json'));
+  const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
   for (const folder of [
     'campaign/broadcasts',
     'campaign/gallery',
@@ -347,30 +341,20 @@ test('campaign media ship exactly when players can open the campaign, and no oth
     'sfx/campaign',
     'sfx/voices/en/campaign',
   ]) {
-    assert.ok(
-      campaign.some((file) => file.startsWith(join(assetsDir, folder) + sep)),
-      `assets/${folder} has files`
-    );
-  }
-  for (const desktop of [false, true]) {
-    const ships = (file: string, enabled: boolean) => shouldCopyStaticAsset(file, assetsDir, null, desktop, enabled);
-    assert.deepEqual(
-      files.filter((file) => ships(file, true) && !ships(file, false)),
-      campaign
-    );
-    assert.deepEqual(
-      files.filter((file) => ships(file, false) && !ships(file, true)),
-      []
-    );
-    // A new language's campaign voices follow the same rule, and so do the folders themselves.
-    for (const path of ['sfx/voices/ja/campaign/example.mp3', 'sfx/campaign', 'campaign']) {
-      assert.equal(ships(join(assetsDir, path), false), false, path);
-      assert.equal(ships(join(assetsDir, path), true), true, path);
+    const dir = join(assetsDir, folder);
+    const media = walkFiles(dir).filter((file) => !file.endsWith('provenance.json'));
+    assert.ok(media.length > 0, folder);
+    for (const file of [dir, ...media]) {
+      const path = relative(ROOT, file).split(sep).join('/');
+      assert.equal(
+        ignored.some((rule) => rule && (path === rule || path.startsWith(rule + '/'))),
+        false,
+        path
+      );
+      assert.equal(shouldCopyStaticAsset(file, assetsDir), true, path);
+      assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), true, path);
     }
   }
-  // Vercel rejects uploads over 1 GB, and the broadcast pictures take the web upload past that.
-  const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
-  assert.equal(ignored.includes('assets/campaign/broadcasts'), !CAMPAIGN_ENABLED);
 });
 
 test('web deployment includes the model baker and its mesh simplifier', () => {
@@ -586,7 +570,7 @@ test('builds copy only media and font licences from assets/, never production re
   for (const desktop of [false, true]) {
     const extra = files.filter(
       (file) =>
-        shouldCopyStaticAsset(file, assetsDir, null, desktop, true) &&
+        shouldCopyStaticAsset(file, assetsDir, null, desktop) &&
         !/\.(?:mp3|mp4|webp|png|jpg|svg)$/.test(file) &&
         !file.includes(`${sep}fonts${sep}OFL-`)
     );

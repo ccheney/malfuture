@@ -10,17 +10,13 @@ import { ComicRenderer } from '../src/engine/renderer.js';
 import { earlyWorker, earlyWorkerScript, WORK_STARTED, workAhead } from '../src/engine/workAhead.js';
 import { StorageManager } from '../src/game/storageManager.js';
 import { localizeHtmlDocument } from '../src/i18n/buildHtml.js';
-import type { UserConfig } from 'vite-plus';
 import { BootSplashController } from '../src/ui/bootSplash.js';
-import { CAMPAIGN_ENABLED } from '../src/ui/campaignAvailability.js';
 import { createFakeElement } from './testDom.js';
-import viteConfig, { skirmishBundle, shareCodeWithWorkers, startWorkersEarly, writeOutTables } from '../vite.config.js';
+import { shareCodeWithWorkers, startWorkersEarly, writeOutTables } from '../vite.config.js';
 
 type Reply = (data: unknown) => void;
 
 const src = resolve(import.meta.dirname, '../src');
-/** A path to a picture, song, sound or voice in one of the campaign's folders. */
-const CAMPAIGN_MEDIA = /['"`](?:\.\/)?assets\/(?:[^'"`\s]*\/)?campaign\//;
 const sources = import.meta.glob<string>('../src/**/*.ts', { eager: true, query: '?raw', import: 'default' });
 
 /** A worker that behaves as `run` says, once the page has had time to listen. */
@@ -336,35 +332,6 @@ test('scenery tables: a build writes out exactly what the live tables hold', asy
   assert.ok(live.softScenery.size > 100 && Object.keys(live.cityScreens).length > 50);
 });
 
-test('campaign: builds leave it out until players can open it, and nothing else loses its setup', () => {
-  const config = (command: 'serve' | 'build') => viteConfig({ command, mode: 'test' }) as UserConfig;
-  const flag = 'globalThis.__MALFUTURE_NO_CAMPAIGN__';
-  assert.equal(config('serve').define?.[flag], false);
-  assert.equal(config('build').define?.[flag], !CAMPAIGN_ENABLED);
-
-  const built = config('build');
-  const rules = [built.build?.rolldownOptions?.treeshake, built.worker?.rolldownOptions?.treeshake];
-  for (const rule of rules) {
-    if (CAMPAIGN_ENABLED) {
-      assert.equal(rule, true);
-      continue;
-    }
-    const { moduleSideEffects } = rule as { moduleSideEffects: (id: string) => boolean | undefined };
-    const verdict = (file: string) => {
-      assert.ok(existsSync(resolve(import.meta.dirname, '../src', file)), file);
-      return moduleSideEffects(`/any/src/${file}`);
-    };
-    for (const file of ['game/campaign/content/index.ts', 'game/map/campaign/index.ts', 'ui/campaignSession.ts'])
-      assert.equal(verdict(file), false, file);
-    for (const file of ['assets/campaign/liveSigns.ts', 'engine/render/campaignCutaways.ts', 'game/simulation.ts'])
-      assert.equal(verdict(file), undefined, `${file} also serves skirmish maps`);
-    // Builds also leave out the campaign's media, so only code they leave out may ask for it.
-    const asking = Object.keys(sources).filter((file) => CAMPAIGN_MEDIA.test(sources[file]));
-    assert.ok(asking.length > 5);
-    for (const file of asking) assert.equal(verdict(file.replace('../src/', '')), false, file);
-  }
-});
-
 test('shaders started early are the ones the renderer uses', async () => {
   const started = { terrainCel: {} };
   const inits: unknown[] = [];
@@ -467,31 +434,4 @@ test('uploaded texture pixels are released and regenerate on the next request', 
   assert.notEqual(before, again);
   assert.deepEqual(again, before);
   releaseBakedPixels();
-});
-
-test('disabled campaign rejects authored logic, translated missions and styles at build time', () => {
-  const plugin = skirmishBundle();
-  for (const id of [
-    '/src/game/campaign/catalog.ts',
-    '/src/i18n/locales/en/campaign.json',
-    '/src/game/sim/operations/index.ts',
-  ]) {
-    assert.throws(
-      () => plugin.generateBundle({}, { game: { type: 'chunk', modules: { [id]: { renderedLength: 1 } } } }),
-      /Unexpected campaign module/
-    );
-  }
-  assert.throws(
-    () => plugin.generateBundle({}, { style: { type: 'asset', source: '.campaign-hud-root .job-trail {}' } }),
-    /Campaign stylesheet/
-  );
-  assert.doesNotMatch(plugin.load(resolve(import.meta.dirname, '../styles/hud.css'))!, /hud\/campaign/);
-  assert.match(
-    plugin.transform(sources['../src/i18n/index.ts'], '/src/i18n/index.ts')!,
-    /!\.\/locales\/\*\/campaign\.json/
-  );
-  plugin.generateBundle(
-    {},
-    { game: { type: 'chunk', modules: { '/src/game/skirmishRoster.ts': { renderedLength: 1337 } } } }
-  );
 });

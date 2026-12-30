@@ -7,7 +7,6 @@ import { pageLoaderScript } from './src/engine/pageLoader.js';
 import { earlyWorkerScript } from './src/engine/workAhead.js';
 import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
 import { SUPPORTED_LOCALES, type MessageCatalog, type SupportedLocale } from './src/i18n/types.js';
-import { CAMPAIGN_ENABLED } from './src/ui/campaignAvailability.js';
 import { phoneCardScript } from './src/ui/phoneCard.js';
 
 /** Folders whose `.png` files are source art: only the WebP derivatives beside them ship. */
@@ -27,15 +26,12 @@ function resolveBundleLocale(): SupportedLocale | null {
  * - When `bundleLocale` is set (slim per-locale Tauri desktop builds), non-target voice locale
  *   folders (`assets/sfx/voices/<other>/`) and non-target OG cards (`assets/og/og-image-<other>.png`)
  *   are excluded so desktop installers only carry the selected language's audio and artwork.
- * - Everything in a `campaign` folder (pictures, music, sounds, voices) ships only once players can
- *   open the campaign. Nothing else in the game plays or shows those files.
  */
 export function shouldCopyStaticAsset(
   src: string,
   assetsDir: string,
   bundleLocale: SupportedLocale | null = null,
-  desktop = false,
-  campaignEnabled = CAMPAIGN_ENABLED
+  desktop = false
 ): boolean {
   const parts = relative(assetsDir, src).split(sep);
   const name = parts[parts.length - 1].toLowerCase();
@@ -43,7 +39,6 @@ export function shouldCopyStaticAsset(
   if (name.endsWith('provenance.json')) return false;
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
-  if (!campaignEnabled && parts.includes('campaign')) return false;
   // Social preview images belong to the website. Desktop still needs all voices.
   if (desktop && parts[0] === 'og') return false;
   if (bundleLocale) {
@@ -170,68 +165,6 @@ function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale 
   };
 }
 
-/** Campaign files that only the campaign uses. Models, signs and render passes also serve other maps. */
-const CAMPAIGN_FILE =
-  /\/src\/(?:game\/(?:campaign\/|map\/campaign\/|sim\/(?:campaign|operations\/))|engine\/(?:campaign\/|render\/story\/)|ui\/(?:campaign(?!Availability)|frontCampaign|pentadOpening)|i18n\/(?:campaignTranscripts|locales\/[^/]+\/campaign\.json))/;
-
-// Redirect the production import boundary before transformation. The editor,
-// unit tests and enabled builds keep the full authoring graph.
-export function skirmishBundle() {
-  return {
-    name: 'skirmish-bundle',
-    enforce: 'pre' as const,
-    resolveId(spec: string, importer?: string) {
-      if (
-        !importer ||
-        !spec.startsWith('.') ||
-        CAMPAIGN_FILE.test(importer.replaceAll('\\', '/')) ||
-        importer.includes('/src/assets/campaign/')
-      )
-        return;
-      const path = resolve(dirname(importer), spec).replaceAll('\\', '/');
-      if (
-        /\/src\/(?:game\/(?:campaign\/|map\/campaign\/(?:index|loader)|sim\/campaignMissionRuntime)|engine\/render\/story\/(?:roles|water|effects)|i18n\/campaignTranscripts)/.test(
-          path
-        )
-      ) {
-        return resolve(import.meta.dirname, 'src/game/skirmishHooks.ts');
-      }
-    },
-    load(id: string) {
-      const path = id.replaceAll('\\', '/');
-      if (path.endsWith('/styles/hud.css'))
-        return readFileSync(id, 'utf8').replace(/^@import ['"]\.\/hud\/campaign.*$/gm, '');
-    },
-    transform(code: string, id: string) {
-      if (!id.replaceAll('\\', '/').endsWith('/src/i18n/index.ts')) return;
-      return code.replace("'./locales/*/*.json'", "['./locales/*/*.json','!./locales/*/campaign.json']");
-    },
-    generateBundle(_: unknown, bundle: Record<string, unknown>) {
-      for (const item of Object.values(bundle) as {
-        type: string;
-        modules?: Record<string, { renderedLength: number }>;
-        source?: unknown;
-      }[]) {
-        if (item.type === 'chunk')
-          for (const [id, mod] of Object.entries(item.modules ?? {}))
-            if (CAMPAIGN_FILE.test(id.replaceAll('\\', '/')) && mod.renderedLength)
-              throw new Error('Unexpected campaign module in skirmish build ' + id);
-        if (
-          item.type === 'asset' &&
-          typeof item.source === 'string' &&
-          item.source.includes('.campaign-hud-root .job-trail')
-        )
-          throw new Error('Campaign stylesheet in skirmish build');
-      }
-    },
-  };
-}
-
-/** Lets a build drop every campaign file nothing asks for. See `CAMPAIGN_INCLUDED`. */
-const withoutCampaign = CAMPAIGN_ENABLED
-  ? true
-  : { moduleSideEffects: (id: string) => (CAMPAIGN_FILE.test(id.replaceAll('\\', '/')) ? false : undefined) };
-
 /**
  * Files whose values a build works out and writes in as plain data.
  * - The scenery tables, so the page does not carry the code that sculpts the scenery.
@@ -337,12 +270,12 @@ export function startWorkersEarly() {
   };
 }
 
-/** Folders the game loads from by name. Campaign files are left out: 1,300 more, for a mode players cannot open yet. */
-const VERSIONED_DIRS = ['lobby-bg', 'logos', 'music', 'portraits', 'posters', 'sfx'];
+/** Folders the game loads from by name. */
+const VERSIONED_DIRS = ['campaign', 'lobby-bg', 'logos', 'music', 'portraits', 'posters', 'sfx'];
 
 /**
  * A content hash for each file the game loads by name, so a release re-downloads only what changed.
- * Voice lines share one hash per language and faction (3 MB at most), or 1,880 more would ship to every visitor.
+ * Voice lines and campaign art share one hash per folder to keep the page's version list small.
  */
 export function hashAssets(assetsDir: string): Record<string, string> {
   const versions: Record<string, string> = {};
@@ -350,9 +283,9 @@ export function hashAssets(assetsDir: string): Record<string, string> {
     const entries = readdirSync(resolve(assetsDir, dir), { withFileTypes: true })
       .filter((entry) => !entry.name.startsWith('.'))
       .map((entry) => ({ path: `${dir}/${entry.name}`, folder: entry.isDirectory() }))
-      .filter(({ path }) => !path.endsWith('/campaign') && shouldCopyStaticAsset(resolve(assetsDir, path), assetsDir))
+      .filter(({ path }) => shouldCopyStaticAsset(resolve(assetsDir, path), assetsDir))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
-    const together = /^sfx\/voices\/[^/]+\/[^/]+$/.test(dir) ? createHash('sha256') : null;
+    const together = dir.startsWith('campaign/') || /^sfx\/voices\/[^/]+\//.test(dir) ? createHash('sha256') : null;
     for (const { path, folder } of entries) {
       if (folder) {
         visit(path);
@@ -426,10 +359,7 @@ export default defineConfig(({ command }) => {
       __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
       __MALFUTURE_BUNDLE_LOCALE__: JSON.stringify(bundleLocale ?? ''),
       __MALFUTURE_VERSION__: JSON.stringify(appVersion),
-      // Nobody can open the campaign yet, so a build need not carry it.
-      'globalThis.__MALFUTURE_NO_CAMPAIGN__': command === 'build' && !CAMPAIGN_ENABLED,
     },
-    worker: { rolldownOptions: { treeshake: withoutCampaign } },
     build: {
       target: 'es2025',
       outDir: 'dist',
@@ -438,7 +368,6 @@ export default defineConfig(({ command }) => {
       // One request per language. Loading ten independent JSON chunks made a
       // single interrupted request drop the entire locale on a cold start.
       rolldownOptions: {
-        treeshake: withoutCampaign,
         output: {
           codeSplitting: {
             groups: SUPPORTED_LOCALES.map((locale) => ({
@@ -450,7 +379,6 @@ export default defineConfig(({ command }) => {
       },
     },
     plugins: [
-      ...(!CAMPAIGN_ENABLED && command === 'build' ? [skirmishBundle()] : []),
       pruneNonBundledLocales(bundleLocale),
       copyStaticRuntimeAssets(buildId, bundleLocale, desktop),
       loadPagePatiently(buildId),

@@ -669,9 +669,7 @@ async function mountGame(app: GameApp) {
   const modelsUploaded = (async () => {
     const built =
       (await modelsBuilt()) ??
-      (globalThis.__MALFUTURE_NO_CAMPAIGN__
-        ? await binaryModels()
-        : (await loadBuilders()).buildCpuModels({ campaign: false }));
+      (import.meta.env.PROD ? await binaryModels() : (await loadBuilders()).buildCpuModels({ campaign: false }));
     return uploadModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, built);
   })();
 
@@ -1881,8 +1879,7 @@ async function mountGame(app: GameApp) {
   if (app.disposed) return;
   await storageReady;
   if (app.disposed) return;
-  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__)
-    await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
+  await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
   await nextFrame();
   if (app.disposed) return;
@@ -1895,7 +1892,7 @@ async function mountGame(app: GameApp) {
   if (app.disposed) return;
   let builders: Awaited<ReturnType<typeof loadBuilders>> | undefined;
   const loadCampaignModels = async () => {
-    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__) builders ??= await loadBuilders();
+    builders ??= await loadBuilders();
   };
 
   bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
@@ -1916,22 +1913,18 @@ async function mountGame(app: GameApp) {
         live.dialogsRef?.setHdrStatus?.(live.renderer?.getHdrStatus?.());
       },
       liveSignageEnabled: live.settings.liveSignageEnabled,
-      campaignScenery: globalThis.__MALFUTURE_NO_CAMPAIGN__
-        ? undefined
-        : () => {
-            const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
-            packModelsWhenIdle(scenery);
-            return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
-          },
+      campaignScenery: () => {
+        const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
+        packModelsWhenIdle(scenery);
+        return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
+      },
     },
     programs
   );
   app.own(() => live.renderer?.dispose());
   if (app.disposed) return;
-  const campaignFilm = globalThis.__MALFUTURE_NO_CAMPAIGN__
-    ? null
-    : installCampaignFilm(live.renderer, gameCanvas, loadCampaignModels);
-  if (campaignFilm) app.own(() => campaignFilm.dispose());
+  const campaignFilm = installCampaignFilm(live.renderer, gameCanvas, loadCampaignModels);
+  app.own(() => campaignFilm.dispose());
   applySettings();
 
   let ensureFrameLoop: () => void = () => {};
@@ -3678,67 +3671,64 @@ async function mountGame(app: GameApp) {
     await live.dialogs.frontMenu.openCampaign(undefined, commandId);
   };
 
-  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__) {
-    live.campaignSession = createCampaignSessionController({
-      storageManager: storage,
-      closeFrontMenu: () => {
-        live.dialogs.frontMenu.closeCampaign({ restoreFocus: false });
-        live.dialogs.closeAll();
-        live.dialogs.hasActiveMatch = true;
-      },
-      openCampaignDesk: showCampaignDesk,
-      setPaused: (paused: boolean) => {
-        setPaused(paused);
-      },
-      setSkirmishMusicSuppressed: (suppressed: boolean) => {
-        music.setSuppressed(suppressed);
-      },
-      setHorizonState: (horizonState) => {
-        if (live.sim) {
-          (live.sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
-        }
-      },
-      getAudioSettings: campaignVolumeSettings,
-      startPentadSkirmish: (command, difficulty) =>
-        deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
-      loadCampaignModels,
-      startCampaignMatch: (payload) => {
-        unlockAudio();
-        startSkirmish({
-          mapId: payload.map.campaign.spec.id,
-          campaignMap: payload.map,
-          campaignScenario: payload.scenarioDef,
-          playerFaction: payload.request.commandId,
-          aiFaction: payload.aiFaction,
-          difficulty: payload.aiDifficulty,
-          seed: payload.seed,
-          localTeam: 0,
-          startPaused: payload.startPaused,
-          enableAI: payload.enableAI,
-          matchIntroMode: 'never',
-          resetCameraAtStart: true,
-        });
-        return live.sim;
-      },
-      getSim: () => live.sim,
-      focusLocation: (x, z) => camera.jumpTo(x, z),
-      getControls: () => ({
-        selectedIds: uiState.selectedIds,
-        cameraX: camera.targetX,
-        cameraZ: camera.targetZ,
-        height: camera.height,
-        groupCount: live.input?.groups.size ?? 0,
-        placing: uiState.mode === 'place',
-        placement: uiState.placement.active ? uiState.placement : null,
-        paused: uiState.paused,
-      }),
-      isReducedMotion: () => normalizeReducedMotionMode(live.settings.reducedMotion) === 'on',
-      isSoundCaptionsEnabled: () => Boolean(live.settings.soundCaptionsEnabled),
-      onSoundCaptionsChange: (enabled: boolean) => {
-        applySettings({ soundCaptionsEnabled: enabled });
-      },
-    });
-  }
+  live.campaignSession = createCampaignSessionController({
+    storageManager: storage,
+    closeFrontMenu: () => {
+      live.dialogs.frontMenu.closeCampaign({ restoreFocus: false });
+      live.dialogs.closeAll();
+      live.dialogs.hasActiveMatch = true;
+    },
+    openCampaignDesk: showCampaignDesk,
+    setPaused: (paused: boolean) => {
+      setPaused(paused);
+    },
+    setSkirmishMusicSuppressed: (suppressed: boolean) => {
+      music.setSuppressed(suppressed);
+    },
+    setHorizonState: (horizonState) => {
+      if (live.sim) {
+        (live.sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
+      }
+    },
+    getAudioSettings: campaignVolumeSettings,
+    startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
+    loadCampaignModels,
+    startCampaignMatch: (payload) => {
+      unlockAudio();
+      startSkirmish({
+        mapId: payload.map.campaign.spec.id,
+        campaignMap: payload.map,
+        campaignScenario: payload.scenarioDef,
+        playerFaction: payload.request.commandId,
+        aiFaction: payload.aiFaction,
+        difficulty: payload.aiDifficulty,
+        seed: payload.seed,
+        localTeam: 0,
+        startPaused: payload.startPaused,
+        enableAI: payload.enableAI,
+        matchIntroMode: 'never',
+        resetCameraAtStart: true,
+      });
+      return live.sim;
+    },
+    getSim: () => live.sim,
+    focusLocation: (x, z) => camera.jumpTo(x, z),
+    getControls: () => ({
+      selectedIds: uiState.selectedIds,
+      cameraX: camera.targetX,
+      cameraZ: camera.targetZ,
+      height: camera.height,
+      groupCount: live.input?.groups.size ?? 0,
+      placing: uiState.mode === 'place',
+      placement: uiState.placement.active ? uiState.placement : null,
+      paused: uiState.paused,
+    }),
+    isReducedMotion: () => normalizeReducedMotionMode(live.settings.reducedMotion) === 'on',
+    isSoundCaptionsEnabled: () => Boolean(live.settings.soundCaptionsEnabled),
+    onSoundCaptionsChange: (enabled: boolean) => {
+      applySettings({ soundCaptionsEnabled: enabled });
+    },
+  });
 
   live.dialogs = new DialogsController({
     onDeploy: handleDeployMatch,

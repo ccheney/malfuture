@@ -74,7 +74,6 @@ import { bindSettingsTabs } from '../settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from '../frontViewHost.js';
 import { FrontMenuController } from '../frontMenu.js';
 import { legendBadge } from '../legendHud.js';
-import { CAMPAIGN_ENABLED } from '../campaignAvailability.js';
 import { type CampaignLaunchRequest, type CampaignProfileStorageLike } from '../frontCampaign.js';
 import { FrontMultiplayerController } from '../frontMultiplayer.js';
 import { FrontRoomController } from '../frontRoom.js';
@@ -192,7 +191,6 @@ export class DialogsController {
   onGuidedSkirmish: (config: unknown) => void;
   onLaunchCampaign: (request: CampaignLaunchRequest) => void | Promise<void>;
   campaignStorage: CampaignProfileStorageLike | null;
-  readonly campaignEnabled: boolean;
   onPauseChange: (paused: boolean) => void;
   onReplay: (config?: unknown) => void;
   onNewSeedRematch: (config?: unknown) => void;
@@ -593,7 +591,6 @@ export class DialogsController {
     onGuidedSkirmish,
     onLaunchCampaign,
     campaignStorage,
-    campaignEnabled = CAMPAIGN_ENABLED,
     onPauseChange,
     onReplay,
     onNewSeedRematch,
@@ -654,7 +651,6 @@ export class DialogsController {
     this.onGuidedSkirmish = onGuidedSkirmish || deployHandler;
     this.onLaunchCampaign = onLaunchCampaign || (() => {});
     this.campaignStorage = campaignStorage ?? null;
-    this.campaignEnabled = campaignEnabled;
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
@@ -868,7 +864,6 @@ export class DialogsController {
         return this.onLaunchCampaign(request);
       },
       campaignStorage: this.campaignStorage,
-      campaignEnabled: this.campaignEnabled,
       getBriefContext: (mode) => this._buildFrontBriefContext(mode),
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
     });
@@ -3940,12 +3935,7 @@ export class DialogsController {
       this._chooseSoloFaction(index, faction)
     );
     if (index !== 0 || this._getLobbyGameMode() !== 'skirmish') return;
-    const faction = this.lobbyState.slots[index]?.faction;
-    const legends = this.campaignStorage?.legends;
-    // A locked Legend names the campaign as the way to it, so it waits for the campaign.
-    if (this.campaignEnabled || (faction && Object.hasOwn(legends ?? {}, faction))) {
-      legendBadge(this.lobbyFactionBrief, faction, legends);
-    }
+    legendBadge(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, this.campaignStorage?.legends);
   }
 
   _renderSummaryPill() {

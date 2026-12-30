@@ -639,7 +639,6 @@ export function frame(bindings: GameBindings, now: number): void {
       (!netSession.isOnline() || netSession.isHost())
     );
     const front = currentFront();
-    // Builds without the campaign have no next district: asking for one there throws, so ask behind the front only
     const nextDistrict = front && nextOrbitalMap(endgameMapId);
     const endgamePayload = {
       ...(front && nextDistrict
@@ -890,7 +889,7 @@ export function frame(bindings: GameBindings, now: number): void {
     live:
       netSession.isOnline() ||
       Boolean(live.activeSeekToken) ||
-      Boolean(campaignFilm?.showing) ||
+      campaignFilm.showing ||
       (import.meta.env.DEV && live.devReviewActive),
     animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(live.renderer?.catchingUp),
     view: camera.viewProj,
@@ -1021,7 +1020,7 @@ export function frame(bindings: GameBindings, now: number): void {
     // Drawn once for each new match, so the minimap is ready when the stage lifts.
     const drawMaps = drawFrame && (!covered || live.coveredSim !== live.sim);
     live.coveredSim = covered ? live.sim : null;
-    if (drawFrame && !live.activeSeekToken && !campaignFilm?.render()) {
+    if (drawFrame && !live.activeSeekToken && !campaignFilm.render()) {
       // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
       if (!live.dialogs?.lobbyStage?.covering) {
         live.renderer?.render(

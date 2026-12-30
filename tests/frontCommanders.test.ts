@@ -5,7 +5,6 @@ import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getTeamColor } from '../src/assets/palette.js';
 import { DialogsController } from '../src/ui/dialogs.js';
-import type { LegendRoster } from '../src/game/legendRoster.js';
 import type { CampaignProfileStorageLike } from '../src/ui/frontCampaign.js';
 import { formatCommanderRosterLine, getMapSupportedPlayerCounts } from '../src/ui/frontCommanders.js';
 import {
@@ -144,23 +143,20 @@ describe('Front Commanders column & Monolith/Nomadic 2P-6P (#283)', () => {
     assert.equal(getMapSupportedPlayerCounts('rustbasin', 'skirmish', false), null);
   });
 
-  test('The faction brief names a Legend only when players can have one', () => {
+  test('The faction brief shows both locked and earned campaign Legends', () => {
     const dom = installCommandersHarness();
     try {
-      const badges = (campaignEnabled: boolean, legends: LegendRoster = {}) => {
-        const dialogs = new DialogsController({ campaignEnabled });
-        dialogs.campaignStorage = { legends } as CampaignProfileStorageLike;
-        dialogs._selectMapCategory('6');
-        const brief = dom.get('lobby-faction-brief');
-        return ['chitin', 'glassbone'].map((faction) => {
-          brief.querySelector(`[data-faction="${faction}"]`)?.click();
-          assert.equal(dialogs.lobbyState.slots[0].faction, faction);
-          return brief.querySelectorAll('.legend-badge').length;
-        });
-      };
-      assert.deepEqual(badges(false), [0, 0]);
-      assert.deepEqual(badges(false, { glassbone: 'first' }), [0, 1]);
-      assert.deepEqual(badges(true), [1, 1]);
+      const dialogs = new DialogsController();
+      dialogs.campaignStorage = { legends: { glassbone: 'first' } } as CampaignProfileStorageLike;
+      dialogs._selectMapCategory('6');
+      const brief = dom.get('lobby-faction-brief');
+      for (const faction of ['chitin', 'glassbone']) {
+        brief.querySelector(`[data-faction="${faction}"]`)?.click();
+        assert.equal(dialogs.lobbyState.slots[0].faction, faction);
+        const badge = brief.querySelector('.legend-badge');
+        assert.ok(badge);
+        assert.equal(badge.classList.contains('locked'), faction === 'chitin');
+      }
     } finally {
       dom.restore();
     }

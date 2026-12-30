@@ -620,7 +620,6 @@ describe('Issue #401: Ironbloom First Shift end-to-end rehearsal', () => {
       // 1. Main Menu -> Campaign Command Desk purely via keyboard
       const noop = () => {};
       menu = new FrontMenuController({
-        campaignEnabled: true,
         campaignStorage: storage,
         onLaunchCampaign: (req) => {
           launched.push(req);

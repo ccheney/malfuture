@@ -101,7 +101,7 @@ Production build with an empty browser cache, median of seven visits per version
 
 The last connection is a server on the same machine, which is close to what a returning player gets from the cache.
 
-Three workers start from the page's head, before the main script has arrived: one builds the models, one generates the opening map and one draws the fixed textures. The page and the map workers share one file of map code, so that split costs no extra download. The main script shrank from 9.3 to 5.2 MB, or from 2.9 to 1.6 MB compressed. It no longer carries the model builders, the scenery tables' source, the agent interface or the campaign. The campaign is closed to players, and a build includes it again once `CAMPAIGN_ENABLED` is true.
+Three workers start from the page's head, before the main script has arrived: one builds the models, one generates the opening map and one draws the fixed textures. The page and the map workers share one file of map code, so that split costs no extra download. The main script shrank from 9.3 to 5.2 MB, or from 2.9 to 1.6 MB compressed. Those measurements predate the campaign’s return to the main menu. The page loads the campaign scenery and film renderer on demand.
 
 A match plays behind the lobby, out of sight. It now waits until the start button is on screen. If the player presses at once, the splash stays up until that match is ready, so the battlefield never shows. If a worker is blocked or its file is missing, the page does the work itself.
 
@@ -153,7 +153,7 @@ Building those models when the page loads fell from 662–700 ms to 572–583 ms
 | 55 | Start the model worker from the page's head | Ready text 2,700 → 2,482 ms |
 | 57 | Fetch a language's two files together | Ready text in German 2,583 → 2,537 ms |
 | 58 | Take the model builders out of the main script | Ready text 2,487 → 2,366 ms, 316 kB less |
-| 59 | Leave the closed campaign out of builds | Ready text 2,361 → 2,123 ms, 553 kB less |
+| 59 | Temporarily omit the campaign from builds (since reversed) | Ready text 2,361 → 2,123 ms, 553 kB less |
 | 60 | Write the scenery tables out as plain data | Ready text 2,121 → 2,070 ms, 125 kB less |
 | 61 | Generate the opening map in a worker that shares the page's code file | Ready text 2,080 → 2,035 ms |
 | 62 | Start the texture worker from the page's head too | Ready text 2,045 → 1,874 ms |

@@ -1301,7 +1301,6 @@ export interface DialogsControllerOptions {
   onGuidedSkirmish?: (config: unknown) => void;
   onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
   campaignStorage?: CampaignProfileStorageLike | null;
-  campaignEnabled?: boolean;
   onPauseChange?: (paused: boolean) => void;
   onReplay?: (config?: unknown) => void;
   onNewSeedRematch?: (config?: unknown) => void;
