@@ -1994,7 +1994,8 @@ export const entityPassMethods = {
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
     time: number,
-    uiState: RenderUiStateLike | null = null
+    uiState: RenderUiStateLike | null = null,
+    alpha = 1
   ): void {
     const gl = this.gl;
     if (!this.gbuffer) return;
@@ -2026,7 +2027,7 @@ export const entityPassMethods = {
     // 3 & 4. Hardware-Instanced Props, Ambients, Debris & Vitrix Crystals
     this._drawInstancedGBuffer(camera, time);
 
-    this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, uiState, stats: this._stats });
+    this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, alpha, uiState, stats: this._stats });
     this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
 
     gl.bindVertexArray(null);

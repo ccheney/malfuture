@@ -57,6 +57,8 @@ import {
 } from '../game/fogMemory.js';
 import { uploadMesh } from './gl.js';
 import * as SubRender from './render/subRendererCommon.js';
+import { MaglevPose } from './render/maglevPose.js';
+import { visibleHitFlash } from './render/hitFlash.js';
 import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
 import { resolveBridgeGeometry } from '../game/map/bridgeGeometry.js';
 import type { CatenaryLink, TrackMarkerPost } from '../game/map/constants.js';
@@ -464,6 +466,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
   private _coveredLeakIds: Set<string | number>;
   private _coveredLeakCoords: Array<{ x: number; z: number }>;
   private _focusScratch: { hovered: boolean; selected: boolean };
+  private readonly _trainPose = new MaglevPose();
   private _maglevTrackCache: {
     key: string;
     model: NormalizedExpansionModel;
@@ -1290,35 +1293,27 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     const train = sim?.worldMechanics?.maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
-    if (train && sim?.worldMechanics?.maglev?.active !== false) {
-      const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
-      const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
+    if (train && sim?.worldMechanics?.maglev?.active !== false && this._isVisible(sim, train.x, train.z)) {
+      const { lead, cars } = this._trainPose.sample(train, sim?.worldMechanics?.maglev?.spline, alpha);
+      const { x: tx, z: tz, yaw } = lead;
       const derailed = Boolean(train.derailed || train.state === 'derailed');
       if (inBounds(tx, tz, 16.0) && this._isVisible(sim, tx, tz)) {
-        const baseTrainY = this._sampleHeight(sim, tx, tz) + (derailed ? 0.15 : 1.08);
-        const ty = Math.max(train.y ?? 0, computeMaglevBridgeClearanceY(sim, tx, tz, baseTrainY));
-        const yaw = train.yaw ?? 0;
+        const ty = computeMaglevBridgeClearanceY(sim, tx, tz, this._sampleHeight(sim, tx, tz) + 1.08);
         const derailedRoll = derailed ? 0.28 : 0;
         pushMesh('maglev_train', tx, ty, tz, {
           yaw,
           rz: derailedRoll,
           scale: 1.16,
           emissiveBoost: derailed ? 0.35 : 1.45,
-          hitFlash: train.hitFlash || 0,
+          hitFlash: visibleHitFlash(train, train.hitFlash || 0, time, isRenderReducedMotion(this.renderer)),
         });
 
-        const fx = Math.sin(yaw);
-        const fz = Math.cos(yaw);
-        const cars = Array.isArray(train.cars) && train.cars.length > 0 ? train.cars : null;
         const carModel = this.models.maglev_car ? 'maglev_car' : 'maglev_train';
-        for (let cIdx = 0; cIdx < 2; cIdx++) {
-          const car = cars?.[cIdx];
-          const cx = car ? car.x : tx - fx * ((cIdx + 1) * 4.7);
-          const cz = car ? car.z : tz - fz * ((cIdx + 1) * 4.7);
-          if (!this._isVisible(sim, cx, cz)) continue;
-          const baseCarY = this._sampleHeight(sim, cx, cz) + (derailed ? 0.15 : 1.04);
-          const cy = computeMaglevBridgeClearanceY(sim, cx, cz, baseCarY);
-          const cYaw = car ? car.yaw : yaw;
+        for (let cIdx = 0; cIdx < cars.length; cIdx++) {
+          const { x: cx, z: cz, yaw: cYaw } = cars[cIdx];
+          const current = train.cars?.[cIdx];
+          if (!this._isVisible(sim, cx, cz) || (current && !this._isVisible(sim, current.x, current.z))) continue;
+          const cy = computeMaglevBridgeClearanceY(sim, cx, cz, this._sampleHeight(sim, cx, cz) + 1.04);
           pushMesh(carModel, cx, cy, cz, {
             yaw: cYaw,
             rz: derailedRoll * (cIdx % 2 === 0 ? -0.7 : 0.8),
@@ -2179,26 +2174,17 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     const train = sim?.worldMechanics?.maglev?.train || sim?.worldMechanics?.train || sim?.maglevTrain || null;
-    if (
-      train &&
-      sim?.worldMechanics?.maglev?.active !== false &&
-      inBounds(train.x ?? 0, train.z ?? 0) &&
-      this._isVisible(sim, train.x ?? 0, train.z ?? 0)
-    ) {
-      const tx = lerp(train.prevX ?? train.x ?? 0, train.x ?? 0, alpha);
-      const tz = lerp(train.prevZ ?? train.z ?? 0, train.z ?? 0, alpha);
-      const ty = Math.max(
-        train.y ?? 0,
-        computeMaglevBridgeClearanceY(sim, tx, tz, this._sampleHeight(sim, tx, tz) + 1.08)
-      );
-      const yaw = train.yaw ?? 0;
+    if (train && sim?.worldMechanics?.maglev?.active !== false && this._isVisible(sim, train.x, train.z)) {
+      const { lead, cars } = this._trainPose.sample(train, magSpline, alpha);
+      const { x: tx, z: tz, yaw } = lead;
+      const ty = computeMaglevBridgeClearanceY(sim, tx, tz, this._sampleHeight(sim, tx, tz) + 1.08);
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
       const px = -fz;
       const pz = fx;
       const derailed = Boolean(train.derailed || train.state === 'derailed');
       const docked = train.state === 'docked';
-      if (!derailed) {
+      if (!derailed && inBounds(tx, tz) && this._isVisible(sim, tx, tz)) {
         const fxPal = getPalette().fx;
         // Magnetic hover plasma underglow along lead locomotive + 2 articulated coaches (soft feathered ribbons)
         const pulseCol = docked ? fxPal.selectGreen : PALETTE.vitrix.voltaicMid;
@@ -2216,10 +2202,10 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           0,
           6.0
         );
-        const cars = Array.isArray(train.cars) ? train.cars : [];
         for (let cIdx = 0; cIdx < cars.length; cIdx++) {
           const car = cars[cIdx];
-          if (!this._isVisible(sim, car.x, car.z)) continue;
+          const current = train.cars?.[cIdx];
+          if (!this._isVisible(sim, car.x, car.z) || (current && !this._isVisible(sim, current.x, current.z))) continue;
           const cy = computeMaglevBridgeClearanceY(sim, car.x, car.z, this._sampleHeight(sim, car.x, car.z) + 1.06);
           const cfx = Math.sin(car.yaw);
           const cfz = Math.cos(car.yaw);

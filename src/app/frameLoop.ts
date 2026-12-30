@@ -963,7 +963,12 @@ export function frame(bindings: GameBindings, now: number): void {
     // The canvas has no border or padding. Match clientWidth's integer
     // CSS pixels without forcing layout between the render passes.
     renderUiStateObj.canvasCssWidth = Math.round(live.cachedCanvasCssW);
-    const alpha = uiState.paused || aftermath ? 1 : clamp(live.accumulator / SIM_DT, 0, 1);
+    // Replay ticks have their own accumulator, including during slow playback.
+    const playback = replayManager.playback;
+    const alpha =
+      uiState.paused || aftermath || playback?.paused || playback?.ended
+        ? 1
+        : clamp(playback ? playback.accumulator / playback.stepDt : live.accumulator / SIM_DT, 0, 1);
 
     let hasBreakingEvent = false;
     if (tickChanged) {

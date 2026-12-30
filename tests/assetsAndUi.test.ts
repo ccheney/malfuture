@@ -1821,13 +1821,18 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
   assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
 
-  // 2. _drawShadowPass & _drawGBufferPass must enable depthMask(true) BEFORE clearing depth
+  // 2. Both passes must enable depth writes and forward the same interpolation fraction.
+  // Whichever pass collects the train first also determines its position in the other pass.
+  const fractions: number[] = [];
+  const trackFrame = (_sim: unknown, ctx: { alpha: number }) => fractions.push(ctx.alpha);
+  const expansionRenderer = { renderShadow: trackFrame, renderGBuffer: trackFrame };
   depthMaskState = false;
   events.length = 0;
   lightingMethods._drawShadowPass.call(
     asRendererCtx({
       gl: mockGl,
       shadowFbo: {},
+      expansionRenderer,
       programs: { shadowDepth: { _uniforms: { uLightViewProj: 1 } } },
       _lightViewProj: new Float32Array(16),
       _propBatches: [],
@@ -1835,7 +1840,8 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
     }),
     [],
     asRenderSim({}),
-    0
+    0,
+    0.375
   );
   assert.ok(events.includes('clear:mask=true'), '_drawShadowPass must enable depthMask(true) before clear');
 
@@ -1845,6 +1851,7 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
     asRendererCtx({
       gl: mockGl,
       gbuffer: { fbo: {}, width: 1280, height: 720 },
+      expansionRenderer,
       _drawTerrainGBuffer() {},
       _drawEntitiesGBuffer() {},
       _drawInstancedGBuffer() {},
@@ -1852,8 +1859,12 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
     [],
     asRenderSim({}),
     {} as Parameters<typeof entityPassMethods._drawGBufferPass>[2],
-    0
+    0,
+    null,
+    0.375
   );
+  assert.deepEqual(fractions, [0.375, 0.375]);
+  fractions.length = 0;
   assert.ok(
     events.includes('clearDepthBuf:mask=true'),
     '_drawGBufferPass must enable depthMask(true) before clearing depth'
@@ -1920,10 +1931,14 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
     _updateLightMatrix() {
       updateLightCalls++;
     },
-    _drawShadowPass() {
+    _drawShadowPass(...args: Parameters<typeof lightingMethods._drawShadowPass>) {
       drawShadowCalls++;
+      fractions.push(args[3] ?? 1);
     },
-    _drawGBufferPass() {},
+    _drawGBufferPass(...args: Parameters<typeof entityPassMethods._drawGBufferPass>) {
+      fractions.push(args[5] ?? 1);
+    },
+    expansionRenderer: { renderFx: trackFrame },
     _drawSignagePass() {},
     _drawCompositePass() {},
     _drawUnitZoomOutlines() {},
@@ -1933,12 +1948,14 @@ test('Shadow cadence & GL depthMask regressions: outlines restore depthMask, pas
 
   const renderCam = simCam as unknown as Parameters<typeof fakeRenderer.render>[1];
   // Frame 1: dirty -> updates matrix & renders shadow
-  fakeRenderer.render(asRenderSim({}), renderCam, null, 0.016, 1);
+  fakeRenderer.render(asRenderSim({}), renderCam, null, 0.016, 0.375);
+  assert.deepEqual(fractions, [0.375, 0.375, 0.375]);
   assert.equal(updateLightCalls, 1);
   assert.equal(drawShadowCalls, 1);
 
   // Frame 2: stationary camera -> skipped shadow pass does NOT desync _lightViewProj
-  fakeRenderer.render(asRenderSim({}), renderCam, null, 0.032, 1);
+  fakeRenderer.render(asRenderSim({}), renderCam, null, 0.032, 0.75);
+  assert.deepEqual(fractions.slice(3), [0.75, 0.75]);
   assert.equal(updateLightCalls, 1, '_updateLightMatrix must stay locked when shadow pass is skipped');
   assert.equal(drawShadowCalls, 1);
 

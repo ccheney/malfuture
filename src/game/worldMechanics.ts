@@ -1767,6 +1767,9 @@ export class WorldMechanics {
       }
     }
 
+    // Settled wrecks must not repeat their last movement on every interpolation cycle.
+    train.prevX = train.x;
+    train.prevZ = train.z;
     if (train.state === 'derailed') {
       train.derailTimer -= dt;
       if (train.derailTimer <= 0) {
@@ -1785,8 +1788,6 @@ export class WorldMechanics {
     const spline = this.maglev.spline;
     if (!spline || spline.totalLen <= 0) return;
 
-    train.prevX = train.x;
-    train.prevZ = train.z;
     const totalLen = spline.totalLen;
     let arcDist = (((Number.isFinite(train.arcDist) ? (train.arcDist as number) : 0) % totalLen) + totalLen) % totalLen;
 

@@ -1594,8 +1594,8 @@ export class ComicRenderer {
     this._timeOfficeClock?.update();
     updateGroundCover(this, drawList, uiState, sim?.terrainVersion, camera);
     this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
-    if (drawShadows) this._drawShadowPass(drawList, sim, time);
-    this._drawGBufferPass(drawList, sim, camera, time, uiState);
+    if (drawShadows) this._drawShadowPass(drawList, sim, time, alpha);
+    this._drawGBufferPass(drawList, sim, camera, time, uiState, alpha);
     drawLivingSurfacePass(this, sim, camera, time, this.horizonStateOverride);
     this._drawSignagePass(sim, camera, time, camBounds);
     this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);

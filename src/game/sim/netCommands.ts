@@ -25,6 +25,7 @@ import {
 } from '../types.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
+import { setGuestTrainInterval } from './netMaglev.js';
 import { packAirlift } from './airlift.js';
 import { inDropshipRange, readyToLoad } from './airliftRules.js';
 import { advanceProjectileTrajectory } from './weaponsAndProjectiles.js';
@@ -2480,6 +2481,7 @@ export const netCommandsMethods = {
     let bufferFrac = 1;
     let oldestSeq = 0;
     let hasJitterPair = false;
+    const train = this.worldMechanics?.maglev?.train;
 
     if (Array.isArray(snapshotBuffer) && snapshotBuffer.length >= 2) {
       const oldest = snapshotBuffer[0];
@@ -2522,6 +2524,14 @@ export const netCommandsMethods = {
       idx0 = getSnapshotIndex(s0.snap);
       idx1 = getSnapshotIndex(s1.snap);
       hasJitterPair = true;
+      if (train) {
+        setGuestTrainInterval(
+          train,
+          s0.snap.worldMechanics?.maglevTrain,
+          s1.snap.worldMechanics?.maglevTrain,
+          bufferFrac
+        );
+      }
     } else if (interpState.hasTargetTime) {
       const diff = interpState.targetTime - this.time;
       if (Math.abs(diff) > 0.5) {
@@ -2530,6 +2540,8 @@ export const netCommandsMethods = {
         this.time = Math.min(interpState.targetTime, this.time + stepDt);
       }
     }
+
+    if (train && !hasJitterPair) setGuestTrainInterval(train, null, null, 1);
 
     // Playout already interpolated the two samples. Decay only isolated corrections.
     const alpha = hasJitterPair ? 1 : Math.min(1.0, stepDt * 14.0);

@@ -1616,7 +1616,8 @@ export const lightingMethods = {
     this: RendererContext,
     drawList: RenderableItem[],
     sim: RenderSimulationLike | null | undefined,
-    time: number
+    time: number,
+    alpha = 1
   ): void {
     const gl = this.gl;
     const prog = this.programs.shadowDepth;
@@ -1703,6 +1704,7 @@ export const lightingMethods = {
       this.expansionRenderer?.renderShadow?.(sim, {
         sim,
         time,
+        alpha,
         stats: this._stats,
         lightViewProj: this._lightViewProj,
         bounds: this._shadowCullBounds,
