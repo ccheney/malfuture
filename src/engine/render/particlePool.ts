@@ -25,6 +25,7 @@ import {
 } from './programsAndBuffers.js';
 
 interface SmokeEmitterItem {
+  id?: number;
   x?: number;
   y?: number;
   z?: number;
@@ -130,12 +131,14 @@ function emitRuinSmokeWisps(
   for (let i = 0; i < list.length && emitted < maxPerPass; i++) {
     const item = list[i];
     if (!item || simTime >= (item.smokeUntil ?? 0)) continue;
-    const wx = item.x ?? 0;
-    const wz = item.z ?? 0;
+    const load = list === sim?.wreckage && item.id != null ? ctx._towLoads?.get(item.id) : undefined;
+    if (load && !ctx._isWorldVisible(sim, item.x ?? 0, item.z ?? 0)) continue;
+    const wx = load?.x ?? item.x ?? 0;
+    const wz = load?.z ?? item.z ?? 0;
     if (bounds && (wx < bounds.minX || wx > bounds.maxX || wz < bounds.minZ || wz > bounds.maxZ)) continue;
     if (!ctx._isWorldVisible(sim, wx, wz)) continue;
     if (ctx._randP() > 0.38) continue;
-    const wy = (item.y !== undefined ? item.y : ctx.sampleTerrainHeight(wx, wz)) + yOff;
+    const wy = (load?.y ?? item.y ?? ctx.sampleTerrainHeight(wx, wz)) + yOff;
     const maxLife = ctx._randRange(1.5, 2.3);
     ctx._emitPooledParticle(
       'smoke',

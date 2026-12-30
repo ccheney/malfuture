@@ -17,6 +17,7 @@ import {
 import { STATUS } from './unitStatus.js';
 import { isEntitySelected, pushSelectionRing, selectionColor } from './selectionMark.js';
 import { drawPlacementRange, drawWeaponRanges, type RangeSource } from './weaponRange.js';
+import { renderX, renderZ } from './motion.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
 import { isRenderReducedMotion } from './postProcess.js';
@@ -394,10 +395,8 @@ export const placementOverlayMethods = {
     for (let i = 0; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
-      const uXVal = numVal(u.x, 0);
-      const uZVal = numVal(u.z, 0);
-      const ux = lerp(numVal(u.prevX, uXVal), uXVal, alpha);
-      const uz = lerp(numVal(u.prevZ, uZVal), uZVal, alpha);
+      const ux = renderX(u, alpha);
+      const uz = renderZ(u, alpha);
       const isSelected = isEntitySelected(u, selectedSet);
       if (!isSelected && (ux < fxMinX || ux > fxMaxX || uz < fxMinZ || uz > fxMaxZ)) continue;
       const uTeam = numVal(u.team, 0);
@@ -406,6 +405,7 @@ export const placementOverlayMethods = {
         isFriendly ||
         this.ignoreFog ||
         (this._isWorldVisible(sim, ux, uz) &&
+          this._isWorldVisible(sim, u.x ?? ux, u.z ?? uz) &&
           !isEnemyUnitConcealedToViewer(
             u as unknown as VisibilityUnitLike,
             sim as unknown as VisibilitySimLike,

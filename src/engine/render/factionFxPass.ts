@@ -22,6 +22,8 @@
  *  - Zero per-frame heap allocations in hot render loops (module-level scratch maps & tuples).
  */
 
+import { visibleBridgeSurface } from './bridgeSurface.js';
+import { renderX, renderZ, renderGroundY } from './motion.js';
 import { emitStatusVeils, STATUS } from './unitStatus.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
@@ -331,7 +333,11 @@ function isUnitVisibleToViewer(
   if (ignoreFog || viewerTeam < 0) return true;
   const uTeam = numVal(u.team, -1);
   if (isFriendlyTeamToViewer(sim, renderer, viewerTeam, uTeam)) return true;
-  if (!isPointVisibleToViewer(renderer, sim, ux, uz, false)) return false;
+  if (
+    !isPointVisibleToViewer(renderer, sim, ux, uz, false) ||
+    !isPointVisibleToViewer(renderer, sim, u.x ?? ux, u.z ?? uz, false)
+  )
+    return false;
   if (
     isEnemyUnitConcealedToViewer(
       u as unknown as VisibilityUnitLike,
@@ -552,11 +558,6 @@ export function getFactionUnitAlpha(
   }
 
   return 1.0;
-}
-
-function interpCoord(prev: unknown, cur: unknown, alpha: number): number {
-  const c = numVal(cur, 0);
-  return lerp(numVal(prev, c), c, alpha);
 }
 
 function emitPersonalAegisShield(
@@ -1166,13 +1167,14 @@ function emitUnitMechanicsFx(
 ): void {
   const units = sim.units;
   if (!units || units.length === 0) return;
+  const bridge = visibleBridgeSurface(sim as unknown as RenderSimulationLike, ignoreFog);
 
   for (let i = 0; i < units.length; i++) {
     const u = units[i] as FactionFxUnitLike | undefined;
     if (!u || !isLiveEntity(u)) continue;
 
-    const ux = interpCoord(u.prevX, u.x, alpha);
-    const uz = interpCoord(u.prevZ, u.z, alpha);
+    const ux = renderX(u, alpha);
+    const uz = renderZ(u, alpha);
     const rad = getUnitRadius(u);
     const uType = strVal(u.type);
     const faction = getEntityFaction(sim, u);
@@ -1189,7 +1191,7 @@ function emitUnitMechanicsFx(
     const groundY = sampleHeight(renderer, sim, ux, uz);
     const unitDef = UNITS[uType];
     const isFlying = Boolean(u.flying || unitDef?.flying);
-    const uy = isFlying ? groundY + numVal(u.hoverHeight, 1.4) : (optNum(u.y) ?? groundY);
+    const uy = isFlying ? groundY + numVal(u.hoverHeight, 1.4) : renderGroundY(u, ux, uz, groundY, bridge);
     const seed = numVal(u.id, i + 1) * 0.89;
     const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(time * 4.4 + seed);
 
@@ -1197,8 +1199,8 @@ function emitUnitMechanicsFx(
     if (hasActiveHarpoon) {
       const rig = _unitByIdScratch.get(harpoonedById);
       if (rig && isLiveEntity(rig)) {
-        const rx = interpCoord(rig.prevX, rig.x, alpha);
-        const rz = interpCoord(rig.prevZ, rig.z, alpha);
+        const rx = renderX(rig, alpha);
+        const rz = renderZ(rig, alpha);
         if (isUnitVisibleToViewer(renderer, sim, rig, rx, rz, viewerTeam, ignoreFog)) {
           const segInBounds =
             !bounds ||
@@ -1209,7 +1211,7 @@ function emitUnitMechanicsFx(
               Math.min(rz, uz) - 1.5 > bounds.maxZ
             );
           if (segInBounds) {
-            const ry = (optNum(rig.y) ?? sampleHeight(renderer, sim, rx, rz)) + 0.72;
+            const ry = renderGroundY(rig, rx, rz, sampleHeight(renderer, sim, rx, rz), bridge) + 0.72;
             const ty = uy + 0.58;
             // Taut orange-cyan Magnetic Harpoon tether
             renderer._pushTaperedBeam(

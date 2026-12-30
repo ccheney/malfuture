@@ -1497,7 +1497,7 @@ async function mountGame(app: GameApp) {
 
   // Pose a disaster camera takeover holds (the sim's cinematic, or Siege's camera-only Dreadnought Fall)
 
-  const _cinOpts = { gameOver: false, worldSize: WORLD_SIZE };
+  const _cinOpts = { gameOver: false, worldSize: WORLD_SIZE, alpha: 1 };
   const _cinOut: DisasterCameraTakeover = {
     mode: 'camera',
     kind: 'orbital_crash',

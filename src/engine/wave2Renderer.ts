@@ -1,8 +1,12 @@
 import { getStoryEffects } from './render/story/effects.js';
+import { SIM_DT } from '../game/config.js';
+import { updateDriveMotion, type UnitMotionState } from './render/driveMotion.js';
 import { emitTireTracks } from './render/tireTracks.js';
 import { emitCatenaries } from './render/catenaries.js';
 import { FxQuadBatch } from './render/fxInstances.js';
-import { towPosition } from '../game/sim/hulkSalvage.js';
+import { forgetPose, interpolateAngle, sampleVector, type JointPose } from './render/poseSamples.js';
+import { renderGroundY, renderHitch, renderX, renderYaw, renderZ } from './render/motion.js';
+import { visibleBridgeSurface } from './render/bridgeSurface.js';
 import { entranceYaw } from './render/siteContext.js';
 /**
  * Wave2Renderer — Wave 2 Visual Graphics & Shader Overhaul for MALFUTURE.
@@ -65,26 +69,7 @@ import {
 
 export type Wave2RgbColor = readonly [number, number, number] | number[] | Float32Array;
 
-export interface UnitMotionState {
-  lastX: number;
-  lastZ: number;
-  lastTick: number | null;
-  accumDt: number;
-  trackX: number;
-  trackZ: number;
-  vx: number;
-  vz: number;
-  prevVx?: number;
-  prevVz?: number;
-  speed: number;
-  wakeVisible?: boolean;
-  wakeMoving?: boolean;
-  yaw: number;
-  angularVel: number;
-  smoothedAccel: number;
-  accel?: number;
-  pitch: number;
-}
+export type { UnitMotionState } from './render/driveMotion.js';
 
 export interface UnitSecondaryMotion {
   barrelRecoil: number;
@@ -140,6 +125,7 @@ export interface Wave2RendererHost {
   _ambientCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   _shadowCullBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
   _frameRenderSeq?: number;
+  _towLoads?: Map<number, { x: number; y: number; z: number }>;
   _envUniforms?: { snow?: number; night?: number; ionStorm?: number; disasterReentry?: number } | null;
   sunDir?: ArrayLike<number> | Float32Array | number[] | null;
   _stats?: { drawCalls: number; triangles: number; fxVertices: number };
@@ -170,6 +156,7 @@ export interface Wave2Helpers extends Wave2RendererHost {
 }
 
 export interface Wave2PassContext {
+  alpha?: number;
   uiState?: MapObjectFocusLike | null;
   pass?: string;
   bounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null;
@@ -466,8 +453,8 @@ const ZERO_SECONDARY_MOTION: UnitSecondaryMotion = Object.freeze({
   antennaBob: 0,
 });
 
-function getBarrelRecoil(unit: any, t: number): number {
-  let recoil = Number(unit.recoil) || 0;
+function getBarrelRecoil(unit: any, t: number, joints?: JointPose): number {
+  let recoil = Number(joints?.recoil ?? unit.recoil) || 0;
   if (recoil <= 0 && Number.isFinite(unit.fireFlash) && unit.fireFlash > 0) {
     recoil = unit.fireFlash;
   }
@@ -483,15 +470,15 @@ function getBarrelRecoil(unit: any, t: number): number {
 /** Positive accel pitches nose slightly up (-rx), braking pitches nose forward (+rx). */
 function getChassisPitch(barrelRecoil: number, accel: number, motionState: UnitMotionState | null): number {
   const recoilRock = barrelRecoil * 0.045;
-  const pitch = clamp(-accel * 0.018 + recoilRock, -0.14, 0.14);
-  return motionState ? lerp(motionState.pitch || 0, pitch, 0.35) : pitch;
+  return clamp((motionState?.pitch ?? -accel * 0.018) + recoilRock, -0.14, 0.14);
 }
 
 export function getUnitSecondaryMotion(
   unit: any,
   timeSec = 0,
   motionState: UnitMotionState | null = null,
-  out: UnitSecondaryMotion | null = null
+  out: UnitSecondaryMotion | null = null,
+  joints?: JointPose
 ): UnitSecondaryMotion {
   if (!unit) {
     if (out) {
@@ -512,7 +499,7 @@ export function getUnitSecondaryMotion(
   const t = Number.isFinite(timeSec) ? timeSec : 0;
   const phase = ((Number(unit.id) || 0) * 1.37) % (Math.PI * 2);
 
-  const barrelRecoil = getBarrelRecoil(unit, t);
+  const barrelRecoil = getBarrelRecoil(unit, t, joints);
   const barrelOffsetZ = -0.44 * barrelRecoil;
   const barrelPitch = 0.085 * barrelRecoil;
 
@@ -520,7 +507,7 @@ export function getUnitSecondaryMotion(
   const yaw = Number(unit.yaw) || 0;
   const vx = motionState ? motionState.vx : Number(unit.vx) || 0;
   const vz = motionState ? motionState.vz : Number(unit.vz) || 0;
-  const speed = motionState ? motionState.speed : Math.hypot(vx, vz);
+  const speed = motionState ? motionState.driveSpeed : Math.hypot(vx, vz);
   const moving = motionState ? speed > 0.15 : Boolean(unit.moving || speed > 0.15);
   const speedNorm = clamp(speed / 6.0, 0, 1.5);
 
@@ -538,11 +525,12 @@ export function getUnitSecondaryMotion(
   const chassisPitch = getChassisPitch(barrelRecoil, accel, motionState);
 
   const angVel = motionState ? motionState.angularVel : Number(unit.angularVel) || 0;
-  const rawRoll = Number.isFinite(unit.roll) ? Number(unit.roll) : clamp(angVel * 0.09, -0.16, 0.16);
-  const chassisRoll = rawRoll + (Number(unit.windRoll) || 0);
+  const roll = joints?.roll ?? unit.roll;
+  const rawRoll = Number.isFinite(roll) ? Number(roll) : clamp(angVel * 0.09, -0.16, 0.16);
+  const chassisRoll = rawRoll + (Number(joints?.windRoll ?? unit.windRoll) || 0);
 
   const walkFreq = unit.type === 'droid' || unit.type === 'purge' ? 11.0 : 8.5;
-  const chassisBob = moving ? Math.abs(Math.sin(t * walkFreq + phase)) * 0.045 * clamp(speedNorm, 0.25, 1.0) : 0;
+  const chassisBob = moving ? Math.abs(Math.sin(t * walkFreq + phase)) * 0.045 * Math.min(speedNorm, 1.0) : 0;
 
   // Antenna whip & bob
   const whipImpulse = clamp(-accel * 0.025, -0.22, 0.22);
@@ -1515,7 +1503,7 @@ export class Wave2Renderer extends SubRendererBase<
    * Step particle emitters, persistent terrain tracks, unit secondary motion tracking,
    * and live water wakes.
    */
-  update(sim: any, timeSec = 0, dt: number | undefined = undefined): void {
+  update(sim: any, timeSec = 0, dt: number | undefined = undefined, alpha = 1): void {
     const time = Number.isFinite(timeSec) ? timeSec : (sim?.time ?? 0);
     const stepDt =
       dt !== undefined ? clamp(dt, 0, 0.05) : this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016;
@@ -1561,31 +1549,35 @@ export class Wave2Renderer extends SubRendererBase<
 
     // 1. Update unit motion states, tracks, wakes, dust & low-HP damage smoke/sparks
     const units = sim.units || [];
-    const simTick = typeof sim.tick === 'number' && Number.isFinite(sim.tick) ? sim.tick : null;
+    // Network units already follow the playout clock between snapshot arrivals.
+    const simTick =
+      sim.isNetClient && Number.isFinite(sim.time) ? sim.time / SIM_DT : Number.isFinite(sim.tick) ? sim.tick : null;
     const seenIds = this._seenUnitIds;
     seenIds.clear();
     let wakeIdx = 0;
     const wakeBounds = this.renderer?._ambientCullBounds;
     const localTeam = this._viewerTeam(sim);
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
-    const effDt = Math.max(stepDt, 0.04);
-    const accelBlend = 1 - Math.exp(-10.0 * stepDt);
-    const accelDecay = Math.exp(-5.5 * stepDt);
-    const yawBlend = 1 - Math.exp(-11.0 * stepDt);
-    const yawDecay = Math.exp(-7.0 * stepDt);
+    const bridge = visibleBridgeSurface(sim, ignoreFog);
+    const suspensionBlend = 1 - Math.exp(-12 * stepDt);
+    const steeringBlend = 1 - Math.exp(-11 * stepDt);
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!isLivingUnit(u)) continue;
 
-      const ux = u.x ?? 0;
-      const uz = u.z ?? 0;
-      const uy = u.y ?? this._sampleHeight(sim, ux, uz);
-      const yaw = u.yaw ?? 0;
+      const tickX = u.x ?? 0;
+      const tickZ = u.z ?? 0;
+      const ux = renderX(u, alpha);
+      const uz = renderZ(u, alpha);
+      const yaw = renderYaw(u, alpha);
       const isFlying = Boolean(u.flying);
+      const uy = isFlying
+        ? this._sampleHeight(sim, ux, uz) + (u.hoverHeight ?? 0)
+        : renderGroundY(u, ux, uz, this._sampleHeight(sim, ux, uz), bridge);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
       const isFriendly = this._isFriendlyTeam(sim, u.team);
-      const unitVisible = isFriendly || this._isVisible(sim, ux, uz);
+      const unitVisible = isFriendly || (this._isVisible(sim, ux, uz) && this._isVisible(sim, tickX, tickZ));
       const concealed =
         !isFriendly &&
         (isEnemyUnitConcealedToViewer(u, sim, localTeam, ignoreFog) ||
@@ -1596,18 +1588,21 @@ export class Wave2Renderer extends SubRendererBase<
         const visible = unitVisible && !concealed;
         let st = this._unitMotion.get(u.id);
         if (!st) {
+          // Start in stride when the first frame is mid-route (spawns and replay seeks).
+          const vx = visible && !sim.isNetClient && u.prevX != null ? (tickX - u.prevX) / SIM_DT : 0;
+          const vz = visible && !sim.isNetClient && u.prevZ != null ? (tickZ - u.prevZ) / SIM_DT : 0;
+          const speed = Math.hypot(vx, vz);
           st = {
-            lastX: ux,
-            lastZ: uz,
+            lastX: tickX,
+            lastZ: tickZ,
             lastTick: simTick,
             accumDt: 0,
             trackX: ux,
             trackZ: uz,
-            vx: u.vx ?? 0,
-            vz: u.vz ?? 0,
-            prevVx: u.vx ?? 0,
-            prevVz: u.vz ?? 0,
-            speed: 0,
+            vx,
+            vz,
+            speed,
+            driveSpeed: speed,
             wakeVisible: visible,
             wakeMoving: false,
             yaw,
@@ -1619,77 +1614,7 @@ export class Wave2Renderer extends SubRendererBase<
           this._unitMotion.set(u.id, st);
         }
 
-        if (!visible) {
-          st.wakeVisible = false;
-          st.wakeMoving = false;
-        }
-        if (stepDt > 0.0001) {
-          st.accumDt += stepDt;
-          let nvx = st.vx;
-          let nvz = st.vz;
-          let sampled = false;
-          if (simTick !== null) {
-            if (st.lastTick === null || simTick < st.lastTick) {
-              // Replay seek backward or initial tick anchor: reset position baseline cleanly.
-              st.lastTick = simTick;
-              st.lastX = ux;
-              st.lastZ = uz;
-              st.accumDt = 0;
-              nvx = 0;
-              nvz = 0;
-              sampled = true;
-            } else if (simTick > st.lastTick) {
-              const tickDt = (simTick - st.lastTick) * 0.05;
-              nvx = (ux - st.lastX) / tickDt;
-              nvz = (uz - st.lastZ) / tickDt;
-              st.lastTick = simTick;
-              st.lastX = ux;
-              st.lastZ = uz;
-              st.accumDt = 0;
-              sampled = true;
-            }
-          } else if (ux !== st.lastX || uz !== st.lastZ || st.accumDt >= 0.05) {
-            const deltaDt = Math.max(st.accumDt, stepDt, 0.04);
-            nvx = (ux - st.lastX) / deltaDt;
-            nvz = (uz - st.lastZ) / deltaDt;
-            st.lastX = ux;
-            st.lastZ = uz;
-            st.accumDt = 0;
-            sampled = true;
-          }
-          const nSpeed = Math.hypot(nvx, nvz);
-          // Never derive a visible wake from the last position in the shroud.
-          if (sampled) {
-            st.wakeMoving = st.wakeVisible && visible && nSpeed > 0.01;
-            st.wakeVisible = visible;
-          }
-          const dvx = nvx - st.vx;
-          const dvz = nvz - st.vz;
-          if (sampled && (Math.abs(dvx) > 1e-4 || Math.abs(dvz) > 1e-4)) {
-            const rawAccel = (dvx * Math.sin(yaw) + dvz * Math.cos(yaw)) / effDt;
-            st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), accelBlend);
-          } else {
-            st.smoothedAccel *= accelDecay;
-          }
-
-          let dYaw = (yaw - st.yaw + Math.PI) % (Math.PI * 2);
-          if (dYaw < 0) dYaw += Math.PI * 2;
-          dYaw -= Math.PI;
-          if (Math.abs(dYaw) > 1e-4) {
-            st.angularVel = lerp(st.angularVel, clamp(dYaw / effDt, -6, 6), yawBlend);
-          } else {
-            st.angularVel *= yawDecay;
-          }
-
-          st.prevVx = st.vx;
-          st.prevVz = st.vz;
-          st.accel = st.smoothedAccel;
-          st.vx = nvx;
-          st.vz = nvz;
-          st.speed = nSpeed;
-          st.yaw = yaw;
-          st.pitch = getChassisPitch(getBarrelRecoil(u, time), st.smoothedAccel, st);
-        }
+        updateDriveMotion(st, simTick, tickX, tickZ, yaw, visible, stepDt, suspensionBlend, steeringBlend);
 
         const biome = this._getBiomeAt(sim, ux, uz);
         const inAquatic = biome === BIOME_ID.WATER || biome === BIOME_ID.FORD;
@@ -1729,7 +1654,8 @@ export class Wave2Renderer extends SubRendererBase<
           } else {
             const td = Math.hypot(ux - st.trackX, uz - st.trackZ);
             if (td >= 0.56) {
-              const prevY = this._sampleHeight(sim, st.trackX, st.trackZ);
+              const terrain = this._sampleHeight(sim, st.trackX, st.trackZ);
+              const prevY = bridge?.(st.trackX, st.trackZ, terrain) ?? terrain;
               const gauge = (u.radius ?? 0.8) * (isTracked ? 0.64 : 0.54);
               const treadW = isTracked ? (u.type === 'leviathan' || u.type === 'mcv' ? 0.24 : 0.16) : 0.1;
               const trackCol =
@@ -1778,7 +1704,7 @@ export class Wave2Renderer extends SubRendererBase<
       }
 
       // Low-HP damage smoke & electrical spark emitters (hp < maxHp * 0.5)
-      if (!concealed && u.maxHp > 0 && u.hp < u.maxHp * 0.5 && this._isVisible(sim, ux, uz)) {
+      if (unitVisible && !concealed && u.maxHp > 0 && u.hp < u.maxHp * 0.5 && this._isVisible(sim, ux, uz)) {
         const sev = clamp(1.0 - u.hp / (u.maxHp * 0.5), 0.1, 1.0);
         if (doEmit && this._rand() < (0.35 + sev * 0.45) * pScale) {
           this._emitPooledParticle(
@@ -1990,13 +1916,35 @@ export class Wave2Renderer extends SubRendererBase<
     }
   }
 
+  // The hull, projected shadow and two engine trails follow the same flight.
+  private readonly _localView = {};
+  private _logisticsPose(sim: any, d: any, time: number, i: number, alpha: number) {
+    const x = d.x ?? d.wx ?? 0;
+    const z = d.z ?? d.wz ?? 0;
+    const view = this.renderer ?? this.helpers ?? this._localView;
+    if (!this._isVisible(sim, x, z)) {
+      forgetPose(view, d);
+      return null;
+    }
+    const y = d.y ?? this._sampleHeight(sim, x, z) + 2.9;
+    const p = sampleVector(view, sim, d, alpha, x, y, z);
+    if (!this._isVisible(sim, p.x, p.z)) return null;
+    return {
+      x: p.x,
+      y: p.y + (d.y == null ? Math.sin(time * 3.8 + i) * 0.14 : 0),
+      z: p.z,
+      yaw: interpolateAngle(view, sim, d, alpha, d.yaw ?? 0),
+    };
+  }
+
   // ---- Shadow & G-Buffer Mesh Collection ----
 
   _collectWave2MeshItems(
     sim: any,
     timeSec: number,
     camera: Wave2CameraLike | null,
-    explicitBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null
+    explicitBounds?: { minX: number; maxX: number; minZ: number; maxZ: number } | null,
+    alpha = 1
   ): Wave2DrawItem[] {
     const frameSeq = this.renderer?._frameRenderSeq;
     if (typeof frameSeq === 'number' && frameSeq > 0 && this._collectedSeq === frameSeq && this._collectedSim === sim) {
@@ -2084,13 +2032,10 @@ export class Wave2Renderer extends SubRendererBase<
     for (let i = 0; i < drones.length; i++) {
       const d = drones[i];
       if (!d) continue;
-      const wx = d.x ?? d.wx ?? 0;
-      const wz = d.z ?? d.wz ?? 0;
-      if (!inBounds(wx, wz, 8.0) || !this._isVisible(sim, wx, wz)) continue;
-      const gy = this._sampleHeight(sim, wx, wz);
-      const wy = d.y ?? gy + 2.9 + Math.sin(timeSec * 3.8 + i) * 0.14;
-      pushItem('logistics_drone', wx, wy, wz, {
-        yaw: d.yaw ?? 0,
+      const pose = this._logisticsPose(sim, d, timeSec, i, alpha);
+      if (!pose || !inBounds(pose.x, pose.z, 8.0)) continue;
+      pushItem('logistics_drone', pose.x, pose.y, pose.z, {
+        yaw: pose.yaw,
         rz: clamp((d.angularVel || 0) * 0.15, -0.22, 0.22),
         scale: 0.34,
         team: d.team ?? 0,
@@ -2280,7 +2225,7 @@ export class Wave2Renderer extends SubRendererBase<
 
     this._runBaseShadowPass(
       gl,
-      this._collectWave2MeshItems(sim, time, camera, ctxObj?.bounds ?? null),
+      this._collectWave2MeshItems(sim, time, camera, ctxObj?.bounds ?? null, ctxObj?.alpha),
       time,
       lightVP,
       this.renderer?._stats
@@ -2356,7 +2301,7 @@ export class Wave2Renderer extends SubRendererBase<
       const entitySnow = this.renderer?._envUniforms?.snow ? this.renderer._envUniforms.snow * 0.7 : 0.0;
       this._runBaseGBufferPass(
         gl,
-        this._collectWave2MeshItems(sim, time, camera),
+        this._collectWave2MeshItems(sim, time, camera, null, ctxObj?.alpha),
         time,
         entitySnow,
         false,
@@ -2582,13 +2527,15 @@ export class Wave2Renderer extends SubRendererBase<
     sim: any,
     camera: Wave2CameraLike | null,
     time: number,
-    uiState?: MapObjectFocusLike | null
+    uiState?: MapObjectFocusLike | null,
+    alpha = 1
   ): void {
     const bounds = this._computeCullBounds(camera);
     const inBounds = (wx: number, wz: number, pad = 14.0): boolean => SubRender.isPointInBounds(bounds, wx, wz, pad);
 
     const localTeam = this._viewerTeam(sim);
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
+    const bridge = visibleBridgeSurface(sim, ignoreFog);
     const isExploredAt = (wx: number, wz: number): boolean => this._isExplored(sim, wx, wz);
     const isVisibleAt = (wx: number, wz: number): boolean => this._isVisible(sim, wx, wz);
 
@@ -2945,11 +2892,11 @@ export class Wave2Renderer extends SubRendererBase<
       const u = units[uIdx];
       if (!isLivingUnit(u)) continue;
       const i = uIdx;
-      const ux = u.x ?? 0;
-      const uz = u.z ?? 0;
+      const ux = renderX(u, alpha);
+      const uz = renderZ(u, alpha);
       if (!inBounds(ux, uz)) continue;
       const isFriendly = this._isFriendlyTeam(sim, u.team);
-      if (!isFriendly && !this._isVisible(sim, ux, uz)) continue;
+      if (!isFriendly && (!this._isVisible(sim, ux, uz) || !this._isVisible(sim, u.x, u.z))) continue;
 
       const stealthFade = getUnitStealthFade(u, sim);
       if (
@@ -2959,7 +2906,7 @@ export class Wave2Renderer extends SubRendererBase<
         continue;
       }
 
-      const uy = u.y ?? this._sampleHeight(sim, ux, uz);
+      const uy = renderGroundY(u, ux, uz, this._sampleHeight(sim, ux, uz), bridge);
       const rad = u.radius ?? 0.75;
       const biome = this._getBiomeAt(sim, ux, uz);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
@@ -2982,26 +2929,34 @@ export class Wave2Renderer extends SubRendererBase<
 
       // Tow-Rig magnetic tether beam
       if (u.type === 'towrig' || u.isTowRig) {
-        let target: { x?: number; wx?: number; y?: number; wy?: number; z?: number; wz?: number } | null | undefined =
-          u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
+        let target = u.towTarget || (u.towTargetId != null ? unitById.get(u.towTargetId) : null) || u.tetherPos;
         if (!target && u.towingTargetId != null) {
-          if (u.towingTargetKind === 'wreck') {
-            target =
-              ((sim.wreckage as Array<{ id: number; x?: number; y?: number; z?: number }> | undefined) || []).find(
-                (w) => w && w.id === u.towingTargetId
-              ) || null;
-          } else if (u.towingTargetKind === 'hulk') {
-            target = towPosition({ x: ux, z: uz, yaw: u.yaw });
+          if (u.towingTargetKind === 'wreck' || u.towingTargetKind === 'hulk') {
+            if (u.towingTargetKind === 'wreck') {
+              const wreck = sim.wreckage?.find((w: { id: number }) => w.id === u.towingTargetId);
+              if (!wreck || !isVisibleAt(wreck.x, wreck.z)) continue;
+            }
+            const load = u.towingTargetKind === 'wreck' && this.renderer?._towLoads?.get(u.towingTargetId);
+            target = load || renderHitch(u, alpha);
           } else {
-            target = unitById.get(u.towingTargetId) || null;
+            target = unitById.get(u.towingTargetId);
           }
         }
-        const tx = target?.x ?? target?.wx;
-        const tz = target?.z ?? target?.wz;
-        if (target && tx !== undefined && tz !== undefined) {
-          const ty = (target.y ?? target.wy ?? this._sampleHeight(sim, tx, tz)) + 0.55;
-          const sx = ux - Math.sin(u.yaw ?? 0) * (rad * 0.85);
-          const sz = uz - Math.cos(u.yaw ?? 0) * (rad * 0.85);
+        if (target && (target.x ?? target.wx) != null && (target.z ?? target.wz) != null) {
+          const tx = renderX(target, alpha);
+          const tz = renderZ(target, alpha);
+          if (
+            !ignoreFog &&
+            !this._isFriendlyTeam(sim, target.team) &&
+            (!isVisibleAt(tx, tz) ||
+              !isVisibleAt(target.x ?? tx, target.z ?? tz) ||
+              (target.team != null && isEnemyUnitConcealedToViewer(target, sim, localTeam, false)))
+          )
+            continue;
+          const ty = (target.wy ?? renderGroundY(target, tx, tz, this._sampleHeight(sim, tx, tz), bridge)) + 0.55;
+          const yaw = renderYaw(u, alpha);
+          const sx = ux - Math.sin(yaw) * (rad * 0.85);
+          const sz = uz - Math.cos(yaw) * (rad * 0.85);
           const sy = uy + 0.75;
           const ink = this.renderer?.inkColor || PALETTE.ink;
           this._pushBeamRibbon(sx, sy, sz, tx, ty, tz, 0.14, camera, ink, 0.0, 0.8, 0.0, 0);
@@ -3021,11 +2976,9 @@ export class Wave2Renderer extends SubRendererBase<
     for (let i = 0; i < drones.length; i++) {
       const d = drones[i];
       if (!d) continue;
-      const dx = d.x ?? 0;
-      const dz = d.z ?? 0;
-      if (!inBounds(dx, dz) || !this._isVisible(sim, dx, dz)) continue;
-      const dy = d.y ?? this._sampleHeight(sim, dx, dz) + 2.9;
-      const yaw = d.yaw ?? 0;
+      const pose = this._logisticsPose(sim, d, time, i, alpha);
+      if (!pose || !inBounds(pose.x, pose.z)) continue;
+      const { x: dx, y: dy, z: dz, yaw } = pose;
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
       this._pushBeamRibbon(
@@ -3370,7 +3323,7 @@ export class Wave2Renderer extends SubRendererBase<
     return { u, uboOk };
   }
 
-  _drawAegisHexDomes(sim: any, vp: Float32Array | null, camera: Wave2CameraLike | null, time: number): void {
+  _drawAegisHexDomes(sim: any, vp: Float32Array | null, camera: Wave2CameraLike | null, time: number, alpha = 1): void {
     const gl = this.gl;
     const prog = this.programs.wave2HexDome;
     if (!gl || !prog || !this._domeMesh?.vao) return;
@@ -3484,6 +3437,7 @@ export class Wave2Renderer extends SubRendererBase<
     }
 
     const firstPersonal = domes.length;
+    const bridge = visibleBridgeSurface(sim, ignoreFog);
     // Aurelia personal unit Aegis shield: true 3D geodesic hex dome ONLY on impact or active recharge
     const units = sim?.units || [];
     for (let i = 0; i < units.length; i++) {
@@ -3496,8 +3450,8 @@ export class Wave2Renderer extends SubRendererBase<
       const uHit = clamp(Math.max(Number(u.shieldHitFlash ?? 0), Number(u.hitFlash ?? 0)), 0, 1);
       if (uHit <= 0.04 && uRatio >= 0.98) continue;
 
-      const ux = u.x ?? 0;
-      const uz = u.z ?? 0;
+      const ux = renderX(u, alpha);
+      const uz = renderZ(u, alpha);
       const rad = (u.radius ?? 0.65) * 1.45 + 0.35;
       if (ux + rad < bounds.minX || ux - rad > bounds.maxX || uz + rad < bounds.minZ || uz - rad > bounds.maxZ) {
         continue;
@@ -3506,13 +3460,15 @@ export class Wave2Renderer extends SubRendererBase<
       if (
         !isFriendlyU &&
         !ignoreFog &&
-        (!this._isVisible(sim, ux, uz) || isEnemyUnitConcealedToViewer(u, sim, localTeam, false))
+        (!this._isVisible(sim, ux, uz) ||
+          !this._isVisible(sim, u.x, u.z) ||
+          isEnemyUnitConcealedToViewer(u, sim, localTeam, false))
       ) {
         continue;
       }
       const baseY = u.flying
         ? this._sampleHeight(sim, ux, uz) + (u.hoverHeight ?? 1.4) - 0.55
-        : (u.y ?? this._sampleHeight(sim, ux, uz)) - 0.1;
+        : renderGroundY(u, ux, uz, this._sampleHeight(sim, ux, uz), bridge) - 0.1;
       pushDome(ux, baseY, uz, rad, uRatio, uHit, uHit > 0.25 ? PERSONAL_SHIELD_IMPACT : PERSONAL_SHIELD_CYAN);
     }
 
@@ -3640,7 +3596,7 @@ export class Wave2Renderer extends SubRendererBase<
     this._runSimPass(viewProj, sim, timeSec, (pass) => {
       const { gl, viewProj: vp, camera, ctxObj, time } = pass;
       this._fxBuf.begin(vp);
-      this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState);
+      this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState, ctxObj?.alpha);
 
       SubRender.beginFxOverlayBlend(gl);
 
@@ -3648,7 +3604,7 @@ export class Wave2Renderer extends SubRendererBase<
       this._drawFxBatch(pass);
 
       // 2. Aegis Dome Translucent Hexagonal Energy Domes
-      this._drawAegisHexDomes(sim, vp, camera, time);
+      this._drawAegisHexDomes(sim, vp, camera, time, ctxObj?.alpha);
 
       gl.disable(gl.BLEND);
       gl.bindVertexArray(null);

@@ -8,13 +8,15 @@
  */
 
 import { snapCameraFocus } from './cameraPath.js';
+import { freighterPose, ORBITAL_CRASH_FALL_EASE } from './render/cataclysmMotion.js';
+import { snapshotDelay, type RenderClock } from './render/motion.js';
 
 /** Height the camera holds while it watches an orbital crash (the sim's orbital cinematic height). */
 export const ORBITAL_CRASH_CAMERA_HEIGHT = 74;
 /** Corridor fraction the camera looks at when the hulk enters the atmosphere (sim: `_enterOrbitalImpactPhase`). */
 export const ORBITAL_CRASH_TRACK_START = 0.45;
 /** Ease the sim applies to the hulk's fall progress before it tracks it (sim: `Math.pow(rawProg, 1.35)`). */
-export const ORBITAL_CRASH_FALL_EASE = 1.35;
+export { ORBITAL_CRASH_FALL_EASE };
 /** Rate the takeover's goal follows the focus, per second. */
 const TAKEOVER_TRACK_RATE = 6.5;
 /** Rate the camera follows the takeover's goal, per second. */
@@ -53,6 +55,7 @@ interface ActiveDisasterLike {
 }
 
 export interface DisasterSystemCameraLike {
+  sim?: RenderClock;
   cinematic?: DisasterCinematicLike | null;
   activeDisaster?: ActiveDisasterLike | null;
 }
@@ -124,14 +127,14 @@ export function orbitalCrashCameraFocus(
  */
 export function resolveDisasterCameraTakeover(
   disasters: DisasterSystemCameraLike | null | undefined,
-  opts: { gameOver?: boolean; worldSize?: number } = {},
+  opts: { gameOver?: boolean; worldSize?: number; alpha?: number } = {},
   out?: DisasterCameraTakeover
 ): DisasterCameraTakeover | null {
   if (!disasters || opts.gameOver) return null;
   const cin = disasters.cinematic;
   if (cin && cin.active && (cin.timeLeft ?? 0) > 0) {
     const res = out ?? ({} as DisasterCameraTakeover);
-    res.flight = disasters.activeDisaster?.freighterPos;
+    res.flight = freighterPose(disasters.activeDisaster?.freighterPos, snapshotDelay(disasters.sim, opts.alpha));
     res.mode = 'cinematic';
     res.kind = cin.type || cin.kind || 'orbital_crash';
     res.label = cin.label || cin.title || '';
@@ -150,13 +153,13 @@ export function resolveDisasterCameraTakeover(
   _orbitalFocusArg.wz = wz;
   _orbitalFocusArg.corridorStart = d.corridorStart;
   _orbitalFocusArg.corridorEnd = d.corridorEnd;
-  _orbitalFocusArg.freighterPos = d.freighterPos;
+  _orbitalFocusArg.freighterPos = freighterPose(d.freighterPos, snapshotDelay(disasters.sim, opts.alpha));
   const focus = orbitalCrashCameraFocus(_orbitalFocusArg, _orbitalFocusScratch);
   const worldSize = opts.worldSize;
   const lo = FOCUS_EDGE_MARGIN;
   const hi = Number.isFinite(worldSize) ? (worldSize as number) - FOCUS_EDGE_MARGIN : Infinity;
   const res = out ?? ({} as DisasterCameraTakeover);
-  res.flight = d.freighterPos;
+  res.flight = _orbitalFocusArg.freighterPos;
   res.mode = 'camera';
   res.kind = 'orbital_crash';
   res.label = d.label || 'DREADNOUGHT FALL';

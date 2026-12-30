@@ -1230,7 +1230,7 @@ export const fxPassMethods = {
     this._renderPooledParticles(sim, camera);
     drawBurningSections(this, camera, sim, isRenderReducedMotion(this));
     this._drawWeatherParticles(sim, camera, time);
-    this._pushTacticalMarkersFx(sim, camera, uiState, time);
+    this._pushTacticalMarkersFx(sim, camera, uiState, time, alpha);
   },
 
   /**

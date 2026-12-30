@@ -1527,7 +1527,7 @@ export class ComicRenderer {
     this._syncDynamicTerrain(sim);
     this._updateInfluenceAndCraterTex(sim);
     this._updateAmbientBatches(sim, camera);
-    this._updateDebrisBatches(sim, camBounds);
+    this._updateDebrisBatches(sim, camBounds, alpha);
     const calm = isRenderReducedMotion(this) || Boolean(uiState?.reducedMotion);
     updateHole(this, sim, uiState?.paused ? 0 : dt, alpha, calm);
     updateStorm(this, sim, uiState?.paused ? 0 : dt, alpha, calm, uiState?.hoverWorld);
@@ -1545,7 +1545,7 @@ export class ComicRenderer {
     this._updateGroundLayers?.(sim);
     this._gatherCrystalInstances(sim, time);
     this._stepSearchlights(sim, camera, uiState?.paused ? 0 : dt, alpha);
-    this._gatherPointLights(sim, camera);
+    this._gatherPointLights(sim, camera, alpha);
     const maxPointLights = this.perfRelief?.maxPointLights ?? null;
     if (maxPointLights !== null && this._pointLightCount > maxPointLights) {
       this._pointLightCount = maxPointLights;
@@ -1557,7 +1557,7 @@ export class ComicRenderer {
     this._distantModels = (camera.height ?? camera.eye?.[1] ?? 48) > 46;
     const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
     this._applyFactionRenderables(drawList, sim, time, camBounds, shadowBounds);
-    this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
+    this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt, alpha);
     this._frameRenderSeq = ((this._frameRenderSeq || 0) + 1) | 0;
     if (this._frameRenderSeq === 0) this._frameRenderSeq = 1;
     this._selectedIds = uiState?.selectedIds ?? null;
@@ -1641,7 +1641,16 @@ export class ComicRenderer {
     renderFactionMechanicsFx(this, sim as unknown as FactionFxSimLike, fxCtx);
     this._drawFxPass(camera, time);
     this.wave2Renderer?.drawComposite?.(
-      { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time, uiState },
+      {
+        viewProj: camera.viewProj,
+        view: camera.view,
+        camera,
+        width: this.width,
+        height: this.height,
+        time,
+        alpha,
+        uiState,
+      },
       sim,
       time
     );

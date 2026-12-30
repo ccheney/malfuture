@@ -10,7 +10,9 @@ import { storyCast } from './story/roles.js';
 import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { prepareBreakups, resetStructureDebris, UNOWNED_COLORS } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
-import { groundLift } from '../../game/sim/movementHeight.js';
+import { sampleJoints, type JointPose } from './poseSamples.js';
+import { renderGroundY, renderTime, renderX, renderYaw, renderZ, snapshotDelay } from './motion.js';
+import { launchPose } from './orbitalMotion.js';
 import { visibleHitFlash } from './hitFlash.js';
 import { disposeMeshSections } from './fractureMesh.js';
 import {
@@ -26,7 +28,7 @@ import {
 import { prepareHeavyFlight } from './heavyFlight.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
 import { frameViews } from './propCulling.js';
-import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
+import { TILE_SIZE, clamp, lerp, Mat4 } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import {
   canUseHardwareInstancing,
@@ -228,28 +230,20 @@ function computeUnitBodyMotion(
   entity: RenderEntityData,
   time: number,
   sm: UnitSecondaryMotion,
-  moving: boolean,
+  stride: number,
   walkPhase: number,
   out: { rx: number; rz: number; ty: number }
 ): { rx: number; rz: number; ty: number } {
   let rx = 0;
-  let rz = 0;
   let ty = 0;
-  if (entity.type === 'harvester' && moving) {
-    rx = Math.sin(time * 9.0) * 0.03;
-  } else if (entity.type === 'scout') {
-    rz = optNum(entity.roll) ?? clamp(numVal(entity.angularVel, 0) * 0.15, -0.18, 0.18);
-  } else if (moving && (entity.type === 'droid' || entity.type === 'purge')) {
-    ty = Math.abs(Math.sin(walkPhase)) * 0.06;
+  if (entity.type === 'harvester') {
+    rx = Math.sin(time * 9.0) * 0.03 * stride;
+  } else if (entity.type === 'droid' || entity.type === 'purge') {
+    ty = Math.abs(Math.sin(walkPhase)) * 0.06 * stride;
   }
-  rx += sm.chassisPitch;
-  rz += sm.chassisRoll;
-  ty += sm.chassisBob;
-  const windRoll = numVal(entity.windRoll, 0);
-  if (windRoll) rz += windRoll;
-  out.rx = rx;
-  out.rz = rz;
-  out.ty = ty;
+  out.rx = rx + sm.chassisPitch;
+  out.rz = sm.chassisRoll;
+  out.ty = ty + sm.chassisBob;
   return out;
 }
 
@@ -733,7 +727,8 @@ export const entityPassMethods = {
     cachedStateLower: string | null = null,
     liveTelemetryAllowed = true,
     drive?: DriveClock,
-    unitPose?: UnitPose
+    unitPose?: UnitPose,
+    joints?: JointPose
   ): void {
     if (!isBuilding) {
       if (unitPose && cachedSm) {
@@ -759,7 +754,7 @@ export const entityPassMethods = {
       return;
     }
     const pivot = part.pivot || ORIGIN;
-    computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
+    computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive, joints);
     if (!liveTelemetryAllowed) applyFogGhostStaticPose(part, entity, PART_TF_SCRATCH);
     const { rx, ry, rz, tx, ty, tz, sx, sy, sz } = PART_TF_SCRATCH;
     const px = pivot[0],
@@ -772,7 +767,16 @@ export const entityPassMethods = {
         const tmpA = this._tmpMatA;
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
-        computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH, drive);
+        computeBuildingPartTransform(
+          parentPart,
+          entity,
+          sim,
+          time,
+          liveTelemetryAllowed,
+          PARENT_TF_SCRATCH,
+          drive,
+          joints
+        );
         if (!liveTelemetryAllowed) applyFogGhostStaticPose(parentPart, entity, PARENT_TF_SCRATCH);
         Mat4.fromTRS(
           tmpA,
@@ -797,7 +801,8 @@ export const entityPassMethods = {
               time,
               liveTelemetryAllowed,
               GRANDPARENT_TF_SCRATCH,
-              drive
+              drive,
+              joints
             );
             if (!liveTelemetryAllowed) applyFogGhostStaticPose(gpPart, entity, GRANDPARENT_TF_SCRATCH);
             Mat4.fromTRS(
@@ -861,13 +866,10 @@ export const entityPassMethods = {
               this.wave2Renderer as { _unitMotion?: Map<string | number, UnitMotionState> } | null | undefined
             )?._unitMotion?.get(item.entity.id) ?? null)
           : null;
-      sm = getUnitSecondaryMotion(item.entity, time, motionState, SEC_MOTION_SCRATCH);
+      sm = getUnitSecondaryMotion(item.entity, time, motionState, SEC_MOTION_SCRATCH, item.joints);
       const stateLower = String(item.entity?.state || '').toLowerCase();
-      const walkPhase = numVal(item.entity?.walkPhase, 0);
+      const walkPhase = item.joints?.walkPhase ?? numVal(item.entity?.walkPhase, 0);
       const spd = motionState ? motionState.speed : Math.hypot(numVal(item.entity?.vx, 0), numVal(item.entity?.vz, 0));
-      const moving = motionState
-        ? spd > 0.15
-        : Boolean(item.entity?.moving) || spd > 0.2 || numVal(item.entity?.speedNow, 0) > 0.2;
       unitPose = sampleUnitPose(
         this,
         item.entity,
@@ -878,12 +880,13 @@ export const entityPassMethods = {
         spd,
         stateLower,
         isRenderReducedMotion(this),
-        item.yaw
+        item.yaw,
+        item.joints?.turretYaw
       );
       if (item.entity.flying) {
         if (!unitPose.reduced) {
           bodyRx += sm.chassisPitch * 0.58 + unitPose.throttle * (item.entity.type === 'gunship' ? 0.13 : 0.045);
-          bodyRz += unitPose.bank + (item.entity.windRoll ?? 0);
+          bodyRz += unitPose.bank + (item.joints?.windRoll ?? item.entity.windRoll ?? 0);
         }
       } else if (item.model.independentSuspension) {
         // Axle centers stay on the road. Transfer just a small fraction of the
@@ -893,8 +896,8 @@ export const entityPassMethods = {
           bodyRx += sm.chassisPitch * 0.09;
           bodyRz += sm.chassisRoll * 0.085;
         }
-      } else {
-        const bm = computeUnitBodyMotion(item.entity, time, sm, moving, walkPhase, BODY_MOTION_SCRATCH);
+      } else if (!unitPose.reduced) {
+        const bm = computeUnitBodyMotion(item.entity, time, sm, unitPose.stride, walkPhase, BODY_MOTION_SCRATCH);
         bodyRx += bm.rx;
         bodyRz += bm.rz;
         bodyTy += bm.ty;
@@ -947,7 +950,9 @@ export const entityPassMethods = {
           null,
           null,
           liveTelemetry,
-          drive
+          drive,
+          undefined,
+          item.joints
         );
       }
       pMats[p] = out;
@@ -1071,6 +1076,7 @@ export const entityPassMethods = {
         slot.liveTelemetryAllowed = liveTelemetryAllowed;
         slot._matsReady = false;
       }
+      slot.joints = undefined;
       slot.finish = 0;
       slot.fractureAge = 0;
       drawList[itemCount++] = slot;
@@ -1173,7 +1179,8 @@ export const entityPassMethods = {
       }
 
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
-      const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
+      const joints = sim ? sampleJoints(this, sim, b, true, alpha) : undefined;
+      const buildProg = joints?.buildProgress ?? optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
       const yardTier = bType === 'yard' && buildProg >= 0.99 ? clamp(numVal(b.yardTier, 1), 1, 4) : 1;
       computeBuildingScaleInto(
         model as ModelEntryLike & { parts: ModelPartLike[] },
@@ -1221,11 +1228,13 @@ export const entityPassMethods = {
           reducedMotion,
         }),
         buildProg,
-        visibleHitFlash(b, numVal(b.hitFlash, 0), time, reducedMotion),
+        visibleHitFlash(b, joints?.hitFlash ?? numVal(b.hitFlash, 0), time, reducedMotion),
         0,
         0,
         liveTelemetryAllowed
       );
+
+      drawList[itemCount - 1].joints = joints;
 
       // Parked / under-assembly two-stage Super Heavy + Starship stack atop completed Launchpad
       const boosterModel = this.modelLibrary?.ambient?.orbital_booster;
@@ -1242,7 +1251,7 @@ export const entityPassMethods = {
           rocketStage === 'building_sat' ||
           rocketStage === 'ready_to_launch')
       ) {
-        const prog = clamp(numVal(b.rocketProgress, 0), 0, 1);
+        const prog = clamp(joints?.rocketProgress ?? numVal(b.rocketProgress, 0), 0, 1);
         const isBuildingRocket = rocketStage === 'building_rocket';
         const boosterProg = isBuildingRocket ? clamp(prog / 0.55, 0, 1) : 1.0;
         const boosterScaleY = isBuildingRocket ? clamp(0.25 + boosterProg * 0.75, 0.25, 1.0) : 1.0;
@@ -1394,13 +1403,15 @@ export const entityPassMethods = {
     const boosterModel = this.modelLibrary?.ambient?.orbital_booster;
     const starshipModel = this.modelLibrary?.ambient?.orbital_starship;
     if (boosterModel && Array.isArray(boosterModel.parts)) {
+      const delay = snapshotDelay(sim, alpha);
       const orbitalSats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
       for (let sIdx = 0; sIdx < orbitalSats.length; sIdx++) {
         const sat = orbitalSats[sIdx];
         const rockets = sat?.launchingRockets || [];
         for (let rIdx = 0; rIdx < rockets.length; rIdx++) {
-          const r = rockets[rIdx];
-          if (!r) continue;
+          const source = rockets[rIdx];
+          if (!source) continue;
+          const r = launchPose(source, delay);
           const rTeam = numVal(r.team ?? sat?.team, 0);
           const teamCols = this._getEntityTeamColors(sim, { team: rTeam });
           const scale = LAUNCHPAD_STACK.stageScale * (r.storyScale ?? 1);
@@ -1541,7 +1552,7 @@ export const entityPassMethods = {
           const wreck = sim.structuralBreakups.find(
             (b) => b.unit && Math.abs(b.x - wx) < 0.15 && Math.abs(b.z - wz) < 0.15
           );
-          if (wreck) sc *= clamp(((sim.time ?? 0) - wreck.startedAt - 0.51) * 2.4, 0, 1);
+          if (wreck) sc *= clamp((renderTime(sim, alpha) - wreck.startedAt - 0.51) * 2.4, 0, 1);
           if (sc < 0.01) continue;
         }
         const baseYaw = sf.yaw ?? (i * 1.73) % (Math.PI * 2);
@@ -1610,10 +1621,8 @@ export const entityPassMethods = {
       const model = specialModel ?? bus ?? bike ?? vehicle ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
-      const ux = numVal(u.x, 0);
-      const uz = numVal(u.z, 0);
-      const wx = lerp(numVal(u.prevX, ux), ux, alpha);
-      const wz = lerp(numVal(u.prevZ, uz), uz, alpha);
+      const wx = renderX(u, alpha);
+      const wz = renderZ(u, alpha);
       const uPad = 4.5;
       const inCamera = wx + uPad >= cMinX && wx - uPad <= cMaxX && wz + uPad >= cMinZ && wz - uPad <= cMaxZ;
       const inShadow = wx + uPad >= sMinX && wx - uPad <= sMaxX && wz + uPad >= sMinZ && wz - uPad <= sMaxZ;
@@ -1621,10 +1630,12 @@ export const entityPassMethods = {
       if (
         !this._isFriendlyTeam(sim, uTeam) &&
         (!this._isWorldVisible(sim, wx, wz) ||
+          !this._isWorldVisible(sim, u.x ?? wx, u.z ?? wz) ||
           isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog))
       ) {
         continue;
       }
+      const joints = sim ? sampleJoints(this, sim, u, false, alpha) : undefined;
       let wy = this.sampleTerrainHeight(wx, wz);
       const isFlying = Boolean(u.flying || UNITS[uType]?.flying);
       if (isFlying) {
@@ -1632,21 +1643,19 @@ export const entityPassMethods = {
         wy += hoverH + (reducedMotion ? 0 : Math.sin(time * 4 + numVal(u.id, i)) * 0.14);
       } else {
         const isMaglev = u.maglev || UNITS[uType]?.maglev;
-        const lift = isMaglev ? optNum(u.hoverOffset) || UNITS[uType]?.hoverOffset || 0.35 : groundLift(u);
-        const deck = bridgeY?.(wx, wz, wy, lift > 0);
-        wy = deck !== undefined ? deck + lift : (optNum(u.y) ?? wy + lift);
+        wy = renderGroundY(u, wx, wz, wy, bridgeY);
         if (isMaglev && !reducedMotion) wy += Math.sin(time * 6 + numVal(u.id, i)) * 0.05;
       }
       if (legend && !reducedMotion) {
         if (legend.faction === 'aurelia' || legend.faction === 'glassbone')
           wy += 0.22 + 0.09 * Math.sin(time * 2.7 + uTeam);
-        else if (legend.faction !== 'rustborn') wy += 0.05 * Math.abs(Math.sin(numVal(u.walkPhase, 0)));
+        else if (legend.faction !== 'rustborn')
+          wy += 0.05 * Math.abs(Math.sin(joints?.walkPhase ?? numVal(u.walkPhase, 0)));
       }
-      const uYaw = numVal(u.yaw, 0);
-      const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
+      const yaw = renderYaw(u, alpha);
       const vetStyle = getUnitVeterancyStyle(u);
       const uScale = getUnitVisualScale(uType) * vetStyle.scaleMult;
-      const hitFlash = numVal(u.hitFlash, 0);
+      const hitFlash = joints?.hitFlash ?? numVal(u.hitFlash, 0);
       let hitPitch = 0;
       let hitRoll = 0;
       if (hitFlash > 0.005 && !reducedMotion) {
@@ -1697,6 +1706,7 @@ export const entityPassMethods = {
         hitPitch,
         hitRoll
       );
+      drawList[itemCount - 1].joints = joints;
     }
 
     if (breakups)
@@ -2028,7 +2038,7 @@ export const entityPassMethods = {
     this._drawInstancedGBuffer(camera, time);
 
     this.expansionRenderer?.renderGBuffer?.(sim, { sim, camera, time, alpha, uiState, stats: this._stats });
-    this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
+    this.wave2Renderer?.drawGBuffer?.({ viewProj: camera.viewProj, view: camera.view, camera, time, alpha }, sim, time);
 
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

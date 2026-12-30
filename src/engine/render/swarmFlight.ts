@@ -1,5 +1,7 @@
 import { clamp, lerp } from '../math.js';
 import { SIM_DT } from '../../game/config.js';
+import { forgetPose, sampleVector } from './poseSamples.js';
+import { renderTime } from './motion.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import type {
   RgbTuple,
@@ -12,7 +14,7 @@ import type {
 import { COMBAT_FX } from './combatFx.js';
 
 type Scene = RenderSimulationLike | null | undefined;
-type SortieScene = Pick<RenderSimulationLike, 'units' | 'buildings' | 'time'>;
+type SortieScene = Pick<RenderSimulationLike, 'units' | 'buildings'>;
 type Sortie = NonNullable<RenderSimulationLike['activeSwarms']>[number];
 const HULLS = ['swarmDart', 'swarmKite', 'swarmManta'] as const;
 // Hull and exhaust scale together. Flight paths and roster sizes are independent.
@@ -123,7 +125,7 @@ function samplePath(out: Point, path: FlightPath, index: number, count: number, 
 
 /** Read the lists once per pass: an observer's team view filters all units on every read of `units`. */
 function sortieScene(sim: RenderSimulationLike): SortieScene {
-  return { units: sim.units, buildings: sim.buildings, time: sim.time };
+  return { units: sim.units, buildings: sim.buildings };
 }
 
 function findLauncher(scene: SortieScene, sw: Sortie): RenderEntityData | undefined {
@@ -135,12 +137,27 @@ function findLauncher(scene: SortieScene, sw: Sortie): RenderEntityData | undefi
   }
 }
 
-function fillPath(ctx: RendererContext, scene: SortieScene, sw: Sortie, alpha: number, reduced: boolean): FlightPath {
+function fillPath(
+  ctx: RendererContext,
+  sim: RenderSimulationLike,
+  scene: SortieScene,
+  sw: Sortie,
+  alpha: number,
+  reduced: boolean
+): FlightPath {
   const sx = lerp(sw.prevX ?? sw.x ?? 0, sw.x ?? 0, alpha);
   const sz = lerp(sw.prevZ ?? sw.z ?? 0, sw.z ?? 0, alpha);
-  const x = sw.targetX ?? sx,
-    z = sw.targetZ ?? sz;
-  const y = sw.targetY ?? ctx.sampleTerrainHeight(x, z) + 0.9;
+  // The formation orbits the aim point, not the simulation's representative
+  // drone. Follow the moving centre between ticks as well as the orbit itself.
+  const tx = sw.targetX ?? sx,
+    tz = sw.targetZ ?? sz;
+  const ty = sw.targetY ?? ctx.sampleTerrainHeight(tx, tz) + 0.9;
+  const visible = sw.targetX != null && sw.targetZ != null && ctx._isWorldVisible(sim, tx, tz);
+  if (!visible) forgetPose(ctx, sw);
+  const center = visible ? sampleVector(ctx, sim, sw, alpha, tx, ty, tz) : null;
+  const x = center?.x ?? tx,
+    y = center?.y ?? ty,
+    z = center?.z ?? tz;
   const phase = sw.phase ?? 'outbound';
   const returning = phase === 'returning';
   const parent = phase === 'attacking' ? undefined : findLauncher(scene, sw);
@@ -177,7 +194,7 @@ function fillPath(ctx: RendererContext, scene: SortieScene, sw: Sortie, alpha: n
     progress,
     sideX: (baseZ - z) / length,
     sideZ: (x - baseX) / length,
-    clock: (scene.time ?? sw.timer ?? 0) + alpha * SIM_DT,
+    clock: sim.time == null && sim.tick == null ? (sw.timer ?? 0) + alpha * SIM_DT : renderTime(sim, alpha),
     progressRate,
     reduced,
   };
@@ -202,8 +219,11 @@ export function prepareSwarmFlight(
   for (const sw of sim.activeSwarms) {
     if (!sw || !sw.count) continue;
     const friendly = ctx._isFriendlyTeam(sim, sw.team);
-    if (!friendly && !ctx._isWorldVisible(sim, sw.x ?? 0, sw.z ?? 0)) continue;
-    const path = fillPath(ctx, scene, sw, alpha, reduced);
+    if (!friendly && !ctx._isWorldVisible(sim, sw.x ?? 0, sw.z ?? 0)) {
+      forgetPose(ctx, sw);
+      continue;
+    }
+    const path = fillPath(ctx, sim, scene, sw, alpha, reduced);
     const seed = ((sw.id ?? 1) * 2.399963) % TAU;
     const count = Math.min(36, Math.floor(sw.count));
     const total = Math.max(count, sw.maxCount ?? 0);
@@ -276,15 +296,18 @@ export function drawSwarmTrails(
   const scene = sortieScene(sim);
   for (const sw of sim.activeSwarms) {
     if (sw.phase === 'attacking' || !sw.count) continue;
+    if (!this._isFriendlyTeam(sim, sw.team) && !this._isWorldVisible(sim, sw.x ?? 0, sw.z ?? 0)) continue;
     const parent = findLauncher(scene, sw);
     if (parent?.x == null || parent.z == null) continue;
     const x = lerp(parent.prevX ?? parent.x, parent.x, alpha);
     const z = lerp(parent.prevZ ?? parent.z, parent.z, alpha);
     if (!this._isWorldVisible(sim, x, z)) continue;
     const returning = sw.phase === 'returning';
+    const sx = lerp(sw.prevX ?? sw.x ?? x, sw.x ?? x, alpha);
+    const sz = lerp(sw.prevZ ?? sw.z ?? z, sw.z ?? z, alpha);
     const fade = returning
-      ? clamp(1 - Math.hypot((sw.x ?? x) - x, (sw.z ?? z) - z) / 4.2, 0, 1)
-      : clamp(1 - (sw.timer ?? 0) / 0.26, 0, 1);
+      ? clamp(1 - Math.hypot(sx - x, sz - z) / 4.2, 0, 1)
+      : clamp(1 - ((sw.timer ?? 0) - (1 - alpha) * SIM_DT) / 0.26, 0, 1);
     if (fade > 0) {
       const y = (parent.y ?? this.sampleTerrainHeight(x, z)) + (sw.launcherIsBuilding ? 2.4 : 1.08);
       const color = returning ? RETURN_LIGHT : this._getFactionFxPalette(sw.faction).primary;

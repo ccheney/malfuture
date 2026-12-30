@@ -4,11 +4,13 @@
  */
 
 import { drawHeavyLinks } from './heavyFlight.js';
+import { forgetPose, interpolateAngle, sampleVector } from './poseSamples.js';
 import { drawSwarmTrails } from './swarmFlight.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS, SIM_DT } from '../../game/config.js';
+import { renderTime } from './motion.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { numVal, optNum, strVal } from './subRendererCommon.js';
 import {
@@ -30,6 +32,18 @@ import {
 } from './programsAndBuffers.js';
 
 const HIT_FLASH_COL: RgbTuple = [1.0, 0.94, 0.88];
+
+type Welder = NonNullable<RenderSimulationLike['repairDrones']>[number];
+
+function weldPoint(ctx: RendererContext, sim: RenderSimulationLike, d: Welder, alpha: number, fallbackY: number) {
+  if (!d.beamActive || d.beamX == null || d.beamZ == null) return;
+  if (!ctx._isWorldVisible(sim, d.beamX, d.beamZ)) {
+    forgetPose(ctx, d);
+    return;
+  }
+  const link = sampleVector(ctx, sim, d, alpha, d.beamX, d.beamY ?? fallbackY, d.beamZ, d.targetId);
+  if (ctx._isWorldVisible(sim, link.x, link.z)) return link;
+}
 
 const _repairDroneOptsScratch = {
   particleScale: 1.0,
@@ -763,6 +777,7 @@ export const fxDronesAndTrafficMethods = {
     alpha: number,
     fxBounds: CullBounds
   ): void {
+    if (!sim) return;
     drawHeavyLinks(this, sim, camera);
     // 2d. Autonomous Base Repair Depot Drones & Self-Repair Micro-Drones
     const repairDrones = sim?.repairDrones || [];
@@ -775,7 +790,7 @@ export const fxDronesAndTrafficMethods = {
       flightStates = new Map();
       repairDroneFlightByCtx.set(this, flightStates);
     }
-    const simTime = (sim?.time ?? 0) + alpha * SIM_DT;
+    const simTime = renderTime(sim, alpha);
     _repairDroneOptsScratch.particleScale = this.perfRelief?.particleScale ?? 1.0;
     _repairDroneOptsScratch.reducedMotion = isRenderReducedMotion(this);
     _repairDroneOptsScratch.coreColor = DRONE_CORE_DEFAULT;
@@ -788,11 +803,15 @@ export const fxDronesAndTrafficMethods = {
       const fallbackY = groundY + (dr.hoverHeight || 2.4);
       const dy = lerp(dr.prevY ?? dr.y ?? fallbackY, dr.y ?? fallbackY, alpha);
       if (dx + 6 < fxMinX || dx - 6 > fxMaxX || dz + 6 < fxMinZ || dz - 6 > fxMaxZ) continue;
-      if (!this._isFriendlyTeam(sim, dr.team) && !this._isWorldVisible(sim, dx, dz)) continue;
+      if (!this._isFriendlyTeam(sim, dr.team) && !this._isWorldVisible(sim, dx, dz)) {
+        forgetPose(this, dr);
+        flightStates.delete(numVal(dr.id, -1 - i));
+        continue;
+      }
 
       const id = numVal(dr.id, -1 - i);
       let flight = flightStates.get(id);
-      if (!flight) {
+      if (!flight || simTime < flight.simTime || simTime - flight.simTime > 0.36) {
         const yaw = dr.yaw || 0;
         flight = createRepairDroneFlightState(simTime, Math.sin(yaw), Math.cos(yaw));
         flightStates.set(id, flight);
@@ -808,8 +827,9 @@ export const fxDronesAndTrafficMethods = {
 
       const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
       _repairDroneOptsScratch.coreColor = this._getFactionFxPalette(fName).core || DRONE_CORE_DEFAULT;
-      const beamX = dr.beamX ?? dx;
-      const beamZ = dr.beamZ ?? dz;
+      const link = weldPoint(this, sim, dr, alpha, groundY + 0.8);
+      const beamX = link?.x ?? dx;
+      const beamZ = link?.z ?? dz;
       const weldGroundY = this.sampleTerrainHeight(beamX, beamZ);
       _repairDroneInputScratch.id = id;
       _repairDroneInputScratch.x = dx;
@@ -818,9 +838,9 @@ export const fxDronesAndTrafficMethods = {
       _repairDroneInputScratch.groundY = groundY;
       _repairDroneInputScratch.phase = dr.phase || 'outbound';
       _repairDroneInputScratch.hitFlash = dr.hitFlash || 0;
-      _repairDroneInputScratch.beamActive = Boolean(dr.beamActive && dr.beamX !== undefined && dr.beamZ !== undefined);
+      _repairDroneInputScratch.beamActive = Boolean(link);
       _repairDroneInputScratch.beamX = beamX;
-      _repairDroneInputScratch.beamY = dr.beamY ?? weldGroundY + 0.8;
+      _repairDroneInputScratch.beamY = link?.y ?? weldGroundY + 0.8;
       _repairDroneInputScratch.beamZ = beamZ;
       _repairDroneInputScratch.weldGroundY = weldGroundY;
       _repairDroneInputScratch.flight = flight;
@@ -842,7 +862,10 @@ export const fxDronesAndTrafficMethods = {
       const fallbackY = this.sampleTerrainHeight(dx, dz) + 0.75;
       const dy = lerp(dr.prevY ?? dr.y ?? fallbackY, dr.y ?? fallbackY, alpha);
       if (dx + 3 < fxMinX || dx - 3 > fxMaxX || dz + 3 < fxMinZ || dz - 3 > fxMaxZ) continue;
-      if (!this._isFriendlyTeam(sim, numVal(dr.team, 0)) && !this._isWorldVisible(sim, dx, dz)) continue;
+      if (!this._isFriendlyTeam(sim, numVal(dr.team, 0)) && !this._isWorldVisible(sim, dx, dz)) {
+        forgetPose(this, dr);
+        continue;
+      }
 
       const fName = strVal(sim?.teams?.[dr.team]?.faction) || 'ironbloom';
       const etherealCol =
@@ -852,10 +875,8 @@ export const fxDronesAndTrafficMethods = {
             ? DRONE_ETHEREAL_GLASSBONE
             : DRONE_ETHEREAL_DEFAULT;
       const coreCol = fName === 'chitin' ? DRONE_CORE_CHITIN : DRONE_CORE_DEFAULT;
-      const yaw = dr.yaw || 0;
-      const bx = dr.beamX ?? dx;
-      const by = dr.beamY ?? dy - 0.35;
-      const bz = dr.beamZ ?? dz;
+      const yaw = interpolateAngle(this, sim, dr, alpha, dr.yaw || 0);
+      const link = weldPoint(this, sim, dr, alpha, dy - 0.35);
 
       pushMicroDroneFx(
         this,
@@ -864,14 +885,14 @@ export const fxDronesAndTrafficMethods = {
         dx,
         dy,
         dz,
-        bx,
-        by,
-        bz,
+        link?.x ?? dx,
+        link?.y ?? dy - 0.35,
+        link?.z ?? dz,
         Math.sin(yaw),
         Math.cos(yaw),
         coreCol,
         etherealCol,
-        Boolean(dr.beamActive),
+        Boolean(link),
         dr.orbitSeed ?? i * 0.37,
         dr.hitFlash || 0,
         1.0

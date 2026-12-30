@@ -6,6 +6,8 @@
 
 import { storyCast } from './story/roles.js';
 import { satScanField } from './satScan.js';
+import { renderX, renderZ, snapshotDelay } from './motion.js';
+import { burnupPose, launchPose, satellitePose } from './orbitalMotion.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import { PALETTE, getPalette } from '../../assets/palette.js';
@@ -99,6 +101,7 @@ export function pushAlignedGroundQuad(
 function forEachVisibleEnemyContact(
   ctx: RendererContext,
   sim: RenderSimulationLike | null | undefined,
+  alpha: number,
   emitBlip: (ex: number, ez: number, isBuilding: boolean) => void
 ): void {
   const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
@@ -108,7 +111,10 @@ function forEachVisibleEnemyContact(
     const u = units[i] as RenderEntityData | undefined;
     if (!u || !isLiveEntity(u) || ctx._isFriendlyTeam(sim, numVal(u.team, 0))) continue;
     if (isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, ctx.ignoreFog)) continue;
-    emitBlip(u.x ?? 0, u.z ?? 0, false);
+    const x = renderX(u, alpha);
+    const z = renderZ(u, alpha);
+    if (!ctx.ignoreFog && (!ctx._isWorldVisible(sim, u.x ?? x, u.z ?? z) || !ctx._isWorldVisible(sim, x, z))) continue;
+    emitBlip(x, z, false);
   }
   const buildings = sim?.buildings || [];
   for (let i = 0; i < buildings.length; i++) {
@@ -116,6 +122,7 @@ function forEachVisibleEnemyContact(
     if (!b || !isLiveEntity(b) || ctx._isFriendlyTeam(sim, numVal(b.team, 0))) continue;
     if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, ctx.ignoreFog))
       continue;
+    if (!ctx.ignoreFog && !ctx._isWorldVisible(sim, b.x ?? 0, b.z ?? 0)) continue;
     emitBlip(b.x ?? 0, b.z ?? 0, true);
   }
 }
@@ -187,14 +194,15 @@ export const fxPrimitivesMethods = {
     sweepAngle: number,
     camera: CameraLike,
     fade = 1,
-    reduced = false
+    reduced = false,
+    alpha = 1
   ): void {
     const r2 = radius * radius;
     const TWO_PI = Math.PI * 2;
     const emitBlip = (ex: number, ez: number, isBuilding: boolean): void => {
       const dx = ex - cx;
       const dz = ez - cz;
-      if (dx * dx + dz * dz > r2 || !this._isWorldVisible(sim, ex, ez)) return;
+      if (dx * dx + dz * dz > r2) return;
       const delta = (sweepAngle - Math.atan2(dz, dx) + TWO_PI * 2) % TWO_PI;
       if (!reduced && delta > 1.35) return;
       const glow = fade * (reduced ? 0.46 : Math.exp(-delta * 2.2));
@@ -206,7 +214,7 @@ export const fxPrimitivesMethods = {
       this._pushBillboardQuad(ex, by, ez, size * 1.5, size * 0.47, camera, color, 0.45, glow, 46, 1);
     };
 
-    forEachVisibleEnemyContact(this, sim, emitBlip);
+    forEachVisibleEnemyContact(this, sim, alpha, emitBlip);
   },
 
   _pushGroundLine(
@@ -334,7 +342,8 @@ export const fxPrimitivesMethods = {
     halfW: number,
     halfL: number,
     time: number,
-    camera: CameraLike
+    camera: CameraLike,
+    alpha = 1
   ): void {
     const perpX = -dirZ;
     const perpZ = dirX;
@@ -369,16 +378,18 @@ export const fxPrimitivesMethods = {
       pushAlignedGroundQuad(this, ex, by - 0.55, ez, pingR, pingR, alertRed, 1.8, glow * 0.78, 74, 1);
     };
 
-    forEachVisibleEnemyContact(this, sim, emitBlip);
+    forEachVisibleEnemyContact(this, sim, alpha, emitBlip);
   },
 
   _pushOrbitalSatSwath(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
-    sat: NonNullable<RenderSimulationLike['orbitalSat']>,
+    source: NonNullable<RenderSimulationLike['orbitalSat']>,
     camera: CameraLike,
-    time: number
+    time: number,
+    alpha = 1
   ): void {
+    const sat = satellitePose(source, snapshotDelay(sim, alpha));
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const satTeam = sat.team ?? localTeam;
     const researchSet = sim?.teams?.[satTeam]?.research as Set<string> | undefined;
@@ -610,17 +621,19 @@ export const fxPrimitivesMethods = {
     }
 
     // 5. Synchronized SAR target-lock contact pings for enemies inside the swath
-    this._pushOrbitalContactPings(sim, sat.x, sat.z, dirX, dirZ, hw, hl, time, camera);
+    this._pushOrbitalContactPings(sim, sat.x, sat.z, dirX, dirZ, hw, hl, time, camera, alpha);
   },
 
   _pushOrbitalLaunchAndBurnupFx(
     this: RendererContext,
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
-    time: number
+    time: number,
+    alpha = 1
   ): void {
     const sats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
     if (!sats.length) return;
+    const delay = snapshotDelay(sim, alpha);
 
     // The story clock samples venting, ejecta and smoke separately, even on a seek.
     const live = !sim || !storyCast(sim);
@@ -907,10 +920,16 @@ export const fxPrimitivesMethods = {
       // Two-stage Starship flight FX (directional plumes, stage-sep ring, 5 ejected pods, catch sparks)
       const rockets = sat.launchingRockets || [];
       for (let i = 0; i < rockets.length; i++) {
-        const r = rockets[i];
-        if (!r) continue;
+        const source = rockets[i];
+        if (!source) continue;
+        const r = launchPose(source, delay);
         const rTeam = numVal(r.team ?? sat.team, 0);
-        if (!this.ignoreFog && !this._isFriendlyTeam(sim, rTeam) && !this._isWorldVisible(sim, r.x, r.z)) continue;
+        if (
+          !this.ignoreFog &&
+          !this._isFriendlyTeam(sim, rTeam) &&
+          (!this._isWorldVisible(sim, source.x, source.z) || !this._isWorldVisible(sim, r.x, r.z))
+        )
+          continue;
 
         if (r.booster) {
           drawStagePlume(r.booster, i * 2, 4.8, r.storyScale, r.storyScale ? r.padY : undefined);
@@ -1016,10 +1035,16 @@ export const fxPrimitivesMethods = {
       // Atmospheric re-entry burn-up satellites: blazing plasma fireball + fiery falling streak + mid-air breakup
       const burnups = sat.burnupSats || [];
       for (let i = 0; i < burnups.length; i++) {
-        const bs = burnups[i];
-        if (!bs) continue;
+        const source = burnups[i];
+        if (!source) continue;
+        const bs = burnupPose(source, delay);
         const bsTeam = numVal(bs.team ?? sat.team, 0);
-        if (!this.ignoreFog && !this._isFriendlyTeam(sim, bsTeam) && !this._isWorldVisible(sim, bs.x, bs.z)) continue;
+        if (
+          !this.ignoreFog &&
+          !this._isFriendlyTeam(sim, bsTeam) &&
+          (!this._isWorldVisible(sim, source.x, source.z) || !this._isWorldVisible(sim, bs.x, bs.z))
+        )
+          continue;
         const rawAge = numVal(bs.age, 0);
         if (rawAge < 0) continue;
         const duration = Math.max(0.5, numVal(bs.duration, 4.6));
@@ -1437,7 +1462,8 @@ export const fxPrimitivesMethods = {
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
     uiState: RenderUiStateLike | null | undefined,
-    time: number
+    time: number,
+    alpha = 1
   ): void {
     // 5. Salvage Relay loading-bay ground marking (remembered owner and capture under fog)
     //    + Focused Scrap Fields + Tiered Yard Brackets
@@ -1527,7 +1553,7 @@ export const fxPrimitivesMethods = {
       if (!z || (z.life != null && z.life <= 0)) continue;
       if (z.team != null && !this._isFriendlyTeam(sim, z.team)) continue;
       const reduced = isRenderReducedMotion(this) || Boolean(uiState?.reducedMotion);
-      const field = satScanField(z, time, stormActive, reduced);
+      const field = satScanField(z, time, stormActive, reduced, snapshotDelay(sim, alpha));
       const { x, z: cz, radius, age, angle, fade } = field;
       const y = this.sampleTerrainHeight(x, cz) + 0.18;
       const cyan = PALETTE.vitrix.voltaicMid;
@@ -1539,7 +1565,7 @@ export const fxPrimitivesMethods = {
         this._pushBillboardQuad(x, y, cz, 3.8, 3.8, camera, cyan, 0.9, 0.77 * flash, 1, 1);
         this._pushBillboardQuad(x, y, cz, 5.5, 1.25, camera, cyan, 1, flash, 46, 1);
       }
-      this._pushRadarContactPings(sim, x, cz, radius, angle, camera, fade, reduced);
+      this._pushRadarContactPings(sim, x, cz, radius, angle, camera, fade, reduced, alpha);
     }
 
     // Orbiting LEO Starshield Constellation Phased-Array SAR Swath + Contact Pings
@@ -1548,9 +1574,9 @@ export const fxPrimitivesMethods = {
       const sat = orbitalSats[sIdx];
       if (!sat || !sat.active) continue;
       if (!this.ignoreFog && !this._isFriendlyTeam(sim, numVal(sat.team, 0))) continue;
-      this._pushOrbitalSatSwath(sim, sat, camera, time);
+      this._pushOrbitalSatSwath(sim, sat, camera, time, alpha);
     }
-    this._pushOrbitalLaunchAndBurnupFx(sim, camera, time);
+    this._pushOrbitalLaunchAndBurnupFx(sim, camera, time, alpha);
 
     const fxPal = getPalette().fx;
     const uiRipples = uiState?.ripples || [];

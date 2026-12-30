@@ -53,6 +53,7 @@ export interface UnitPose {
   reduced: boolean;
   seed: number;
   heading: number;
+  aim: number;
   bank: number;
   lights?: VehicleLights;
 }
@@ -69,7 +70,8 @@ export function sampleUnitPose(
   speed: number,
   state: string,
   reduced: boolean,
-  heading = u.yaw ?? 0
+  heading = u.yaw ?? 0,
+  turretYaw = u.turretYaw ?? heading
 ): UnitPose {
   let states = views.get(view);
   if (!states) {
@@ -90,6 +92,8 @@ export function sampleUnitPose(
     (!disabled &&
       (state === 'engineer_action' || u.towingTargetId != null || (u.selfRepairActive === true && u.type !== 'scout')));
   const drive = disabled ? 0 : clamp(speed / 5.4, 0, 1);
+  // An actor can first appear mid-stride, before we have observed any travel.
+  const inStride = !disabled && (speed > 0.15 || u.moving === true);
   let pose = states.get(u);
   if (!pose) {
     const seed = (Number(u.id) || 0) * 2.39996;
@@ -100,7 +104,7 @@ export function sampleUnitPose(
       time,
       travel: 0,
       gait: u.walkPhase ?? 0,
-      stride: speed > 0.15 ? 1 : 0,
+      stride: inStride ? 1 : 0,
       throttle: drive,
       work: working ? 1 : 0,
       cycle: working ? (time * rate + seed) % 1 : 0,
@@ -110,6 +114,7 @@ export function sampleUnitPose(
       reduced,
       seed,
       heading,
+      aim: 0,
       bank: 0,
       lights: u.type === 'scout' ? vehicleLights(speed) : undefined,
     };
@@ -121,7 +126,7 @@ export function sampleUnitPose(
       dz = z - pose.z;
     const distance = Math.hypot(dx, dz);
     const blend = 1 - Math.exp(-dt * 12);
-    const walking = !disabled && (speed > 0.15 || distance > dt * 0.15 || u.moving === true);
+    const walking = inStride || (!disabled && distance > dt * 0.15);
     pose.throttle += (drive - pose.throttle) * blend;
     pose.stride += ((walking ? 1 : 0) - pose.stride) * blend;
     pose.active += ((engaged ? 1 : 0) - pose.active) * blend;
@@ -131,8 +136,7 @@ export function sampleUnitPose(
       if (working) pose.cycle = (pose.cycle + dt * rate) % 1;
       pose.spindle += dt * rate * pose.work;
       if (distance > 0 && distance < 2.4) {
-        const yaw = u.yaw ?? 0;
-        const sign = dx * Math.sin(yaw) + dz * Math.cos(yaw) < 0 ? -1 : 1;
+        const sign = dx * Math.sin(heading) + dz * Math.cos(heading) < 0 ? -1 : 1;
         pose.travel += (sign * distance) / Math.max(0.05, scale);
         pose.gait += distance * 2.85;
       }
@@ -140,7 +144,7 @@ export function sampleUnitPose(
   } else if (dt < 0 || dt > 0.35) {
     pose.active = engaged ? 1 : 0;
     pose.work = working ? 1 : 0;
-    pose.stride = speed > 0.15 ? 1 : 0;
+    pose.stride = inStride ? 1 : 0;
     pose.throttle = drive;
     pose.time = time;
   }
@@ -158,8 +162,9 @@ export function sampleUnitPose(
       const target = -clamp(turn * 0.38, -1, 1) * limit * pose.throttle;
       pose.bank = lerp(pose.bank, target, 1 - Math.exp(-dt * 8));
     }
-    pose.heading = heading;
   }
+  pose.heading = heading;
+  pose.aim = angleDiff(heading, turretYaw);
   pose.stamp = time;
   pose.x = x;
   pose.z = z;
@@ -279,7 +284,7 @@ export function applyUnitJoint(
       }
       break;
     case 'turret':
-      ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
+      ry = pose.aim;
       if (part.retract) {
         const deployment = smoothstep(0.45, 0.97, busy);
         ty = -part.retract * (1 - deployment);
@@ -303,7 +308,7 @@ export function applyUnitJoint(
       break;
     case 'barrel':
       if (part._parentPart?.retract) sz = 0.31 + 0.69 * smoothstep(0.65, 0.99, busy);
-      if (!part.parent) ry = (u.turretYaw ?? u.yaw ?? 0) - (u.yaw ?? 0);
+      if (!part.parent) ry = pose.aim;
       if (!pose.reduced) {
         tz = Math.max(-0.23, sm.barrelOffsetZ * 0.65);
         rx = sm.barrelPitch;

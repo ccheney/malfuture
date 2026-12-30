@@ -471,6 +471,7 @@ export interface OrbitalSatLike {
   endX?: number;
   endZ?: number;
   progress?: number;
+  passDuration?: number;
   passesRemaining?: number;
   maxPasses?: number;
   satCount?: number;
@@ -698,6 +699,7 @@ export interface RenderEntityData {
   _isFogGhost?: boolean;
   prevVz?: number;
   towingTargetId?: number | null;
+  towingTargetKind?: string | null;
   rallyPoint?: BuildingState['rallyPoint'];
   inCryoLeak?: boolean;
   hasRelicId?: number | null;
@@ -798,6 +800,7 @@ export interface RenderEntityData {
 }
 
 export interface RenderableItem {
+  joints?: import('./poseSamples.js').JointPose;
   finish?: number;
   fractureAge?: number;
   entity: RenderEntityData;
@@ -949,6 +952,7 @@ export interface RenderSimulationLike {
   structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;
+  isNetClient?: boolean;
   localTeam?: number;
   playerTeam?: number;
   winner?: number | null;
@@ -1295,12 +1299,14 @@ export interface Wave2RendererLike {
   initialized?: boolean;
   setModels?: (modelLibrary: ModelLibraryLike) => void;
   drawShadow?: (
-    lightViewProj: Float32Array | { lightViewProj?: Float32Array; bounds?: CullBounds | null },
+    lightViewProj: Float32Array | { lightViewProj?: Float32Array; bounds?: CullBounds | null; alpha?: number },
     sim: RenderSimulationLike | null | undefined,
     time: number
   ) => void;
   drawGBuffer?: (
-    viewProj: Float32Array | { viewProj: Float32Array; view?: Float32Array; camera?: CameraLike; time?: number },
+    viewProj:
+      | Float32Array
+      | { viewProj: Float32Array; view?: Float32Array; camera?: CameraLike; time?: number; alpha?: number },
     sim: RenderSimulationLike | null | undefined,
     time: number
   ) => void;
@@ -1353,6 +1359,7 @@ export interface RendererContext
   _propBatches: PropBatch[];
   _ambientBatches: AmbientBatches;
   _debrisBatches: DebrisBatches;
+  _towLoads?: Map<number, { x: number; y: number; z: number }>;
   _ambientCullBounds: CullBounds | null;
   _drawListBuf?: RenderableItem[];
   _visibleBarrelTips?: Map<number, Float32Array>;
@@ -1557,7 +1564,8 @@ export interface RendererContext
     cachedStateLower?: string | null,
     liveTelemetryAllowed?: boolean,
     drive?: import('./buildingDrives.js').DriveClock,
-    unitPose?: import('./unitAnim.js').UnitPose
+    unitPose?: import('./unitAnim.js').UnitPose,
+    joints?: import('./poseSamples.js').JointPose
   ) => void;
   _randP: () => number;
   _randRange: (min: number, max: number) => number;
@@ -1589,7 +1597,8 @@ export interface RendererContext
     sweepAngle: number,
     camera: CameraLike,
     fade?: number,
-    reduced?: boolean
+    reduced?: boolean,
+    alpha?: number
   ) => void;
   _pushGroundLine: (
     ax: number,
@@ -1614,18 +1623,21 @@ export interface RendererContext
     halfW: number,
     halfL: number,
     time: number,
-    camera: CameraLike
+    camera: CameraLike,
+    alpha?: number
   ) => void;
   _pushOrbitalSatSwath: (
     sim: RenderSimulationLike | null | undefined,
     sat: NonNullable<RenderSimulationLike['orbitalSat']>,
     camera: CameraLike,
-    time: number
+    time: number,
+    alpha?: number
   ) => void;
   _pushOrbitalLaunchAndBurnupFx: (
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
-    time: number
+    time: number,
+    alpha?: number
   ) => void;
   _pushBillboardQuad: (
     cx: number,
@@ -1721,7 +1733,8 @@ export interface RendererContext
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike,
     uiState: RenderUiStateLike | null | undefined,
-    time: number
+    time: number,
+    alpha?: number
   ) => void;
   _drawFxPass?: (camera: CameraLike, time?: number) => void;
 }

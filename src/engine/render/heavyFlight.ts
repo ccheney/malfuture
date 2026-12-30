@@ -8,8 +8,10 @@ import { isEnemyUnitConcealedToViewer, type VisibilitySimLike } from '../../game
 import { angleDiff, clamp, lerp, lerpAngle } from '../math.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { BLAST_MODE } from './destruction.js';
+import { forgetPose, interpolateAngle, sampleVector } from './poseSamples.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { drawRepairLink, REPAIR_LIGHT } from './heavyLinks.js';
+import { renderTime } from './motion.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import type {
   RendererContext,
@@ -87,14 +89,16 @@ function seeLink(ctx: RendererContext, sim: RenderSimulationLike, d: Heavy, f: H
       ))
   )
     return false;
-  // Preserve the shoulder offset while interpolating the patient's movement.
-  const x = d.beamX + ((target.prevX ?? target.x) - target.x) * (1 - alpha);
-  const z = d.beamZ + ((target.prevZ ?? target.z) - target.z) * (1 - alpha);
+  // Keep the attachment on the patient's shoulder, including altitude changes.
+  // When a new lock is acquired the old repair beam must not sweep across it.
+  const link = sampleVector(ctx, sim, f, alpha, d.beamX, d.beamY, d.beamZ, d.targetId);
+  const x = target.prevX == null ? link.x : d.beamX + (target.prevX - target.x) * (1 - alpha);
+  const z = target.prevZ == null ? link.z : d.beamZ + (target.prevZ - target.z) * (1 - alpha);
   const steps = Math.max(1, Math.ceil(Math.hypot(f.x - x, f.z - z) * 2));
   for (let n = 1; n <= steps; n++)
     if (!ctx._isWorldVisible(sim, lerp(f.x, x, n / steps), lerp(f.z, z, n / steps))) return false;
   f.beamX = x;
-  f.beamY = d.beamY;
+  f.beamY = link.y;
   f.beamZ = z;
   return true;
 }
@@ -113,10 +117,11 @@ function updateBody(
     z = lerp(d.prevZ ?? d.z!, d.z!, alpha);
   if (!ctx._isWorldVisible(sim, x, z) || !ctx._isWorldVisible(sim, d.x!, d.z!)) {
     frame.byId.delete(id);
+    forgetPose(ctx, d);
     return;
   }
   let f = frame.byId.get(id);
-  const yaw = d.yaw ?? 0;
+  const yaw = interpolateAngle(ctx, sim, d, alpha, d.yaw ?? 0);
   if (!f) {
     const name = sim.teams?.[d.team]?.faction;
     const faction: Faction = Object.hasOwn(DRONE_HULL, name) ? name : 'ironbloom';
@@ -128,6 +133,7 @@ function updateBody(
       faction,
       yaw,
       roll: 0,
+      pitch: 0,
       scale: 0.82,
       flying: true,
     } as HeavyFlyer;
@@ -140,18 +146,28 @@ function updateBody(
   f.hitFlash = d.hitFlash ?? 0;
   f.empTimer = d.empTimer ?? 0;
   f.active = f.empTimer <= 0 && seeLink(ctx, sim, d, f, alpha);
+  if (!f.active) forgetPose(ctx, f);
   const bob = f.faction === 'chitin' ? 6 : f.faction === 'rustborn' ? 9 : f.faction === 'ironbloom' ? 3 : 1.8;
   const lift = lerp(d.prevY ?? d.y!, d.y!, alpha);
   f.y = lift + (reduced ? 0 : 0.065 * Math.sin(frame.clock * bob + id));
-  f.vx = (d.x! - (d.prevX ?? x)) / SIM_DT;
-  f.vz = (d.z! - (d.prevZ ?? z)) / SIM_DT;
+  const velocity = sampleVector(
+    ctx,
+    sim,
+    d,
+    alpha,
+    (d.x! - (d.prevX ?? x)) / SIM_DT,
+    0,
+    (d.z! - (d.prevZ ?? z)) / SIM_DT
+  );
+  f.vx = velocity.x;
+  f.vz = velocity.z;
   const speed = clamp(Math.hypot(f.vx, f.vz) / LOGISTICS.droneSpeed, 0, 1);
   const aim = f.active ? Math.atan2(f.beamX - x, f.beamZ - z) : yaw;
   const turn = clamp(angleDiff(f.yaw, aim), -0.65, 0.65);
   const ease = reduced || dt < 0 ? 1 : 1 - Math.exp(-dt * (f.faction === 'glassbone' ? 24 : 13));
   f.roll = lerp(f.roll, reduced ? 0 : -turn * speed * 0.76, ease);
   f.yaw = lerpAngle(f.yaw, aim, ease);
-  f.pitch = reduced ? 0 : f.active ? 0.12 : 0.23 * speed;
+  f.pitch = reduced ? 0 : lerp(f.pitch, f.active ? 0.12 : 0.23 * speed, ease);
 }
 
 function falling(f: HeavyFlyer, clock: number, reduced: boolean) {
@@ -176,7 +192,7 @@ export function prepareHeavyFlight(ctx: RendererContext, sim: Scene, alpha: numb
   let frame = frames.get(ctx);
   if (!sim || (!frame && !sim.repairDrones?.length)) return;
   const viewer = sim.localTeam ?? sim.playerTeam ?? 0;
-  const clock = (sim.time ?? 0) + SIM_DT * alpha;
+  const clock = renderTime(sim, alpha);
   if (
     !frame ||
     frame.scene !== sim ||

@@ -441,14 +441,16 @@ export function computeBuildingPartTransform(
   time: number,
   liveTelemetryAllowed: boolean,
   out: BuildingPartTransform,
-  drive?: DriveClock
+  drive?: DriveClock,
+  joints?: import('./poseSamples.js').JointPose
 ): void {
   resetTransform(out);
 
   const role = part.role || 'body';
   if (role === 'body' || role.startsWith('tier') || role.startsWith('onlyTier') || role.startsWith('conn')) return;
   const bType = strVal(entity.type);
-  const buildProg = optNum(entity.buildProgress);
+  const pose = joints ?? entity;
+  const buildProg = optNum(pose.buildProgress);
   const constructing = buildProg !== undefined && buildProg < 1.0;
 
   // The loading bed stays anchored as the remembered stockpile empties.
@@ -480,7 +482,7 @@ export function computeBuildingPartTransform(
         out.ty = -0.55;
         out.sy = 0.2;
       } else if (liveTelemetryAllowed) {
-        out.ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+        out.ry = numVal(pose.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
       }
       return;
     }
@@ -511,7 +513,7 @@ export function computeBuildingPartTransform(
       if (cooling && sinceFire < 3.0) {
         out.tz = -Math.exp(-sinceFire * 2.2) * 0.95;
       } else {
-        const directRecoil = numVal(entity.recoil, 0);
+        const directRecoil = numVal(pose.recoil, 0);
         if (directRecoil > 0) out.tz = -Math.abs(directRecoil) * 0.85;
       }
       return;
@@ -556,7 +558,7 @@ export function computeBuildingPartTransform(
   const powerFactor = poweredOff ? 0.0 : lowPower ? 0.35 : clamp(numVal(ts?.powerFactor, 1.0), 0.25, 1.25);
   const seed = numVal(entity.id, 0) * 1.37;
   const tier = getEffectiveBuildingTier(entity);
-  const aimYaw = constructing ? 0 : numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+  const aimYaw = constructing ? 0 : numVal(pose.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
 
   if (role.startsWith('drive')) {
     if (constructing || (poweredOff && !drive)) return;
@@ -751,19 +753,19 @@ export function computeBuildingPartTransform(
   if (role === 'catchCarriage') {
     // The flight simulation stores offsets in the old scaled pad's coordinates.
     // The new pads are authored at 1:1, including the two moving catch pivots.
-    const offset = clamp(numVal(entity.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
+    const offset = clamp(numVal(pose.catchCarriageY, 2.2), 0, LAUNCHPAD_STACK.carriageMaxY);
     out.ty = constructing ? 0 : armHeightForCarriage(offset) - LAUNCHPAD_STACK.carriagePivotY;
     return;
   }
   if (role === 'chopstickL' || role === 'chopstickR') {
-    const close = constructing ? 0 : clamp(numVal(entity.catchArmClose, 0.25), 0, 1);
+    const close = constructing ? 0 : clamp(numVal(pose.catchArmClose, 0.25), 0, 1);
     out.ry = (role === 'chopstickL' ? -0.42 : 0.42) * (1 - close);
     return;
   }
   if (role === 'weldRing') {
     const stage = strVal(entity.rocketStage);
     if (!poweredOff && stage === 'building_rocket') {
-      const rp = clamp(numVal(entity.rocketProgress, 0), 0, 1);
+      const rp = clamp(numVal(pose.rocketProgress, 0), 0, 1);
       const booster = LAUNCHPAD_STACK.boosterHeight * (0.25 + 0.75 * Math.min(rp / 0.55, 1));
       const ship = rp > 0.55 ? LAUNCHPAD_STACK.shipHeight * (0.25 + 0.75 * ((rp - 0.55) / 0.45)) : 0;
       out.ty = booster + ship + LAUNCHPAD_STACK.mountY - (part.pivot?.[1] ?? LAUNCHPAD_STACK.mountY);
@@ -775,7 +777,7 @@ export function computeBuildingPartTransform(
     const stage = strVal(entity.rocketStage);
     if (!poweredOff) {
       if (stage === 'building_sat') {
-        const rp = clamp(numVal(entity.rocketProgress, 0), 0, 1);
+        const rp = clamp(numVal(pose.rocketProgress, 0), 0, 1);
         out.ry = Math.sin(rp * Math.PI) * 0.85 + Math.sin(time * 2.2) * 0.08;
         out.ty = -Math.sin(rp * Math.PI) * 0.35;
       } else if (stage === 'ready_to_launch' || stage === 'launching') {
@@ -843,7 +845,7 @@ export function computeBuildingPartTransform(
   }
 
   // --- Gates, beacons, turrets, defenses ---
-  if (applyGateDoorTransform(role, numVal(entity.gateOpen, 0), out)) {
+  if (applyGateDoorTransform(role, numVal(pose.gateOpen, 0), out)) {
     return;
   }
   if (role === 'beacon') {
@@ -864,7 +866,7 @@ export function computeBuildingPartTransform(
   }
   if (role === 'barrel') {
     if (!part.parent) out.ry = aimYaw;
-    const recoil = numVal(entity.recoil, 0);
+    const recoil = numVal(pose.recoil, 0);
     if (bType === 'artillery') {
       const r = Math.abs(recoil);
       out.tz = r ? -r * 0.82 : 0;
@@ -876,29 +878,29 @@ export function computeBuildingPartTransform(
   }
   if (role === 'barrelL' || role === 'barrelR') {
     if (!part.parent) out.ry = aimYaw;
-    const recoil = numVal(entity.recoil, 0);
+    const recoil = numVal(pose.recoil, 0);
     const phaseSign = role === 'barrelL' ? 1 : -1;
     out.tz = recoil ? -Math.abs(recoil) * (0.62 + 0.12 * Math.sin(time * 28.0 * phaseSign)) : 0;
     return;
   }
   if (role === 'ammoDrum') {
-    const recoil = numVal(entity.recoil, 0);
+    const recoil = numVal(pose.recoil, 0);
     if (recoil > 0.01) out.rz = time * 12.0;
     return;
   }
   if (role === 'launcherPod') {
     if (!part.parent) out.ry = aimYaw;
-    const recoil = numVal(entity.recoil, 0);
+    const recoil = numVal(pose.recoil, 0);
     out.rx = -0.28 + recoil * 0.18;
     return;
   }
   if (parseIndexedRole(role, 'missile', 3) >= 0) {
-    const recoil = numVal(entity.recoil, 0);
+    const recoil = numVal(pose.recoil, 0);
     if (recoil > 0.01) out.tz = -recoil * 0.15;
     return;
   }
   if (role === 'cellHatches') {
-    const open = clamp(numVal(entity.recoil, 0) * 1.4 + (entity.active ? 0.8 : 0), 0, 1);
+    const open = clamp(numVal(pose.recoil, 0) * 1.4 + (entity.active ? 0.8 : 0), 0, 1);
     out.rx = -open * 1.05;
     return;
   }

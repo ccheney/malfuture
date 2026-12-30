@@ -5,8 +5,10 @@ import { holeOf } from './render/blackHole.js';
 import { stormOf } from './render/ionStorm.js';
 import { visibleBridgeSurface } from './render/bridgeSurface.js';
 import { BIOME } from '../game/mapGen.js';
-import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
-import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
+import { type DisasterView, drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
+import { sampleDisasterView } from './render/cataclysmMotion.js';
+import { renderGroundY, renderHitch, renderTime, renderX, renderYaw, renderZ, snapshotDelay } from './render/motion.js';
+import { HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
 import {
   isEnemyUnitConcealedToViewer,
   type VisibilityUnitLike,
@@ -425,8 +427,8 @@ function resolveRelicPosition(sim: any, r: any, alpha: number): { wx: number; wz
   if (r.carrierId != null) {
     carrier = findAliveRelicCarrier(sim, r.carrierId);
     if (carrier) {
-      wx = lerp(carrier.prevX ?? carrier.x, carrier.x, alpha);
-      wz = lerp(carrier.prevZ ?? carrier.z, carrier.z, alpha);
+      wx = renderX(carrier, alpha);
+      wz = renderZ(carrier, alpha);
     }
   }
   return { wx, wz, carrier };
@@ -434,13 +436,21 @@ function resolveRelicPosition(sim: any, r: any, alpha: number): { wx: number; wz
 
 // Lighting, mesh passes and particles read the same immutable snapshot.
 // Without a renderer frame counter (e.g. previews), read directly.
-const disasterViews = new WeakMap<object, { frame: number; source: object; view: unknown }>();
+interface DisasterFrame {
+  frame: number;
+  source: object;
+  view: DisasterView;
+  delay?: number;
+  sampled?: DisasterView;
+}
+const disasterViews = new WeakMap<object, DisasterFrame>();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function disasterView(renderer: ExpansionRendererHost | null | undefined, sim: any) {
+function disasterView(renderer: ExpansionRendererHost | null | undefined, sim: any, alpha?: number) {
   const source = sim?.disasters;
   if (!source?.getVisualState) return source;
   const frame = renderer?._frameRenderSeq;
-  if (!renderer || !frame) return source.getVisualState();
+  const delay = snapshotDelay(sim, alpha);
+  if (!renderer || !frame) return sampleDisasterView(source.getVisualState(), delay);
   let cache = disasterViews.get(renderer);
   if (!cache) {
     cache = { frame, source, view: source.getVisualState() };
@@ -449,8 +459,14 @@ function disasterView(renderer: ExpansionRendererHost | null | undefined, sim: a
     cache.frame = frame;
     cache.source = source;
     cache.view = source.getVisualState();
+    cache.delay = undefined;
   }
-  return cache.view;
+  if (!delay) return cache.view;
+  if (cache.delay !== delay) {
+    cache.delay = delay;
+    cache.sampled = sampleDisasterView(cache.view, delay);
+  }
+  return cache.sampled;
 }
 
 export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, ExpansionDrawItem, ExpansionParticle> {
@@ -925,6 +941,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
     const time = ctx?.time ?? sim?.time ?? 0;
     const alpha = ctx?.alpha ?? 1;
+    const bridgeY = visibleBridgeSurface(sim, Boolean(this.renderer?.ignoreFog));
     const camera = ctx?.camera || null;
     const camBounds =
       this.renderer?._ambientCullBounds || (camera ? this._computeCullBounds(camera) : ctx?.bounds) || EXP_INF_BOUNDS;
@@ -1002,7 +1019,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
 
       if (r.carrierId != null) {
         const carrier = resolved.carrier;
-        wy = carrier ? (carrier.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 : wy + 1.85;
+        wy = (carrier && !carrier.flying ? renderGroundY(carrier, wx, wz, wy, bridgeY) : (carrier?.y ?? wy)) + 1.85;
         if (inBounds(wx, wz, 8.0)) {
           // A command hull seats the gyroscope in its emitter cage. Its
           // local pivot is .95 above mesh origin, unlike a loose pickup.
@@ -1392,12 +1409,13 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     // 10. The wreck stays at the impact site. A tow carries just one cut of armor.
-    const dVis = disasterView(this.renderer, sim);
+    const dVis = disasterView(this.renderer, sim, alpha);
     if (dVis) {
       const ground = (x: number, z: number) => this._sampleHeight(sim, x, z);
       const still = isRenderReducedMotion(this.renderer);
       drawDisasterMeshes(dVis, pushMesh, ground, still, still ? 0 : time, holeOf(this.renderer));
       const hulks = dVis.crashedHulks ?? [];
+      const wreckTime = sim.time == null ? time : renderTime(sim, alpha);
       for (const h of hulks) {
         if (!inBounds(h.x, h.z, 42)) continue;
         const memory = getRememberedCrashedHulk(sim, h, localTeam, ignoreFog);
@@ -1413,7 +1431,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
             : pc.towId == null
               ? SECTION_SCRAP
               : 0;
-          drawWreckPiece(pc, remaining, pushMesh, ground, Math.max(0, (sim.time ?? time) - (h.createdAt ?? -1)), still);
+          drawWreckPiece(pc, remaining, pushMesh, ground, Math.max(0, wreckTime - (h.createdAt ?? -1)), still);
         }
       }
       for (const tow of sim?.strategy?.activeTows ?? []) {
@@ -1426,9 +1444,11 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
           (!this._isVisible(sim, rig.x, rig.z) || isEnemyUnitConcealedToViewer(rig, sim, localTeam, false))
         )
           continue;
-        const pos = towPosition(rig);
-        pushMesh('hull_load', pos.x, ground(pos.x, pos.z) + 0.055, pos.z, {
-          yaw: rig.yaw,
+        const pos = renderHitch(rig, alpha);
+        if (!ignoreFog && rig.team !== localTeam && !this._isVisible(sim, pos.x, pos.z)) continue;
+        const floor = ground(pos.x, pos.z);
+        pushMesh('hull_load', pos.x, (bridgeY?.(pos.x, pos.z, floor) ?? floor) + 0.055, pos.z, {
+          yaw: renderYaw(rig, alpha),
           scale: 0.43 + (0.24 * tow.hullScrap) / HULL_LOAD,
         });
       }
@@ -1671,7 +1691,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private _stepParticles(sim: any, dt: number): void {
+  private _stepParticles(sim: any, dt: number, alpha: number): void {
     const pScale = clamp(this.renderer?.perfRelief?.particleScale ?? 1.0, 0.1, 1.0);
     const maxParticles = Math.max(24, Math.round(MAX_EXP_PARTICLES * pScale));
     while (this._particles.length > maxParticles) {
@@ -1680,7 +1700,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
     const emitInterval = 0.06 / Math.max(0.25, pScale);
 
-    const dVis = disasterView(this.renderer, sim);
+    const dVis = disasterView(this.renderer, sim, alpha);
     if (dt > 0 && dVis && !isRenderReducedMotion(this.renderer)) {
       this._emitAccum += dt;
       if (this._emitAccum >= emitInterval) {
@@ -1884,10 +1904,11 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
   private _buildFxGeometry(sim: any, ctx: ExpansionRenderContext): void {
     const time = ctx?.time ?? sim?.time ?? 0;
     const alpha = ctx?.alpha ?? 1;
+    const bridgeY = visibleBridgeSurface(sim, Boolean(this.renderer?.ignoreFog));
     const camera = ctx?.camera || null;
     const dt = this._lastTime !== null ? clamp(time - this._lastTime, 0, 0.05) : 0.016;
     this._lastTime = time;
-    this._stepParticles(sim, ctx?.paused ? 0 : dt);
+    this._stepParticles(sim, ctx?.paused ? 0 : dt, alpha);
 
     const bounds = camera ? this._computeCullBounds(camera) : EXP_INF_BOUNDS;
     const inBounds = (wx: number, wz: number, pad = 12.0): boolean => SubRender.isPointInBounds(bounds, wx, wz, pad);
@@ -1905,7 +1926,11 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       if (r.carrierId != null) {
         if (!inBounds(wx, wz, 19)) continue;
         const rise = this._mountedCore(sim, carrier, wx, wz) ? 0.11 : 0.56 * 0.95 + Math.sin(clock * 3.4 + i) * 0.14;
-        const y = (carrier?.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 + rise;
+        const floor = this._sampleHeight(sim, wx, wz);
+        const y =
+          (carrier && !carrier.flying ? renderGroundY(carrier, wx, wz, floor, bridgeY) : (carrier?.y ?? floor)) +
+          1.85 +
+          rise;
         emitSiteSignal(signal, camera, 'carried', wx, y, wz, [1, 0.74, 0.25], i, clock, still, true, true);
       } else if (r.socketBuildingId != null) {
         // One uplink per mast even if several cores share its socket.
@@ -2795,7 +2820,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     // 6. Cataclysm VFX: Warning Reticle/Corridor, Reentry Envelope, Shockwave Dome, Forked 3D Cel-Lightning, Acid Seeps
-    const dVis = disasterView(this.renderer, sim);
+    const dVis = disasterView(this.renderer, sim, alpha);
     if (dVis) {
       const acidFocus = dVis.acidSurgeActive ? getAcidSurgeFocus(dVis) : null;
       if (

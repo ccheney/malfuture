@@ -66,7 +66,9 @@ export function drawCrashTrail(
       const sample = Math.min(stamp, last);
       if (sample < first) break;
       const t = (age - sample) / 0.9;
-      const seed = b.id * 0.73 + stamp * 7.3 + engine;
+      // The moving tip hasn't reached the next fixed emission point yet.
+      // Keep its size and drift continuous when that point joins the wake.
+      const seed = b.id * 0.73 + sample * 7.3 + engine;
       crashFrame(plume, b, sample, reduced);
       const x = plume[12] + offset * plume[0] - scale * plume[8] * 0.46 + Math.sin(seed) * t * 0.35;
       const y = plume[13] + offset * plume[1] - scale * plume[9] * 0.46 + t * (0.71 + 0.46 * t);
@@ -78,7 +80,24 @@ export function drawCrashTrail(
       const r = scale * (0.29 + t * 1.39 + 0.086 * Math.cos(seed * 5)) * (engine ? 0.72 : 1);
       const opacity = (1 - t * t) * (reduced ? 0.45 : 0.87);
       if (visible && !reduced && t < 0.28) {
-        ctx._pushTaperedBeam(px, py, pz, x, y, z, r * 0.71, r, camera, flame, 0, opacity, COMBAT_FX.fire, 0, seed);
+        const fade = clamp((0.28 - t) / 0.08, 0, 1);
+        ctx._pushTaperedBeam(
+          px,
+          py,
+          pz,
+          x,
+          y,
+          z,
+          r * 0.71,
+          r,
+          camera,
+          flame,
+          0,
+          opacity * fade,
+          COMBAT_FX.fire,
+          0,
+          seed
+        );
       }
       const fire = t < 0.44;
       if (fire && !reduced && t > 0.045) {

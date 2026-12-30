@@ -13,6 +13,7 @@ import {
   type BlastStyle,
 } from './fxBlastStyle.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
+import { forgetPose, sampleVector } from './poseSamples.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import type {
   BlastEffectLike,
@@ -130,35 +131,41 @@ function star(
   ctx._pushBillboardQuad(x, y, z, r, r, cam, color, 0, opacity, BLAST_MODE.star, 0, age, x * 0.7 + z);
 }
 
-const heading = [0, 0, 0];
+interface Heading {
+  x: number;
+  y: number;
+  z: number;
+}
 
-/** Fill `heading` with the direction of flight and return its length. A new shot has not moved yet and points at its target. */
-function aim(p: Shot, x: number, y: number, z: number): number {
-  heading[0] = p.x - (p.prevX ?? p.x);
-  heading[1] = (p.y ?? y) - (p.prevY ?? y);
-  heading[2] = p.z - (p.prevZ ?? p.z);
-  if (!heading[0] && !heading[1] && !heading[2]) {
-    heading[0] = p.vx ?? (p.tx ?? x) - x;
-    heading[1] = p.vy ?? (p.ty ?? y) - y;
-    heading[2] = p.vz ?? (p.tz ?? z) - z;
+/** The missile and its entire wake must turn together. Interpolate directions,
+ * not speed, so a short initial segment doesn't snap to the next heading. */
+function aim(ctx: RendererContext, scene: RenderSimulationLike, p: Shot, alpha: number): Heading {
+  let dx = p.x - (p.prevX ?? p.x);
+  let dy = (p.y ?? 0.8) - (p.prevY ?? p.y ?? 0.8);
+  let dz = p.z - (p.prevZ ?? p.z);
+  if (!dx && !dy && !dz) {
+    dx = p.vx ?? (p.tx ?? p.x) - p.x;
+    dy = p.vy ?? (p.ty ?? p.y ?? 0.8) - (p.y ?? 0.8);
+    dz = p.vz ?? (p.tz ?? p.z) - p.z;
   }
-  return Math.hypot(heading[0], heading[1], heading[2]);
+  const len = Math.hypot(dx, dy, dz) || 1;
+  return sampleVector(ctx, scene, p, alpha, dx / len, dy / len, dz / len);
 }
 
 /** A stubby body with a painted band, so a rocket reads as a rocket in flight. */
 function drawRocket(
   ctx: RendererContext,
   cam: CameraLike,
-  p: Shot,
+  heading: Heading,
   x: number,
   y: number,
   z: number,
   size: number,
   color: RgbTuple
 ): void {
-  const len = aim(p, x, y, z);
+  const { x: dx, y: dy, z: dz } = heading;
+  const len = Math.hypot(dx, dy, dz);
   if (len < 0.001) return;
-  const [dx, dy, dz] = heading;
   const back = (size * 0.72) / len,
     front = (size * 0.28) / len,
     wide = size * 0.2;
@@ -179,14 +186,13 @@ function drawRocket(
   );
 }
 
-function warning(ctx: RendererContext, p: Shot, kind: string, weight: number, x: number, z: number): void {
-  const progress = clamp(p.progress ?? 0, 0, 1);
+function warning(ctx: RendererContext, p: Shot, kind: string, progress: number, x: number, z: number): void {
   const ease = 1 - Math.pow(1 - progress, 2.2);
   const r = Math.max(kind === 'shell' ? 1.35 : 2.4, p.splash ?? (kind === 'shell' ? 1.5 : 3));
   const y = ctx.sampleTerrainHeight(x, z) + 0.09;
   const outer = r * lerp(1.12, 0.96, ease);
   const inner = r * lerp(0.15, 0.98, ease);
-  const opacity = weight * (0.35 + 0.65 * ease);
+  const opacity = (kind === 'shell' ? 0.61 : 0.85) * (0.35 + 0.65 * ease);
   pushAlignedGroundQuad(ctx, x, y, z, outer, outer, COPPER, 0, opacity, COMBAT_FX.warning, 1, ease, 0);
   pushAlignedGroundQuad(
     ctx,
@@ -215,6 +221,7 @@ function drawArc(
   x: number,
   y: number,
   z: number,
+  progress: number,
   style: Trail,
   color: RgbTuple,
   plume?: FlightStyle
@@ -226,14 +233,23 @@ function drawArc(
     dz = sz - z;
   const flown = Math.hypot(dx, dz);
   if (flown < 0.001) return;
-  const length = Math.hypot(sx - (p.tx ?? x), sz - (p.tz ?? z));
-  const frac = clamp(flown / Math.max(0.01, length), 0, 1);
-  const ty = p.ty ?? y;
-  const lift = frac > 0.001 && frac < 0.999 ? (y - lerp(sy, ty, frac)) / Math.sin(frac * Math.PI) : 0;
+  // Recover the trajectory's arc from a single simulation sample. Measuring
+  // the interpolated head against a moving target makes the ribbon jump at
+  // every tick and can divide by almost zero when the target turns back.
+  const fraction = p.progress ?? 0;
+  const lift =
+    fraction > 0.001 && fraction < 0.999 && p.ty !== undefined
+      ? ((p.y ?? y) - lerp(sy, p.ty, fraction)) / Math.sin(fraction * Math.PI)
+      : 0;
+  const phase = progress * Math.PI;
+  const rise = Math.sin(phase);
   const span = Math.min(1, style.length / Math.hypot(flown, y - sy));
   // Share the two edge vertices at each joint. Independent straight ribbons
   // leave visible wedges where the wake bends, especially over the apex.
-  const sections = Math.max(2, Math.ceil((span * flown) / 0.79));
+  // Grow the last segment instead of spreading all the existing smoke beads
+  // onto a new set of positions each time the wake gets longer.
+  const spacing = Math.min(0.5, 0.79 / (span * flown));
+  const sections = Math.ceil(1 / spacing);
   const view = cam.view;
   let hx = x,
     hy = y,
@@ -242,13 +258,13 @@ function drawArc(
     oldY = 0,
     oldZ = 0;
   for (let i = 0; i <= sections; i++) {
-    const u = i / sections;
+    const u = Math.min(1, i * spacing);
     const px = x + dx * span * u,
       pz = z + dz * span * u;
     if (i > 0 && !ctx._isWorldVisible(scene, px, pz)) break;
-    const travel = frac * (1 - span * u);
-    const py = i === 0 ? y : lerp(sy, ty, travel) + Math.sin(travel * Math.PI) * lift;
-    if (plume && i % 2 === 1) {
+    const travel = phase * (1 - span * u);
+    const py = i === 0 ? y : lerp(y, sy, span * u) + (Math.sin(travel) - (1 - span * u) * rise) * lift;
+    if (plume && i % 2 === 1 && i < sections) {
       // Beads of cold smoke that part and shrink behind the rocket.
       const size = (0.62 + u * 0.66) * (p.attackerType === 'sam' ? 1 : 0.73);
       const seed = sx * 0.23 + sz * 0.19 + i;
@@ -262,14 +278,14 @@ function drawArc(
         cam,
         SMOKE,
         plume.style.shape * 64,
-        1,
+        clamp((span * flown - i * 0.79) / 0.79, 0, 1),
         BLAST_MODE.puff,
         0,
         age,
         seed
       );
     }
-    const dy = -(ty - sy + Math.cos(travel * Math.PI) * Math.PI * lift) * frac;
+    const dy = sy - y + (rise - Math.cos(travel) * phase) * lift;
     let ex = dy * view[10] - dz * view[6];
     let ey = dz * view[2] - dx * view[10];
     let ez = dx * view[6] - dy * view[2];
@@ -306,7 +322,7 @@ function drawArc(
         style.mode,
         0,
         1 - u,
-        1 - (i - 1) / sections
+        1 - (i - 1) * spacing
       );
     hx = px;
     hy = py;
@@ -322,6 +338,7 @@ function drawTrail(
   scene: Scene,
   cam: CameraLike,
   p: Shot,
+  heading: Heading,
   x: number,
   y: number,
   z: number,
@@ -329,9 +346,9 @@ function drawTrail(
   color: RgbTuple,
   phase: number
 ): void {
-  const len = aim(p, x, y, z);
+  const { x: dx, y: dy, z: dz } = heading;
+  const len = Math.hypot(dx, dy, dz);
   if (len < 0.001) return;
-  const [dx, dy, dz] = heading;
   const flown =
     p.startX === undefined ? style.length : Math.hypot(x - p.startX, y - (p.startY ?? y), z - (p.startZ ?? z));
   const distance = Math.min(flown, style.length);
@@ -376,7 +393,7 @@ export function drawProjectiles(
 ): void {
   beginShots(this);
   const list = sim?.projectiles;
-  if (!list?.length) return;
+  if (!sim || !list?.length) return;
   const reduced = isRenderReducedMotion(this);
   const clock = reduced ? 0 : time;
   for (const p of list) {
@@ -384,6 +401,7 @@ export function drawProjectiles(
     const kind = p.kind || p.type || 'tracer';
     const base = Object.hasOwn(trails, kind) ? trails[kind] : tracer;
     const arc = base.mode === COMBAT_FX.arc;
+    const progress = clamp((p.progress ?? 0) - (p.duration ? ((1 - alpha) * SIM_DT) / p.duration : 0), 0, 1);
     const x = lerp(p.prevX ?? p.x, p.x, alpha),
       y = lerp(p.prevY ?? p.y ?? 0.8, p.y ?? 0.8, alpha),
       z = lerp(p.prevZ ?? p.z, p.z, alpha);
@@ -399,10 +417,15 @@ export function drawProjectiles(
       p.tz <= bounds.maxZ &&
       this._isWorldVisible(sim, p.tx, p.tz)
     ) {
-      warning(this, p, kind, kind === 'shell' ? 0.61 : 0.85, p.tx, p.tz);
+      const landing = sampleVector(this, sim, p, alpha, p.tx, 0, p.tz);
+      if (this._isWorldVisible(sim, landing.x, landing.z)) warning(this, p, kind, progress, landing.x, landing.z);
+    } else if (arc) {
+      forgetPose(this, p);
     }
-    if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ || !this._isWorldVisible(sim, x, z))
+    if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ || !this._isWorldVisible(sim, x, z)) {
+      if (!arc) forgetPose(this, p);
       continue;
+    }
     const faction = teamBlastStyle(sim, p.team);
     const look = blastStyle(faction);
     recordShot(this, p.tx ?? x, p.tz ?? z, faction);
@@ -413,9 +436,10 @@ export function drawProjectiles(
       const air = airStyle(sim, p.team);
       style = air[source];
       const mist = !reduced && (this.perfRelief?.particleScale ?? 1) > 0.5 ? air : undefined;
-      drawArc(this, sim, camera, p, x, y, z, style, air.color, mist);
-      if (!reduced) drawTrail(this, sim, camera, p, x, y, z, air.core, air.accent, phase);
-      drawRocket(this, camera, p, x, y, z, source === 'sam' ? 2.3 : 1.7, air.color);
+      const heading = aim(this, sim, p, alpha);
+      drawArc(this, sim, camera, p, x, y, z, progress, style, air.color, mist);
+      if (!reduced) drawTrail(this, sim, camera, p, heading, x, y, z, air.core, air.accent, phase);
+      drawRocket(this, camera, heading, x, y, z, source === 'sam' ? 2.3 : 1.7, air.color);
       this._pushBillboardQuad(x, y, z, 0.8, 0.8, camera, air.color, 0, 0.35, 1);
       continue;
     }
@@ -430,11 +454,13 @@ export function drawProjectiles(
       const glow = kind === 'missile' ? 0.8 : 0.5;
       this._pushBillboardQuad(x, y, z, glow, glow, camera, color, 0, 0.35, 1);
     }
-    if (arc && source !== 'gunship') drawArc(this, sim, camera, p, x, y, z, style, color);
-    else drawTrail(this, sim, camera, p, x, y, z, style, color, phase);
-
-    if (kind === 'missile' && source !== 'gunship') drawRocket(this, camera, p, x, y, z, 1.45, color);
-    else if (kind === 'flame') {
+    if (arc && source !== 'gunship') drawArc(this, sim, camera, p, x, y, z, progress, style, color);
+    else {
+      const heading = aim(this, sim, p, alpha);
+      drawTrail(this, sim, camera, p, heading, x, y, z, style, color, phase);
+      if (kind === 'missile' && source !== 'gunship') drawRocket(this, camera, heading, x, y, z, 1.45, color);
+    }
+    if (kind === 'flame') {
       const ball = look.shape * 64;
       this._pushBillboardQuad(x, y, z, 0.96, 0.96, camera, color, ball, 1, BLAST_MODE.billow, 0, 0.18, phase * 0.32);
     } else if (kind === 'swarm') {

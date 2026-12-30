@@ -18,6 +18,8 @@ import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../../g
 import { PALETTE, getActiveColorblindMode, getTeamColor } from '../../assets/palette.js';
 import { DEFAULT_KEYBINDS, formatKeyCodeLabel, type KeybindMap } from '../../game/input.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
+import { renderX, renderZ } from '../../engine/render/motion.js';
+import { isEnemyUnitConcealedToViewer } from '../../game/visibilityHelpers.js';
 import { commandCoreOffer } from '../../game/sim/commandCore.js';
 import {
   formatCampaignSafeDescription,
@@ -1994,7 +1996,11 @@ function findById(list: unknown, id: unknown): OrderPathPointLike | null {
  * or the drop-off building. `moveGoal` is read only in states whose every order sets it; elsewhere it can be left
  * over from an earlier order. Returns null when the target is unknown or gone.
  */
-export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint | null {
+export function getCurrentOrderTarget(
+  u: Record<string, any>,
+  sim?: Record<string, any> | null,
+  alpha = 1
+): OrderPathPoint | null {
   switch (String(u.state || '')) {
     case 'MOVING':
     case 'ATTACK_MOVE':
@@ -2008,17 +2014,21 @@ export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<strin
           ? sim.findEntityById(id)
           : (findById(sim?.units, id) ?? findById(sim?.buildings, id));
       const point = toOrderPathPoint(target);
-      // The sim keeps chasing a target that slips into fog; the line must not follow it there.
-      if (
-        point &&
-        target?.kind !== 'building' &&
-        target?.team !== u.team &&
-        typeof sim?.fog?.isWorldVisible === 'function' &&
-        !sim.fog.isWorldVisible(point.x, point.z)
-      ) {
-        return null;
+      if (!point || target.kind === 'building') return point;
+      const x = renderX(target, alpha);
+      const z = renderZ(target, alpha);
+      // Suppress either end of a fog crossing, including the part of a tick
+      // where a newly visible target is still drawn outside vision.
+      if (target.team !== u.team) {
+        if (isEnemyUnitConcealedToViewer(target, sim, u.team)) return null;
+        if (
+          typeof sim?.fog?.isWorldVisible === 'function' &&
+          (!sim.fog.isWorldVisible(point.x, point.z) ||
+            ((x !== point.x || z !== point.z) && !sim.fog.isWorldVisible(x, z)))
+        )
+          return null;
       }
-      return point;
+      return { x, z };
     }
     case 'ATTACK_PROP': {
       // `attackPropId` holds the prop's `propId`; destructible props live in `destructibleProps`.
@@ -2056,8 +2066,12 @@ export function getCurrentOrderTarget(u: Record<string, any>, sim?: Record<strin
  * unit to the patrol point it is heading to, then round the loop back to that point. Returns no points when nothing
  * is queued.
  */
-export function getOrderPathPoints(u: Record<string, any>, sim?: Record<string, any> | null): OrderPathPoint[] {
-  const here = { x: u.wx ?? u.x ?? 0, z: u.wz ?? u.z ?? 0 };
+export function getOrderPathPoints(
+  u: Record<string, any>,
+  sim?: Record<string, any> | null,
+  alpha = 1
+): OrderPathPoint[] {
+  const here = { x: renderX(u, alpha), z: renderZ(u, alpha) };
   const pts: OrderPathPoint[] = [];
   const patrolPts =
     Array.isArray(u.patrolPoints) && u.patrolPoints.length >= 2
@@ -2085,7 +2099,7 @@ export function getOrderPathPoints(u: Record<string, any>, sim?: Record<string, 
   if (!hasQueue && !isPatrol && !landing) return pts;
 
   pts.push(here);
-  const goal = landing ?? getCurrentOrderTarget(u, sim);
+  const goal = landing ?? getCurrentOrderTarget(u, sim, alpha);
   if (goal) pts.push(goal);
   const origin = isPatrol ? toOrderPathPoint(u.patrolOrigin) : null;
   if (origin) pts.push(origin);

@@ -32,6 +32,14 @@ import type { SimulationLike } from '../game/types.js';
 import { isSimClockHeld, nextTrackedZoomHeight, saveIntroSettings } from '../ui/introSettings.js';
 import { type GameBindings } from './mount.js';
 
+// Guest playback already samples between buffered snapshots every frame.
+// A paused clock retains its fraction, avoiding a hop on pause and resume.
+function motionFraction({ live, replayManager, introSession }: GameBindings, guest: boolean) {
+  const playback = replayManager.playback;
+  if (guest || live.sim?.gameOver || playback?.ended || isSimClockHeld(introSession)) return 1;
+  return clamp(playback ? playback.accumulator / playback.stepDt : live.accumulator / SIM_DT, 0, 1);
+}
+
 export function frame(bindings: GameBindings, now: number): void {
   const {
     _cinOpts,
@@ -164,7 +172,9 @@ export function frame(bindings: GameBindings, now: number): void {
     updateHudNetStatus();
   }
   // The sim's disaster cinematic, or Siege's camera-only Dreadnought Fall: either one takes the camera
+  const guest = !replayManager.playback && netSession.isGuest();
   _cinOpts.gameOver = Boolean(live.sim?.gameOver);
+  _cinOpts.alpha = motionFraction(bindings, guest);
   const activeCin = resolveDisasterCameraTakeover(live.sim?.disasters, _cinOpts, _cinOut);
   if (activeCin && !live.wasCinematicActive) {
     live.cinematicReturnCam = { x: camera.targetX, z: camera.targetZ, height: camera.height };
@@ -963,12 +973,7 @@ export function frame(bindings: GameBindings, now: number): void {
     // The canvas has no border or padding. Match clientWidth's integer
     // CSS pixels without forcing layout between the render passes.
     renderUiStateObj.canvasCssWidth = Math.round(live.cachedCanvasCssW);
-    // Replay ticks have their own accumulator, including during slow playback.
-    const playback = replayManager.playback;
-    const alpha =
-      uiState.paused || aftermath || playback?.paused || playback?.ended
-        ? 1
-        : clamp(playback ? playback.accumulator / playback.stepDt : live.accumulator / SIM_DT, 0, 1);
+    const alpha = aftermath ? 1 : motionFraction(bindings, guest);
 
     let hasBreakingEvent = false;
     if (tickChanged) {
@@ -1047,14 +1052,14 @@ export function frame(bindings: GameBindings, now: number): void {
     let aftermathView;
     if (drawFrame && !live.activeSeekToken) {
       if (aftermath && !covered) {
-        aftermathView = aftermath.frame(cityFrame(live.sim, renderSim), (kind, x, z) =>
+        aftermathView = aftermath.frame(cityFrame(live.sim, renderSim, alpha, guest), (kind, x, z) =>
           audio.playExplosion(kind, x, z)
         );
       }
       // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
       if (!live.dialogs?.lobbyStage?.covering) {
         live.renderer?.render(
-          (aftermathView ?? cityFrame(live.sim, renderSim)) as unknown as RenderSimulationLike,
+          (aftermathView ?? cityFrame(live.sim, renderSim, alpha, guest)) as unknown as RenderSimulationLike,
           camera as unknown as RenderCameraLike,
           renderUiStateObj as unknown as RenderUiStateLike,
           timeSec,
@@ -1117,7 +1122,8 @@ export function frame(bindings: GameBindings, now: number): void {
         timeSec,
         live.cachedCanvasCssW,
         live.cachedCanvasCssH,
-        now * 0.001
+        now * 0.001,
+        alpha
       );
     }
   }

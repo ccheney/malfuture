@@ -167,6 +167,26 @@ test('beam endpoints follow the moving hull, disappear at an occluded midpoint a
   assert.equal(prepareHeavyFlight(ctx, sim, 1, bounds)?.count, 0, 'a redocked drone must not crash');
 });
 
+test('heavy drones keep the same pitch and repair height across tick boundaries', () => {
+  const sim = scene('rustborn');
+  const { ctx } = view();
+  const d = sim.repairDrones[0];
+  const pose = (alpha: number) => ({ ...prepareHeavyFlight(ctx, sim, alpha, bounds)!.pool[0] });
+  const last = pose(1);
+  sim.time += 0.05;
+  d.beamY += 1;
+  d.prevX = d.x;
+  const before = structuredClone(sim);
+  assert.equal(pose(0).beamY, last.beamY);
+  assert.equal(pose(0.5).beamY, 1.22);
+  assert.deepEqual(sim, before);
+  const end = pose(1);
+  sim.time += 0.05;
+  d.beamActive = false;
+  assert.equal(pose(0).pitch, end.pitch);
+  assert.ok(pose(0.5).pitch < end.pitch);
+});
+
 test('command fields have five distinct rims, non-stacking marks and no leaked coverage from a hidden source', () => {
   const styles = new Set<string>();
   for (const faction of factions) {

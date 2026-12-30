@@ -1,7 +1,10 @@
 import { reportText } from '../../i18n/warReports.js';
 import { BUILDINGS, UNITS, POWERS } from '../../game/config.js';
 import { getActiveColorblindMode, getSemanticPalette } from '../../assets/palette.js';
-import { TILE_SIZE, clamp, projectToScreen } from '../../engine/math.js';
+import { TILE_SIZE, clamp, lerp, projectToScreen } from '../../engine/math.js';
+import { visibleBridgeSurface } from '../../engine/render/bridgeSurface.js';
+import { renderGroundY, renderX, renderZ } from '../../engine/render/motion.js';
+import type { RenderSimulationLike } from '../../engine/render/programsAndBuffers.js';
 import { PICK_HEIGHT } from '../../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from '../siteReadout.js';
 import { drawAirliftRange } from '../airliftHud.js';
@@ -24,6 +27,26 @@ import { type SimulationLike, type UnitState } from '../../game/types.js';
 import { getVisibleDoomsdayStrikes, type HudSimLike, getOrderPathPoints } from './viewModels.js';
 import type { HUDController } from './controller.js';
 
+// Only moving, drawn units need a new height sample. Keep explicit world
+// heights in static previews and avoid reading terrain behind the fog.
+function overlayHeight(
+  sim: HudSimLike,
+  u: Record<string, any>,
+  x: number,
+  z: number,
+  bridgeY: ReturnType<typeof visibleBridgeSurface>,
+  enemy = false
+): number | null {
+  const y = u.wy ?? u.y ?? 0;
+  if (x === (u.wx ?? u.x) && z === (u.wz ?? u.z)) return y;
+  if (sim.fog?.isWorldVisible?.(x, z) === false) return enemy ? null : y;
+  const terrain = sim.map?.getHeightAtWorld?.(x, z);
+  if (terrain == null) return y;
+  const def = UNITS[u.type];
+  if (u.flying || def?.flying) return terrain + (u.hoverHeight ?? def?.hoverHeight ?? 3.8);
+  return renderGroundY(u, x, z, terrain, bridgeY);
+}
+
 export function drawEntityOverlays(
   this: HUDController,
   ctx: CanvasRenderingContext2D,
@@ -31,7 +54,8 @@ export function drawEntityOverlays(
   uiState: Record<string, any>,
   viewProj: Float32Array | number[],
   w: number,
-  h: number
+  h: number,
+  alpha = 1
 ): void {
   const selectedSet = this._populateOverlaySelectedSet(uiState);
   const groupLookup = uiState.unitToGroup || new Map();
@@ -53,7 +77,8 @@ export function drawEntityOverlays(
     viewProj,
     w,
     h,
-    ctx
+    ctx,
+    alpha
   );
 
   // Selected / damaged building health bar + rally line
@@ -208,7 +233,11 @@ export function drawEntityOverlays(
     const dr = repDrones[i];
     if (!dr || dr.hp <= 0 || dr.hp >= (dr.maxHp || 65)) continue;
     if (dr.team !== playerTeam && !isVisibleWorld(dr.x, dr.z)) continue;
-    const scr = projectToScreen(dr.x, (dr.y || 2.4) + 0.55, dr.z, viewProj, w, h, this._projScratch);
+    const dx = renderX(dr, alpha);
+    const dz = renderZ(dr, alpha);
+    if (dr.team !== playerTeam && (dr.x !== dx || dr.z !== dz) && !isVisibleWorld(dx, dz)) continue;
+    const dy = lerp(dr.prevY ?? dr.y ?? 2.4, dr.y ?? 2.4, alpha);
+    const scr = projectToScreen(dx, dy + 0.55, dz, viewProj, w, h, this._projScratch);
     if (!scr || !scr.visible) continue;
     const bw = 18;
     const bx = Math.round(scr.x - bw / 2);
@@ -234,17 +263,17 @@ function drawUnitOverlays(
   viewProj: number[] | Float32Array<ArrayBufferLike>,
   w: number,
   h: number,
-  ctx: CanvasRenderingContext2D
+  ctx: CanvasRenderingContext2D,
+  alpha: number
 ): void {
+  const bridgeY = visibleBridgeSurface(sim as unknown as RenderSimulationLike, Boolean(uiState.ignoreFog));
   // Draw control group badges, veterancy stars, AI Telemetry locks & micro HP bars
   for (const u of sim.units || []) {
     if (!u || u.dead || u.hp <= 0) continue;
-    const wx = u.wx ?? u.x ?? 0;
-    const wz = u.wz ?? u.z ?? 0;
     const isEnemy = this._isEnemyTeam(sim, playerTeam, u.team);
     if (
       isEnemy &&
-      (!isVisibleWorld(wx, wz) ||
+      (!isVisibleWorld(u.wx ?? u.x ?? 0, u.wz ?? u.z ?? 0) ||
         isEnemyUnitConcealedToViewer(
           u as VisibilityUnitLike,
           sim as unknown as VisibilitySimLike,
@@ -282,7 +311,11 @@ function drawUnitOverlays(
     )
       continue;
 
-    const wy = (u.wy ?? u.y ?? 0) + (UNITS[u.type]?.flying ? 1.25 : 1.8);
+    const wx = renderX(u, alpha);
+    const wz = renderZ(u, alpha);
+    const base = overlayHeight(sim, u, wx, wz, bridgeY, isEnemy);
+    if (base == null) continue;
+    const wy = base + (UNITS[u.type]?.flying ? 1.25 : 1.8);
     const scr = projectToScreen(wx, wy, wz, viewProj, w, h, this._projScratch);
     if (!scr || !scr.visible) continue;
 
@@ -400,7 +433,8 @@ export function drawHarvesterTethers(
   uiState: Record<string, any>,
   viewProj: Float32Array | number[],
   w: number,
-  h: number
+  h: number,
+  alpha = 1
 ): void {
   const selIds: number[] = uiState.selectedIds || [];
   if (selIds.length === 0) return;
@@ -410,14 +444,14 @@ export function drawHarvesterTethers(
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
   const buildings = sim.buildings || [];
   const sem = getSemanticPalette();
+  const bridgeY = visibleBridgeSurface(sim as unknown as RenderSimulationLike, Boolean(uiState.ignoreFog));
 
   for (const u of sim.units || []) {
     if (!u || u.dead || u.hp <= 0 || u.type !== 'harvester' || u.team !== playerTeam || !selectedSet.has(u.id)) {
       continue;
     }
-    const ux = u.wx ?? u.x ?? 0;
-    const uz = u.wz ?? u.z ?? 0;
-    const uy = (u.wy ?? u.y ?? 0) + 0.65;
+    const ux = renderX(u, alpha);
+    const uz = renderZ(u, alpha);
 
     let ref: Record<string, any> | null = null;
     if (u.targetRefineryId != null) {
@@ -444,6 +478,7 @@ export function drawHarvesterTethers(
     }
     if (!ref) continue;
 
+    const uy = (overlayHeight(sim, u, ux, uz, bridgeY) ?? 0) + 0.65;
     const rx = ref.wx ?? ref.x ?? 0;
     const rz = ref.wz ?? ref.z ?? 0;
     const ry = (ref.wy ?? ref.y ?? 0) + 0.9;
@@ -497,7 +532,8 @@ export function drawWaypointAndPatrolPaths(
   uiState: Record<string, any>,
   viewProj: Float32Array | number[],
   w: number,
-  h: number
+  h: number,
+  alpha = 1
 ): void {
   const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
   const selectedSet = this._populateOverlaySelectedSet(uiState);
@@ -515,15 +551,19 @@ export function drawWaypointAndPatrolPaths(
               : (sim.map?.getHeightAtWorld?.(x, z) ?? 0)
         : null;
     if (flightHeight && !this.readOnlyMode) {
-      drawAirliftRange(ctx, u as UnitState, viewProj, w, h, flightHeight, this._projScratch);
+      drawAirliftRange(ctx, u as UnitState, viewProj, w, h, flightHeight, this._projScratch, alpha);
     }
 
     const uy = (u.wy ?? u.y ?? 0) + 0.35;
-    const pts = getOrderPathPoints(u, sim as unknown as Record<string, any>);
+    const pts = getOrderPathPoints(u, sim, alpha);
     if (pts.length < 2) continue;
     const projected = [];
     for (const p of pts) {
-      const py = flightHeight ? flightHeight(p.x, p.z) : (sim.map?.getHeightAtWorld?.(p.x, p.z) ?? uy);
+      const py = flightHeight
+        ? flightHeight(p.x, p.z)
+        : sim.fog?.isWorldVisible?.(p.x, p.z) === false
+          ? uy
+          : (sim.map?.getHeightAtWorld?.(p.x, p.z) ?? uy);
       const scr = projectToScreen(p.x, py + 0.35, p.z, viewProj, w, h);
       if (scr) projected.push(scr);
     }
@@ -682,7 +722,8 @@ export function drawCampaignObjectivePins(
   viewProj: Float32Array | number[],
   w: number,
   h: number,
-  timeSec: number
+  timeSec: number,
+  alpha = 1
 ): void {
   const rawSim = sim as unknown as {
     campaignRuntime?: CampaignScenarioEngine | null;
@@ -799,8 +840,11 @@ export function drawCampaignObjectivePins(
     if (!nu.id || / (?:#?\d+|ALPHA|BETA)$/.test(nu.label) || nu.label === 'CYBERTRUCK SCOUT') continue;
     const unit = rawSim.units?.find((u) => u && !u.dead && u.hp > 0 && u.id === nu.id);
     if (!unit || unit.team !== engine.playerTeam) continue;
-    const uy = (cmap.getHeightAtWorld?.(unit.x, unit.z) ?? 0) + 2.8;
-    const scr = projectToScreen(unit.x, uy, unit.z, viewProj, w, h, this._projScratch);
+    const x = renderX(unit, alpha);
+    const z = renderZ(unit, alpha);
+    const ground = sim.fog?.isWorldVisible?.(x, z) === false ? unit.y : cmap.getHeightAtWorld?.(x, z);
+    const uy = (ground ?? 0) + 2.8;
+    const scr = projectToScreen(x, uy, z, viewProj, w, h, this._projScratch);
     if (!scr || !scr.visible || scr.x < minX || scr.x > maxX || scr.y < minY || scr.y > maxY) continue;
     ctx.save();
     ctx.font = '700 10px "Chakra Petch", "JetBrains Mono", monospace';

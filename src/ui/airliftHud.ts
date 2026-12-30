@@ -1,4 +1,5 @@
 import { projectToScreen, WORLD_SIZE, type Mat4Like, type ScreenProjection } from '../engine/math.js';
+import { renderX, renderZ } from '../engine/render/motion.js';
 import { getDefShort, UNITS } from '../game/config.js';
 import { canBoardDropship, DROPSHIP_CAPACITY, DROPSHIP_RANGE } from '../game/sim/airliftRules.js';
 import type { UnitState } from '../game/types.js';
@@ -105,10 +106,12 @@ export function drawAirliftRange(
   w: number,
   h: number,
   heightAt: (x: number, z: number) => number,
-  scratch: ScreenProjection
+  scratch: ScreenProjection,
+  alpha = 1
 ): void {
   if (ship.liftCooldown) return;
-  const center = ship.liftOrigin ?? ship;
+  const cx = ship.liftOrigin?.x ?? renderX(ship, alpha);
+  const cz = ship.liftOrigin?.z ?? renderZ(ship, alpha);
   const r = ship.liftOrigin ? DROPSHIP_RANGE : PICKUP_RADIUS;
   const steps = ship.liftOrigin ? 112 : 48;
   ctx.save();
@@ -116,8 +119,8 @@ export function drawAirliftRange(
   let connected = false;
   for (let i = 0; i <= steps; i++) {
     const angle = i * ((2 * Math.PI) / steps);
-    const x = center.x + Math.cos(angle) * r;
-    const z = center.z + Math.sin(angle) * r;
+    const x = cx + Math.cos(angle) * r;
+    const z = cz + Math.sin(angle) * r;
     const p =
       x < 0 || z < 0 || x >= WORLD_SIZE || z >= WORLD_SIZE
         ? null

@@ -3,6 +3,8 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
+import { visibleBridgeSurface } from './bridgeSurface.js';
+import { renderX, renderZ, renderGroundY, renderTime } from './motion.js';
 import { holeOf } from './blackHole.js';
 import { screenRange } from './filmCurve.js';
 import { drawTerrainRelief } from './terrainRelief.js';
@@ -553,7 +555,12 @@ export const lightingMethods = {
     });
   },
 
-  _gatherPointLights(this: RendererContext, sim: RenderSimulationLike | null | undefined, camera: CameraLike): void {
+  _gatherPointLights(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    alpha = 1
+  ): void {
     const posRad = this._pointLightPosRad;
     const colInt = this._pointLightColor;
     let count = 0;
@@ -753,7 +760,7 @@ export const lightingMethods = {
         }
       );
     };
-    const simTime = typeof sim?.time === 'number' ? sim.time : (sim?.tick ?? 0) * 0.05;
+    const simTime = renderTime(sim, alpha);
     const still = isRenderReducedMotion(this);
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
     const visSim = sim as unknown as VisibilitySimLike | null | undefined;
@@ -832,15 +839,16 @@ export const lightingMethods = {
 
     // Priority 2b: Leviathan bioluminescent illumination field point lights
     const leviUnits = sim?.units || [];
-    const leviInt = (1.18 + 0.12 * Math.sin((sim?.time ?? 0) * 2.1)) * nightBoost;
+    const leviInt = (1.18 + 0.12 * Math.sin(simTime * 2.1)) * nightBoost;
+    const bridge = visibleBridgeSurface(sim, this.ignoreFog);
     for (let i = 0; i < leviUnits.length && count < MAX_POINT_LIGHTS; i++) {
       const u = leviUnits[i];
       if (!u || (u.hp ?? 0) <= 0 || (u.empTimer ?? 0) > 0 || (u.type !== 'leviathan' && !u.isLeviathan)) continue;
-      const ux = u.x ?? 0;
-      const uz = u.z ?? 0;
+      const ux = renderX(u, alpha);
+      const uz = renderZ(u, alpha);
       if (
         !this._isFriendlyTeam(sim, u.team ?? 0) &&
-        (!this._isWorldVisible(sim, ux, uz) ||
+        (!this._isWorldVisible(sim, u.x ?? ux, u.z ?? uz) ||
           isEnemyUnitConcealedToViewer(u as unknown as VisibilityUnitLike, visSim, localTeam, this.ignoreFog))
       ) {
         continue;
@@ -853,7 +861,8 @@ export const lightingMethods = {
       const lr = isEnemy ? 0.52 : 0.14;
       const lg = isEnemy ? 0.4 : 0.92;
       const lb = 1.0;
-      pushLight(ux, (u.y ?? 0) + 2.6, uz, 15.5, lr, lg, lb, leviInt);
+      const uy = renderGroundY(u, ux, uz, this.sampleTerrainHeight(ux, uz), bridge);
+      pushLight(ux, uy + 2.6, uz, 15.5, lr, lg, lb, leviInt);
     }
 
     // Priority 3: Active map objectives & hazards near camera
@@ -1710,7 +1719,7 @@ export const lightingMethods = {
         bounds: this._shadowCullBounds,
       });
       this.wave2Renderer?.drawShadow?.(
-        { lightViewProj: this._lightViewProj, bounds: this._shadowCullBounds },
+        { lightViewProj: this._lightViewProj, bounds: this._shadowCullBounds, alpha },
         sim,
         time
       );

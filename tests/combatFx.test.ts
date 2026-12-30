@@ -133,6 +133,84 @@ test('Air defense wakes arc through visible space without marking terrain or dis
   assert.equal(signatures.size, 5);
 });
 
+test('A turning rocket and its exhaust share the same sub-tick direction, even after a pause or seek', () => {
+  const { ctx, beams } = capture();
+  const shot = { type: 'missile', prevX: 19, prevZ: 20, x: 20, z: 20, startX: 10, startZ: 20 };
+  const sim = { time: 2, projectiles: [shot] };
+  const read = (alpha: number) => {
+    beams.length = 0;
+    drawProjectiles.call(ctx, sim, camera, 3.2, alpha, bounds);
+    assert.deepEqual(
+      beams.map((b) => b[12]),
+      [COMBAT_FX.exhaust, COMBAT_FX.rocket]
+    );
+    const [trail, body] = beams.map((b) => Math.atan2(b[5] - b[2], b[3] - b[0]));
+    assert.ok(Math.abs(trail - body) < 1e-6);
+    return body;
+  };
+  assert.equal(read(1), 0);
+  sim.time += SIM_DT;
+  Object.assign(shot, { prevX: 20, z: 22 });
+  const before = structuredClone(sim);
+  assert.equal(read(0), 0);
+  const halfway = read(0.5);
+  assert.ok(Math.abs(halfway - Math.PI / 4) < 1e-6);
+  assert.equal(read(0.5), halfway);
+  assert.equal(read(1), Math.PI / 2);
+  assert.deepEqual(sim, before);
+  sim.time = 0;
+  Object.assign(shot, { prevX: 19, z: 20 });
+  assert.equal(read(0), 0);
+  ctx._isWorldVisible = () => false;
+  drawProjectiles.call(ctx, sim, camera, 3.2, 0.5, bounds);
+  ctx._isWorldVisible = () => true;
+  sim.time += SIM_DT;
+  Object.assign(shot, { prevX: 20, z: 22 });
+  assert.equal(read(0), Math.PI / 2, 'a hidden heading is never carried across a gap in vision');
+});
+
+test('A homing arc stays on its flight path when the target changes altitude between ticks', () => {
+  const { ctx, beams } = capture();
+  const shot = {
+    type: 'missile',
+    attackerType: 'sam',
+    duration: 1,
+    progress: 0.5,
+    startX: 10,
+    startY: 1,
+    startZ: 15,
+    x: 20,
+    y: 4.85,
+    z: 15,
+    tx: 30,
+    ty: 5,
+    tz: 15,
+  };
+  const sim = { time: 1, projectiles: [shot] };
+  const read = (alpha: number) => {
+    beams.length = 0;
+    drawProjectiles.call(ctx, sim, camera, sim.time, alpha, bounds);
+    return beams.filter((b) => b[12] === COMBAT_FX.arc);
+  };
+  const end = read(1);
+  sim.time += SIM_DT;
+  Object.assign(shot, {
+    prevX: shot.x,
+    prevY: shot.y,
+    prevZ: shot.z,
+    x: 10 + 0.55 * 21,
+    y: 1 + 0.55 * 5 + 1.85 * Math.sin(0.55 * Math.PI),
+    tx: 31,
+    ty: 6,
+    progress: 0.55,
+  });
+  const start = read(0);
+  assert.ok(start.length > 2 && start.length === end.length);
+  for (const [i, segment] of start.entries()) {
+    assert.ok(segment.every((v, j) => Math.abs(v - end[i][j]) < 1e-6));
+  }
+});
+
 test('Shots, muzzle flashes and hits carry the colour of the faction that fired', () => {
   const colours = new Set<string>();
   for (const [team, style] of BLAST_STYLES.entries()) {
@@ -236,6 +314,22 @@ test('Swarm flight has distinct 3D poses, stable seats through attrition, and no
   ctx._isFriendlyTeam = () => false;
   ctx._isWorldVisible = () => false;
   assert.equal(read().length, 0);
+});
+
+test('A swarm follows a moving aim point continuously and resets its orbit centre when the viewer changes', () => {
+  const { ctx } = capture();
+  const swarm = { team: 0, id: 8, count: 12, phase: 'attacking', x: 20, z: 14, targetX: 20, targetY: 1, targetZ: 14 };
+  const sim = { activeSwarms: [swarm], time: 1, localTeam: 0 };
+  const pose = (alpha: number) => ({ ...prepareSwarmFlight(ctx, sim, alpha, bounds)!.pool[0] });
+  const prev = pose(1);
+  sim.time += SIM_DT;
+  Object.assign(swarm, { targetX: 21, targetY: 1.5, targetZ: 13 });
+  const start = pose(0);
+  assert.deepEqual([start.x, start.y, start.z, start.yaw], [prev.x, prev.y, prev.z, prev.yaw]);
+  const half = pose(0.5);
+  assert.deepEqual([half.tx, half.ty, half.tz], [20.5, 1.25, 13.5]);
+  sim.localTeam = 1;
+  assert.equal(pose(0).tx, 21);
 });
 
 test('Carrier actually recovers the returning drones and transmits their flight phase to a guest', () => {

@@ -1,4 +1,5 @@
 import { projectToScreen } from '../engine/math.js';
+import { renderX, renderZ } from '../engine/render/motion.js';
 import { LEGENDS } from '../game/legendRoster.js';
 import type { LegendSystem } from '../game/sim/legends.js';
 
@@ -10,7 +11,8 @@ export function drawLegendSignals(
   team: number,
   view: Float32Array | number[],
   w: number,
-  h: number
+  h: number,
+  alpha = 1
 ) {
   const l = system.get(team);
   if (!l) return;
@@ -25,9 +27,11 @@ export function drawLegendSignals(
   ctx.lineWidth = 2;
   const ring = (p: { x: number; z: number }, r: number) => {
     ctx.beginPath();
+    const x = renderX(p, alpha);
+    const z = renderZ(p, alpha);
     for (let i = 0; i <= 40; i++) {
       const a = (i * Math.PI) / 20;
-      const screen = project(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 0.18);
+      const screen = project(x + Math.sin(a) * r, z + Math.cos(a) * r, 0.18);
       if (!screen) continue;
       if (!i) ctx.moveTo(screen.x, screen.y);
       else ctx.lineTo(screen.x, screen.y);
@@ -43,12 +47,15 @@ export function drawLegendSignals(
       ctx.fillText('✚  ' + LEGENDS[l.faction].name, p.x, p.y);
     }
   } else {
-    if (l.channel) ring(l, 1.8 + 0.25 * Math.sin(now * 3));
-    if (l.stanceUntil > now) ring(l, 12);
+    const actor = alpha === 1 ? l : (system.unit(l.id) ?? l);
+    if (l.channel) ring(actor, 1.8 + 0.25 * Math.sin(now * 3));
+    if (l.stanceUntil > now) ring(actor, 12);
     if (l.gateUntil > now && l.barrier > 0) {
+      const x = renderX(actor, alpha);
+      const z = renderZ(actor, alpha);
       const dx = Math.sin(l.angle),
         dz = Math.cos(l.angle);
-      const side = (d: number, y: number) => project(l.x + dx * 2 + d * dz, l.z + dz * 2 - d * dx, y);
+      const side = (d: number, y: number) => project(x + dx * 2 + d * dz, z + dz * 2 - d * dx, y);
       const a = side(-10, 0),
         b = side(10, 0),
         c = side(10, 2.8),

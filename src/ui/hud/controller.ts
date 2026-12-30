@@ -3163,7 +3163,8 @@ export class HUDController {
     cachedCssW = 0,
     cachedCssH = 0,
     // Order markers are stamped with the real clock and play in a paused match too.
-    markerTimeSec = timeSec
+    markerTimeSec = timeSec,
+    alpha = 1
   ): void {
     const canvas = this.overlayCanvas;
     const ctx = this.overlayCtx;
@@ -3184,14 +3185,14 @@ export class HUDController {
     const viewProj = camera.viewProj;
     if (viewProj && sim) {
       this._drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec);
-      this._drawHarvesterTethers(ctx, sim, uiState, viewProj, w, h);
-      this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
-      if (sim.legends?.active) drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h);
-      this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
+      this._drawHarvesterTethers(ctx, sim, uiState, viewProj, w, h, alpha);
+      this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h, alpha);
+      if (sim.legends?.active) drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h, alpha);
+      this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h, alpha);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, markerTimeSec);
       this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFtueObjectiveCue(ctx, sim, uiState, viewProj, w, h, timeSec);
-      this._drawCampaignObjectivePins(ctx, sim, uiState, viewProj, w, h, timeSec);
+      this._drawCampaignObjectivePins(ctx, sim, uiState, viewProj, w, h, timeSec, alpha);
       this._drawFloatingPopups(ctx, sim, viewProj, w, h);
     }
 
@@ -3268,9 +3269,10 @@ export class HUDController {
     uiState: Record<string, any>,
     viewProj: Float32Array | number[],
     w: number,
-    h: number
+    h: number,
+    alpha = 1
   ): void {
-    return drawHarvesterTethers.call(this, ctx, sim, uiState, viewProj, w, h);
+    return drawHarvesterTethers.call(this, ctx, sim, uiState, viewProj, w, h, alpha);
   }
 
   _populateOverlaySelectedSet(uiState: Record<string, any>): Set<number> {
@@ -3401,9 +3403,10 @@ export class HUDController {
     uiState: Record<string, any>,
     viewProj: Float32Array | number[],
     w: number,
-    h: number
+    h: number,
+    alpha = 1
   ): void {
-    return drawWaypointAndPatrolPaths.call(this, ctx, sim, uiState, viewProj, w, h);
+    return drawWaypointAndPatrolPaths.call(this, ctx, sim, uiState, viewProj, w, h, alpha);
   }
 
   _drawEntityOverlays(
@@ -3412,9 +3415,10 @@ export class HUDController {
     uiState: Record<string, any>,
     viewProj: Float32Array | number[],
     w: number,
-    h: number
+    h: number,
+    alpha = 1
   ): void {
-    return drawEntityOverlays.call(this, ctx, sim, uiState, viewProj, w, h);
+    return drawEntityOverlays.call(this, ctx, sim, uiState, viewProj, w, h, alpha);
   }
 
   _drawOrderMarkers(
@@ -3550,9 +3554,10 @@ export class HUDController {
     viewProj: Float32Array | number[],
     w: number,
     h: number,
-    timeSec: number
+    timeSec: number,
+    alpha = 1
   ): void {
-    return drawCampaignObjectivePins.call(this, ctx, sim, uiState, viewProj, w, h, timeSec);
+    return drawCampaignObjectivePins.call(this, ctx, sim, uiState, viewProj, w, h, timeSec, alpha);
   }
 
   _drawDoomsdayStrikeReticles(

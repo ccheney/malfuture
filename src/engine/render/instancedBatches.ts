@@ -8,6 +8,12 @@ import { fillMesh } from '../meshStore.js';
 import { propsChangedSince } from '../../game/sim/propChanges.js';
 import { gatherCrystalInstances } from './crystalBatches.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
+import { renderHitch, renderTime, renderX, renderZ } from './motion.js';
+import {
+  isEnemyUnitConcealedToViewer,
+  type VisibilitySimLike,
+  type VisibilityUnitLike,
+} from '../../game/visibilityHelpers.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './campaignCutaways.js';
 import { TimeOfficeClock } from './timeOfficeClock.js';
@@ -561,7 +567,12 @@ export const instancedBatchesMethods = {
     }
   },
 
-  _updateDebrisBatches(this: RendererContext, sim: RenderSimulationLike | null | undefined, bounds: CullBounds): void {
+  _updateDebrisBatches(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    bounds: CullBounds,
+    alpha = 1
+  ): void {
     const gl = this.gl;
     const { minX, maxX, minZ, maxZ } = bounds;
     const rubble = sim?.rubblePiles as DebrisPackItem[] | undefined;
@@ -598,6 +609,28 @@ export const instancedBatchesMethods = {
       holder._debrisCacheState = cs;
     }
 
+    // Wreck records move in place while hitched. Repack on each drawn frame
+    // and once after release, even when the camera and fog stay still.
+    const wasTowing = Boolean(this._towLoads?.size);
+    this._towLoads?.clear();
+    if (wreckLen > 0 && sim?.units) {
+      const viewer = sim.localTeam ?? sim.playerTeam ?? 0;
+      for (const rig of sim.units) {
+        if (rig.towingTargetKind !== 'wreck' || rig.towingTargetId == null || (rig.hp ?? 1) <= 0) continue;
+        if (
+          !ignoreFog &&
+          !this._isFriendlyTeam(sim, rig.team ?? 0) &&
+          (!this._isWorldVisible(sim, rig.x ?? 0, rig.z ?? 0) ||
+            !this._isWorldVisible(sim, renderX(rig, alpha), renderZ(rig, alpha)) ||
+            isEnemyUnitConcealedToViewer(rig as VisibilityUnitLike, sim as unknown as VisibilitySimLike, viewer, false))
+        )
+          continue;
+        const { x, z } = renderHitch(rig, alpha);
+        const y = this.sampleTerrainHeight(x, z);
+        const deck = visibleBridgeSurface(sim, ignoreFog);
+        (this._towLoads ??= new Map()).set(rig.towingTargetId, { x, z, y: deck?.(x, z, y) ?? y });
+      }
+    }
     const boundsSame =
       !cs.forming &&
       fogVer === cs.fogVer &&
@@ -613,6 +646,8 @@ export const instancedBatchesMethods = {
       rubbleFirst === cs.rubbleFirst &&
       rubbleLast === cs.rubbleLast;
     const wreckSame =
+      !wasTowing &&
+      !this._towLoads?.size &&
       boundsSame &&
       wreck === cs.wreckArr &&
       wreckLen === cs.wreckLen &&
@@ -648,10 +683,17 @@ export const instancedBatchesMethods = {
           minZ,
           maxZ,
           (item, i, count, wx, wy, wz, data, o) => {
+            const hitch = list === wreck && item.id != null && this._towLoads?.get(item.id);
+            if (hitch) {
+              wx = hitch.x;
+              wz = hitch.z;
+              if (!this._isWorldVisible(sim, wx, wz)) return false;
+              wy = hitch.y;
+            }
             data[o] = wx;
             data[o + 1] = wy;
             data[o + 2] = wz;
-            const age = (sim?.time ?? 0) - (item.bornAt ?? -2);
+            const age = renderTime(sim, alpha) - (item.bornAt ?? -2);
             const forming = sim?.structuralBreakups?.length && !sim.gameOver && age < 1.1;
             if (forming) cs.forming = true;
             data[o + 3] = (item.scale ?? 1) * (forming ? clamp((age - 0.57) * 2, 0, 1) : 1);
