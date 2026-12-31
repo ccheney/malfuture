@@ -124,6 +124,7 @@ export interface FrontMenuCallbacks {
   onTutorialFaction?: (faction: FactionId) => void;
   onOpenSettings: () => void;
   onNavigate?: () => void;
+  onUiClick?: () => void;
   onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
   campaignStorage?: CampaignProfileStorageLike | null;
   getBriefContext?: (mode: LobbyGameMode) => LobbyBriefContext;
@@ -391,6 +392,7 @@ export class FrontMenuController {
     this.campaignDesk = this.root
       ? new DeadWeightDesk(this.root, {
           storage: callbacks.campaignStorage,
+          onUiClick: callbacks.onUiClick,
           onLaunch: (request) => {
             this._lastCampaignLaunch = request;
             return callbacks.onLaunchCampaign?.(request);

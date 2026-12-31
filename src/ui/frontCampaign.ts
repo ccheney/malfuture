@@ -131,6 +131,8 @@ export type CampaignLaunchMode =
 export interface CampaignLaunchRequest {
   /** Inherit the last replay of the preceding operation, leaving the first victory intact. */
   readonly warFork?: boolean;
+  /** One-shot transition from the reviewed deployment screen. Never part of a checkpoint. */
+  readonly warPrepared?: import('../game/campaign/deadWeight/preparations.js').WarHomeChoice;
   readonly commandId: CampaignCommandId;
   readonly kind: CampaignRunKind;
   readonly scenarioId: CampaignMissionId | CampaignHomeVisitId | CampaignEndingId;

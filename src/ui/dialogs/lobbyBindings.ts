@@ -72,6 +72,13 @@ export function bindLobbyDialog(this: DialogsController): void {
         }
         return true;
       }
+      // Clicking the tactical map can put focus on the parent dialog.
+      // Back still belongs to the current campaign screen.
+      if (this.frontMenu?.campaignDesk?.isOpen) {
+        e.preventDefault();
+        this.frontMenu.campaignDesk.handleBackAction();
+        return true;
+      }
       if (view === 'menu' && this.frontMenu?.backFromModes()) {
         e.preventDefault();
         return true;

@@ -1,4 +1,11 @@
+import { warMapSpec } from '../game/map/campaign/warMap.js';
 import { warSurvey } from './warSurvey.js';
+import { warTableMap } from './warTableMap.js';
+import { chooseLoadout, equipped, equipmentReport } from './warLoadout.js';
+import { refitArt, refitCrest } from './warRefitArt.js';
+import { warTable } from './warTable.js';
+import { activateWarButton, watchCampaignPad } from './warControls.js';
+import { reportText } from '../i18n/warReports.js';
 import { portrait } from './legendHud.js';
 import { LEGEND_DEBUT } from '../game/campaign/runtime/legendAppearances.js';
 import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
@@ -8,11 +15,12 @@ import {
   warBriefing,
   warCast,
   warLegendJoin,
+  warResult,
   warMode,
   warCommand,
 } from '../i18n/deadWeight.js';
 import { type WarOperation } from '../game/campaign/deadWeight/book.js';
-import { type WarVisit } from '../game/campaign/deadWeight/preparations.js';
+import { type WarHomeChoice, type WarVisit } from '../game/campaign/deadWeight/preparations.js';
 import {
   chooseWarHome,
   clearTransientCampaign,
@@ -48,16 +56,16 @@ import {
   districtRequest,
   launchLabel,
   missionRequest,
+  planOf,
   preceding,
   recordLine,
 } from './deadWeightDeskModel.js';
 import { navigateList } from './domUtils.js';
-import { action, node, num, refit, tag } from './deadWeightDeskParts.js';
+import { action, node, num, tag } from './deadWeightDeskParts.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import {
   buildCampaignSaveNotice,
   formatCampaignDifficultyLabel,
-  mapGamepadStateToCampaignAction,
   type CampaignControllerAction,
 } from './campaignMenuShared.js';
 import type { CampaignLaunchRequest, CampaignProfileStorageLike, FrontCampaignCallbacks } from './frontCampaign.js';
@@ -65,7 +73,7 @@ import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { portraitUrl } from './holoPortrait.js';
 import { disposeDom, listenerOptions } from './lifetime.js';
 
-type DeskLayer = 'archive' | 'reset' | 'replace' | 'briefing';
+type DeskLayer = 'archive' | 'reset' | 'replace' | 'briefing' | 'refit';
 type DeskOpen = { returnFocusTo?: HTMLElement | null; selectedCommandId?: CampaignCommandId };
 const faction = (id: CampaignCommandId) => warCommand(id).name;
 const isResume = (request: CampaignLaunchRequest) =>
@@ -132,7 +140,7 @@ export class DeadWeightDesk {
   private saving: Promise<void> | null = null;
   private disposed = false;
   private generation = 0;
-  private padFrame: number | null = null;
+  private padScope = {};
   private selectedIndex: CampaignMissionIndex = 1;
   private fork = false;
   private command: CampaignCommandId = 'ironbloom';
@@ -216,12 +224,12 @@ export class DeadWeightDesk {
       this.entries.set(id, { button, count });
       this.commandRail.append(button);
     }
-    left.append(this.commandRail, this.btnReset);
+    left.append(tag(word('forces')), this.commandRail, this.btnReset);
     const center = node('article', 'dwd-center');
     this.chapterRail.setAttribute('role', 'group');
     this.chapterRail.setAttribute('aria-label', word('chapters'));
     this.detail.setAttribute('aria-live', 'polite');
-    center.append(this.detail, this.chapterRail);
+    center.append(this.detail, tag(word('chapters')), this.chapterRail);
     body.append(left, center, this.side);
     const footer = node('footer', 'dwd-footer');
     this.diffGroup.id = 'campaign-difficulty-group';
@@ -248,11 +256,20 @@ export class DeadWeightDesk {
       this.difficulties.set(diff, button);
       this.diffGroup.append(button);
     }
-    footer.append(this.diffGroup, this.extra, this.btnPrimary);
+    const training = node('div', 'dwd-training');
+    training.append(tag(word('difficulty')), this.diffGroup);
+    footer.append(training, this.extra, this.btnPrimary);
     this.frame.append(header, this.alert, body, footer);
     this.root.append(this.frame, this.modal);
     host.appendChild(this.root);
     this.root.addEventListener('keydown', (e) => this.onKey(e), listenerOptions(this));
+    this.root.addEventListener(
+      'click',
+      (event) => {
+        if ((event.target as Element)?.closest?.('button:enabled')) this.callbacks.onUiClick?.();
+      },
+      listenerOptions(this, true)
+    );
     this.modal.addEventListener(
       'click',
       (e) => {
@@ -331,7 +348,9 @@ export class DeadWeightDesk {
     const command =
       request.command ?? (this.rememberSelection ? this.command : this.data.lastPlayedCommandId) ?? 'ironbloom';
     this.selectCommand(command, true);
-    this.startGamepad();
+    disposeDom(this.padScope);
+    this.padScope = {};
+    watchCampaignPad(this.padScope, (input) => this.handleControllerInput(input));
     return this.viewModel;
   }
 
@@ -339,7 +358,7 @@ export class DeadWeightDesk {
     ++this.generation;
     this.opening = null;
     this.dismissLayer(false);
-    this.cancelPad();
+    disposeDom(this.padScope);
     this.root.hidden = true;
     delete this.host.dataset.campaignOpen;
     if (options.restoreFocus !== false) this.caller?.focus();
@@ -448,6 +467,11 @@ export class DeadWeightDesk {
     this.btnPrimary.focus();
     return this.btnPrimary;
   }
+  // A resumable checkpoint already contains the force. An interrupted
+  // operation with no checkpoint will start anew and still needs a decision.
+  private pending(visit: WarVisit | undefined, request: CampaignLaunchRequest): visit is WarVisit {
+    return !!visit && request.mode !== 'resume_checkpoint' && this.profile.homeVisitStates[visit.id] === 'available';
+  }
   private render() {
     disposeDom(this.panelScope);
     this.panelScope = {};
@@ -458,6 +482,7 @@ export class DeadWeightDesk {
     const accent = FACTION_BRIEF_META[this.command];
     this.root.style.setProperty('--dwd-color', accent.color);
     this.root.style.setProperty('--dwd-accent', accent.secondary);
+    this.root.style.setProperty('--dwd-art', campaignBackdrop(this.command));
     this.root.dataset.command = this.command;
     this.root.dataset.operation = op.id;
     for (const [id, { button, count }] of this.entries) {
@@ -501,18 +526,23 @@ export class DeadWeightDesk {
       return b;
     });
     this.chapterRail.replaceChildren(...chapters);
-    this.detail.style.setProperty('--dwd-art', campaignBackdrop(this.command));
     const top = node('div', 'dwd-headline');
-    top.append(tag(word('operation') + ' ' + num(op.index) + ' / 09'), node('h1', 'dwd-route', faction(this.command)));
+    const flag = node('div', 'dwd-flag');
+    flag.append(
+      refitCrest(this.command),
+      tag(faction(this.command) + '  /  ' + word('operation') + ' ' + num(op.index))
+    );
+    top.append(flag, node('h1', 'dwd-op', op.title), tag(op.location + '   /   ' + op.battle));
     const context = op.index === 1 ? warCast(this.command) : warBriefing(op);
-    if (context) top.append(node('p', 'dwd-context', context));
+    const lead = node('div', 'dwd-caption');
+    lead.append(tag(word('orders')), node('h2', 'dwd-objective', op.objective));
+    if (context) lead.append(node('p', 'dwd-context', context));
     if (op.index === LEGEND_DEBUT) {
       const arrival = node('div', 'dwd-legend');
       arrival.innerHTML = portrait(op.commandId);
       arrival.append(node('span', '', warLegendJoin(op.commandId)));
-      top.append(arrival);
+      lead.append(arrival);
     }
-    const lead = node('div', 'dwd-caption');
     const previous = preceding(profile, op.index);
     const migrated = !!this.data.legacyCampaign && profile.unlockedMissionIds.length > 1;
     const gap = op.index > 1 && !previous;
@@ -528,17 +558,20 @@ export class DeadWeightDesk {
       const jump = action(scope, word('beginAgain'), () => this.selectChapter(1));
       top.append(tag(word('noBonus')), jump);
     }
-    lead.append(
-      tag(op.location + '   /   ' + op.battle),
-      node('h2', 'dwd-op', op.title),
-      node('p', 'dwd-objective', op.objective)
-    );
     this.detail.replaceChildren(top, lead);
     this.detail.scrollTop = 0;
     const branch = previous?.replay;
     const current = warHistory(profile, op.index);
     const request = missionRequest(profile, op, this.fork);
-    this.btnPrimary.textContent = launchLabel(request) + '   ›';
+    const visit = homeForChapter(this.command, op.index);
+    const district = visit && profile.homeVisitStates[visit.id] !== 'locked' ? visit : undefined;
+    const pending = this.pending(district, request);
+    const primary = pending
+      ? word('prepare')
+      : request.mode === 'continue_briefing'
+        ? word('review')
+        : launchLabel(request);
+    this.btnPrimary.textContent = primary + '   ›';
     this.btnPrimary.disabled = false;
     this.btnPrimary.dataset.warDeploy = op.id;
     this.extra.replaceChildren();
@@ -556,9 +589,12 @@ export class DeadWeightDesk {
       skirmish.title = word('skirmish') + ' · ' + word('noStory');
       this.extra.append(skirmish);
     }
-    this.side.replaceChildren(tag([warMode(op.mode), op.enemies.map(faction).join(' + ')].join('   /   ')));
-    const visit = homeForChapter(this.command, op.index);
-    const district = visit && profile.homeVisitStates[visit.id] !== 'locked' ? visit : undefined;
+    const contacts = node('div', 'dwd-contacts');
+    contacts.append(
+      tag(word('enemies') + '   /   ' + warMode(op.mode)),
+      node('strong', '', op.enemies.map(faction).join(' + '))
+    );
+    this.side.replaceChildren(contacts);
     if (branch) {
       const choice = node('div', 'dwd-forks');
       const set = (fork: boolean) => {
@@ -571,11 +607,9 @@ export class DeadWeightDesk {
       const prior = commands[op.index - 2];
       this.side.append(choice, node('p', 'dwd-copy', recordLine(this.fork ? branch : previous.first, prior)));
     }
-    if (district) this.renderDistrict(district);
-    else if (!branch) this.side.append(this.survey(op));
-    if (district || branch) {
-      this.side.append(action(scope, word('intel'), () => this.showPlan(op), 'dwd-action', 'btn-war-plan'));
-    } else this.side.append(this.plans(op));
+    if (district) this.renderDistrict(district, pending);
+    else this.side.append(this.survey(op));
+    if (!pending) this.side.append(this.plans(op));
     if (isResume(request)) {
       const durable = request.checkpoint && !this.memoryOnly && !this.transient && !this.failedWrite;
       const state = tag(
@@ -588,14 +622,10 @@ export class DeadWeightDesk {
 
   private survey(op: WarOperation) {
     const survey = node('div', 'dwd-survey');
-    const grid = node('div', 'dwd-map');
+    const grid = warTableMap(op, warMapSpec(op)).root;
     grid.setAttribute('aria-hidden', 'true');
     const sectors = node('div', 'dwd-sectors');
     for (const sector of warSurvey(op)) {
-      const unit = node('span', 'dwd-point', sector.cell);
-      unit.style.gridColumn = String(sector.cell.charCodeAt(0) - 64);
-      unit.style.gridRow = sector.cell[1];
-      grid.append(unit);
       const legend = node('div', 'dwd-cell');
       legend.append(node('b', '', sector.cell), node('span', '', sector.label));
       sectors.append(legend);
@@ -606,6 +636,7 @@ export class DeadWeightDesk {
 
   private plans(op: WarOperation) {
     const body = node('div', 'dwd-plans');
+    body.append(tag(word('tactics')));
     for (const key of ['A', 'B'] as const) {
       const plan = node('div', 'dwd-plan');
       plan.append(node('b', 'dwd-letter', key), node('p', 'dwd-copy', op.plans[key]));
@@ -615,7 +646,7 @@ export class DeadWeightDesk {
     return body;
   }
 
-  private renderDistrict(visit: WarVisit) {
+  private renderDistrict(visit: WarVisit, pending: boolean) {
     const scope = this.panelScope;
     const call = action(
       scope,
@@ -624,21 +655,25 @@ export class DeadWeightDesk {
       'dwd-action',
       'btn-campaign-visit'
     );
-    this.side.append(
-      node('h3', 'dwd-district', visit.district),
-      call,
-      refit(scope, this.profile, visit, (choice) => {
-        const store = chooseWarHome(this.data, visit.id, choice, this.now());
-        void this.persist(store);
-        this.render();
-        this.btnPrimary.focus();
-      })
-    );
-  }
-
-  private showPlan(op: WarOperation) {
-    const box = this.openLayer('briefing', op.title);
-    box.append(this.survey(op), this.plans(op));
+    const load = equipped(this.profile, visit);
+    if (load) this.side.append(equipmentReport(load));
+    else if (pending) {
+      const supply = node('div', 'dwd-supply');
+      for (const key of ['A', 'B', 'skip'] as const) {
+        const item = action(scope, '', () => this.deploy(false, key), 'dwd-supply-item');
+        item.dataset.warInspect = key;
+        const name = key === 'skip' ? word('unaltered') : visit.choices[key].title;
+        item.setAttribute('aria-label', word('preview') + ' · ' + name);
+        const art = node('span', 'dw-art');
+        art.append(refitArt(visit, key, 'card'));
+        item.append(art, node('strong', 'dwd-choice-title', name), node('span', 'dwd-arrow', '›'));
+        supply.append(item);
+      }
+      this.side.append(tag(word('pending')), supply);
+    }
+    const spur = node('div', 'dwd-visit');
+    spur.append(tag(word('optional')), node('h3', 'dwd-district', visit.district), call);
+    this.side.append(spur);
   }
 
   private pentad() {
@@ -666,68 +701,118 @@ export class DeadWeightDesk {
     );
   }
 
-  private deploy(clean = false) {
-    if (this.busy || !this.isOpen) return;
+  private deploy(clean = false, inspect?: WarHomeChoice) {
+    if (this.busy || !this.isOpen || this.layer) return;
     const op = this.op;
     const request = missionRequest(this.profile, op, this.fork, clean);
-    const active = this.profile.activeRun;
-    const replacing = active?.kind === 'mission' && !isResume(request);
     const district = homeForChapter(this.command, op.index);
-    const skips = !!district && this.profile.homeVisitStates[district.id] === 'available' && !isResume(request);
-    if (!replacing && !skips) {
-      this.launch(request);
+    const pending = this.pending(district, request);
+    const proceed = () => {
+      if (pending) this.prepare(op, district, request, inspect);
+      else this.launch(request);
+    };
+    if (this.profile.activeRun?.kind !== 'mission' || isResume(request)) {
+      proceed();
       return;
     }
-    const box = this.openLayer('replace', replacing ? word('confirmRestart') : word('unaltered'));
+    const box = this.openLayer('replace', word('confirmRestart'));
     const row = node('div', 'dwd-flex');
     const cancel = action(this.layerScope, word('cancel'), () => this.dismissLayer());
-    if (replacing) box.append(node('p', 'dwd-copy', word('loss')));
-    if (skips) box.append(node('p', 'dwd-copy', district.district + ' · ' + word('pending')));
     row.append(
       cancel,
       action(
         this.layerScope,
-        replacing ? word('confirmLaunch') : word('skip') + ' · ' + word('begin'),
-        () => {
-          this.dismissLayer(false);
-          if (skips) {
-            void this.persist(chooseWarHome(this.data, district.id, 'skip', this.now()));
-            this.render();
-          }
-          this.launch(request);
-        },
+        pending ? word('prepare') : word('confirmLaunch'),
+        proceed,
         'dwd-action dwd-fill',
         'btn-war-replace'
       )
     );
-    box.append(row);
+    box.append(node('p', 'dwd-copy', word('loss')), row);
     cancel.focus();
+  }
+
+  private prepare(op: WarOperation, visit: WarVisit, request: CampaignLaunchRequest, inspect?: WarHomeChoice) {
+    const restore = inspect && this.side.querySelector<HTMLButtonElement>('[data-war-inspect="' + inspect + '"]');
+    const panel = this.openLayer('refit', word('prepare'), restore || this.btnPrimary);
+    panel.className = 'dwf-card dwf-refitting';
+    const scope = this.layerScope;
+    const prior = preceding(this.profile, op.index);
+    const inherited = this.fork ? prior?.replay : prior?.first;
+    const last = commandOperations(this.command)[op.index - 2];
+    const plan = inherited && planOf(inherited, last);
+    const table = warTable(op, warMapSpec(op), {
+      kind: 'refit',
+      previous: plan && inherited && warResult(last, plan, inherited.flags),
+      extra: this.transient || this.memoryOnly ? word('noSave') : undefined,
+    });
+    const back = action(scope, '‹  ' + word('back'), () => this.dismissLayer(), 'dwf-btn', 'btn-war-dismiss');
+    const load = chooseLoadout({
+      scope,
+      visit,
+      deploy: reportText('Deploy'),
+      onInspect: table.highlight,
+      onCommit: (choice) => {
+        if (this.busy || this.layerScope !== scope || this.layer !== 'refit') return;
+        this.busy = back.disabled = true;
+        this.modal.setAttribute('aria-busy', 'true');
+        load.summary.tabIndex = -1;
+        load.summary.focus();
+        const generation = this.generation;
+        const next = chooseWarHome(this.data, visit.id, choice, this.now());
+        void this.persist(next).then(() => {
+          if (generation !== this.generation) return;
+          this.busy = false;
+          // A failed write is retained by the same transient recovery path as
+          // checkpoints. Surface Retry save before leaving the desk.
+          if (this.failedWrite) {
+            this.dismissLayer(false);
+            this.render();
+            this.btnPrimary.focus();
+            return;
+          }
+          this.launch({ ...request, warPrepared: choice });
+        });
+      },
+    });
+    table.info.append(load.root);
+    table.plot.append(load.preview);
+    const footer = node('footer', 'dwf-footer');
+    footer.append(back, load.summary, load.confirm);
+    panel.replaceChildren(table.head, table.layout, footer);
+    load.focus(inspect);
   }
 
   private launch(request: CampaignLaunchRequest) {
     if (this.busy || !this.isOpen) return;
     const go = () => {
       if (!this.isOpen || this.disposed) return;
-      this.dismissLayer(false);
-      this.callbacks.onUiClick?.();
+      // Keep a committed table in place while models load. A successful
+      // session closes the desk itself. On failure, show the recorded kit.
+      if (!request.warPrepared) this.dismissLayer(false);
+      const generation = this.generation;
+      const finish = (failed = false) => {
+        if (generation !== this.generation) return;
+        this.busy = false;
+        this.btnPrimary.disabled = false;
+        if (request.warPrepared) {
+          this.dismissLayer(false);
+          this.render();
+          this.btnPrimary.focus();
+        }
+        if (failed) this.notice(word('launchFailed'));
+      };
+      this.busy = this.btnPrimary.disabled = true;
       try {
         const launched = this.callbacks.onLaunch?.(request);
-        if (launched) {
-          this.busy = true;
-          this.btnPrimary.disabled = true;
-          const generation = this.generation;
-          void launched
-            .catch(() => {
-              if (this.generation === generation) this.notice(word('launchFailed'));
-            })
-            .finally(() => {
-              if (this.generation !== generation) return;
-              this.busy = false;
-              this.btnPrimary.disabled = false;
-            });
-        }
+        if (launched)
+          void launched.then(
+            () => finish(),
+            () => finish(true)
+          );
+        else finish();
       } catch {
-        this.notice(word('launchFailed'));
+        finish(true);
       }
     };
     if (this.saving) {
@@ -753,6 +838,10 @@ export class DeadWeightDesk {
     this.modal.dataset.warLayer = layer;
     this.modal.setAttribute('aria-label', title);
     const panel = node('section', 'dwd-dialog');
+    if (layer === 'refit') {
+      this.modal.replaceChildren(panel);
+      return panel;
+    }
     const head = node('header', 'dwd-record-head');
     const close = action(
       this.layerScope,
@@ -761,8 +850,14 @@ export class DeadWeightDesk {
       'dwd-action',
       'btn-war-dismiss'
     );
-    head.append(node('h2', 'dwd-pop-title', title), close);
-    panel.append(head);
+    const unit = node('div', 'dwd-flag');
+    unit.append(refitCrest(this.command), tag(faction(this.command)));
+    if (layer === 'replace' || layer === 'reset') {
+      close.textContent = '×';
+      close.setAttribute('aria-label', word('dismiss'));
+    }
+    head.append(unit, close);
+    panel.append(head, node('h2', 'dwd-pop-title', title));
     this.modal.replaceChildren(panel);
     close.focus();
     return panel;
@@ -772,6 +867,8 @@ export class DeadWeightDesk {
     if (!this.layer) return;
     disposeDom(this.layerScope);
     this.layer = null;
+    this.modal.removeAttribute('aria-busy');
+    delete this.modal.dataset.warLayer;
     this.frame.inert = false;
     this.modal.hidden = true;
     this.modal.replaceChildren();
@@ -821,7 +918,7 @@ export class DeadWeightDesk {
         'btn-war-reset-confirm'
       )
     );
-    box.append(tag(faction(this.command)), node('p', 'dwd-copy', word('resetWarning')), row);
+    box.append(node('p', 'dwd-copy', word('resetWarning')), row);
     cancel.focus();
   }
 
@@ -837,6 +934,12 @@ export class DeadWeightDesk {
 
   private onKey(event: KeyboardEvent) {
     if (!this.isOpen) return;
+    activateWarButton(event);
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ' || event.key === 'Escape')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
@@ -844,7 +947,7 @@ export class DeadWeightDesk {
       return;
     }
     if (event.key === 'Tab' && this.layer) {
-      const buttons = this.focusable();
+      const buttons = [...this.modal.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]')];
       const first = buttons[0];
       const last = buttons.at(-1);
       if (event.shiftKey && document.activeElement === first) {
@@ -858,6 +961,7 @@ export class DeadWeightDesk {
   }
 
   handleBackAction() {
+    if (this.busy && this.layer === 'refit') return;
     if (this.layer) this.dismissLayer();
     else this.close({ restoreFocus: true });
   }
@@ -884,6 +988,10 @@ export class DeadWeightDesk {
       this.selectCommand(CAMPAIGN_COMMAND_ORDER[(n + 5) % 5], true);
       return;
     }
+    if (this.layer === 'refit' && active?.dataset.warHome && input === 'right') {
+      this.modal.querySelector<HTMLButtonElement>('[data-war-commit]:enabled')?.focus();
+      return;
+    }
     if (input === 'confirm') {
       if (!this.layer && (onCommand || !active || !active.closest('#front-campaign'))) this.focusPrimaryControl();
       else active?.click();
@@ -894,31 +1002,5 @@ export class DeadWeightDesk {
     if (!targets.length) return;
     const i = active ? targets.indexOf(active) : -1;
     targets[(i + direction + targets.length) % targets.length].focus();
-  }
-  private cancelPad() {
-    if (this.padFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.padFrame);
-    this.padFrame = null;
-  }
-  private startGamepad() {
-    this.cancelPad();
-    if (typeof navigator === 'undefined' || !navigator.getGamepads || typeof requestAnimationFrame !== 'function')
-      return;
-    let held: CampaignControllerAction | null = null;
-    const poll = () => {
-      if (!this.isOpen) return;
-      let input: CampaignControllerAction | null = null;
-      try {
-        for (const device of navigator.getGamepads()) {
-          input = mapGamepadStateToCampaignAction(device);
-          if (input) break;
-        }
-      } catch {
-        return;
-      }
-      if (input && input !== held) this.handleControllerInput(input);
-      held = input;
-      if (this.isOpen) this.padFrame = requestAnimationFrame(poll);
-    };
-    this.padFrame = requestAnimationFrame(poll);
   }
 }

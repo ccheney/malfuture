@@ -81,7 +81,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "^(?:gc19YS|HvsuPp)$"
+          "value": "^(?:gc19YS|HvsuPp|wJyWlO)$"
         }
       ],
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { test } from 'vite-plus/test';
+import { refitShots } from '../tools/refitShots.js';
+import { refitCells, refitPreviews } from '../src/ui/warRefitArt.js';
+import { warSurvey } from '../src/ui/warSurvey.js';
 import { buildWarHomeScenario } from '../src/game/campaign/deadWeight/home.js';
 import { OPERATIONS, type Plan, type WarOperation } from '../src/game/campaign/deadWeight/book.js';
 import { WAR_VISITS } from '../src/game/campaign/deadWeight/preparations.js';
@@ -109,6 +113,24 @@ const upgrades: Record<string, readonly [string[], number]> = {
   R8A: [['shop'], 1.75],
 };
 
+test('Each loadout shows the correct model art and only public sectors of the mission map.', () => {
+  const files: string[] = [];
+  for (const visit of WAR_VISITS) {
+    const op = OPERATIONS.find((o) => o.commandId === visit.commandId && o.index === visit.chapter)!;
+    const survey = warSurvey(op);
+    assert.deepEqual(refitCells(visit, 'skip'), []);
+    for (const gear of ['A', 'B'] as const) {
+      const name = `${visit.commandId}-${visit.chapter}-${gear.toLowerCase()}`;
+      files.push(name + '.webp');
+      assert.ok(refitShots[name], name);
+      for (const cell of refitCells(visit, gear)) {
+        assert.ok(survey.some((s) => s.cell === cell) || visit.choices[gear].effect.includes(cell), name + ' ' + cell);
+      }
+    }
+  }
+  assert.deepEqual(readdirSync(new URL('../assets/campaign/refits/', import.meta.url)).sort(), files.sort());
+});
+
 test('Each of the 30 preparations changes the matching live deployment exactly once. Declining gives no grant.', () => {
   let applied = 0;
   for (const visit of WAR_VISITS) {
@@ -123,20 +145,56 @@ test('Each of the 30 preparations changes the matching live deployment exactly o
       assert.equal(b.flag('equipped'), visit.choices[gear].title);
       applyWarPreparation(b.sim, op, gear);
       assert.deepEqual(roster(b), actual, 'duplicate grant for ' + key);
+      const preview = refitPreviews[visit.id][gear];
+      const art = refitShots[`${visit.commandId}-${visit.chapter}-${gear.toLowerCase()}`][3].map(([type]) => type);
       const expected = { ...base };
       if (delivered[key]) {
-        for (const [type, qty] of Object.entries(delivered[key])) expected[type] = (base[type] ?? 0) + qty;
+        const models = Object.entries(delivered[key]).flatMap(([type, n]) => Array<string>(n).fill(type));
+        assert.deepEqual(art.sort(), models.sort(), key);
+        if (preview.hull) {
+          // Faction bonuses already apply to the hull before a refit.
+          const hp = neutral.spawn(0, preview.cells[0], [art[0]])[0].maxHp;
+          const added = b.units.filter((u) => u.team === 0 && u.type === art[0]).slice(-art.length);
+          for (const unit of added) assert.equal(unit.maxHp, Math.ceil(hp * (1 + preview.hull / 100)), key);
+        } else assert.equal(preview.added, models.length, key);
+        for (const [type, qty] of Object.entries(delivered[key])) {
+          const added = [...b.units, ...b.buildings].filter((u) => u.team === 0 && u.type === type).slice(-qty);
+          assert.ok(
+            added.every((u) => preview.cells.includes(b.cell(u))),
+            key + ' preview sector'
+          );
+          expected[type] = (base[type] ?? 0) + qty;
+        }
       } else if (upgrades[key]) {
         const [sites, factor] = upgrades[key];
+        assert.deepEqual(
+          art,
+          sites.map((site) => b.get(site)!.type),
+          key
+        );
+        assert.deepEqual(
+          preview.cells,
+          sites.map((site) => b.cell(b.get(site)!)),
+          key
+        );
+        assert.equal(preview.hull, Math.round((factor - 1) * 100), key);
         for (const name of sites) assert.equal(b.get(name)?.maxHp, Math.ceil(neutral.get(name)!.maxHp * factor), key);
       } else if (key === 'C5B') {
+        assert.deepEqual(art, ['viridian']);
+        assert.deepEqual(preview.cells, ['C3', 'B3']);
         const roots = (b: Battle) => b.sim.crystalSim.roots.filter((n) => n > 0).length;
         assert.ok(roots(b) > roots(neutral));
       } else if (key === 'R2B') {
+        assert.deepEqual(art, ['salvager']);
+        assert.equal(preview.hull, 100);
         const haulers = (b: Battle) => b.units.filter((u) => u.team === 0 && u.type === 'salvager');
+        assert.deepEqual(preview.cells, [b.cell(haulers(b)[0])]);
         assert.equal(haulers(b)[0].maxHp, haulers(neutral)[0].maxHp * 2);
       } else {
         assert.ok(key === 'R8B' || key === 'G8A', key);
+        assert.deepEqual(art, [key === 'R8B' ? 'leviathan' : 'legend_mirror']);
+        assert.deepEqual(preview.cells, []);
+        assert.equal(preview.hull, key === 'R8B' ? 50 : undefined);
         assert.equal(b.flag('fitOnUse'), true);
       }
       assert.deepEqual(actual, expected, key);

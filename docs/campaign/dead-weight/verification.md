@@ -11,12 +11,25 @@ Each result has two jobs. The headline tells the commander what the last order a
 | Coverage | What was checked |
 | --- | --- |
 | Five commands and 45 missions | All eight languages have objectives, orders, both plans and 53 accounts of the aftermath. The 90 plan reports have 16 additional versions for equipment saved or lost in A1, A8, C6 and R5. Older records without that information use the plan report. |
+| Loadouts | Each of the 15 decisions offers two refits and standard deployment. Tests compare all 30 formations or upgrades against the live grants, check public map markers and cover cancellation, double input, delayed writes and save recovery. |
 | Legends | Each faction’s Legend deploys in missions 4–9. The fourth briefing introduces the Legend. The browser selects them with **0** and activates a real ability. The first victory in mission 9 awards the Skirmish unlock. |
 | Simulation and checkpoints | Both plans won on three difficulties with weather enabled and disabled, for 540 victories. Across 1,346 checkpoint restores, final states matched uninterrupted battles and all field messages resolved. |
 | Campaign history | 360 runs through saved profiles covered 3,240 mission victories, including alternate histories, optional refits and mixed plans. |
 | Browser | Ten independent campaigns covered 90 victories and ten launches of The Fifth Claim. A shared profile finished 50 battles, reloaded and recovered the exact headline and account for all ten endings. |
-| Reading the orders | 10,976 layout checks covered 45 desk selections, 45 briefings and 106 results in each of eight languages at seven viewport sizes. Narrow screens scroll within the briefing while the deployment button stays accessible. |
+| Reading the orders | 10,976 layout checks covered 45 desk selections, 45 briefings and 106 results in each of eight languages at seven viewport sizes. Another 4,800 checks covered all 15 loadout decisions at ten viewport sizes in the same eight languages. On narrow screens the briefing scrolls while the deployment button stays accessible. |
 | Field radio | The browser fetched and decoded 48 English calls. Each passed a comparison against the unfiltered voice at matching pitch, including hostile transmissions, and caption timing stayed within 1 ms of playback. The ledger also lists five scores and eleven effects. |
+
+### From the foundry to the blockade
+
+The old [desk](pre-refit.jpg) could lead straight to a [skip warning](skip-refit.jpg). The [current desk](loadout-desk.jpg) brings the player to the [equipment comparison](loadout-compare.jpg). Inspecting the Strikers marks the yard at C4. The selected Blast Walls stay listed beside **Deploy**. Moving off the Strikers returns the [map to B3](loadout.jpg).
+
+| Hot Metal loadout | What to look for after deployment |
+| --- | --- |
+| Cast a spare screen | [Six K-9 Strikers at the yard](loadout-strikers.jpg), including the two reinforcements |
+| Fortify the west bed | Four K-9 Strikers and [three Blast Walls at B3](loadout-walls.jpg) |
+| Standard deployment | Four K-9 Strikers with no extra walls |
+
+Open **Orders** to check the saved choice. Back out, return to the desk and resume the checkpoint. The force should be unchanged. Restarting gives the same starting equipment once. A previous victory can also supply a tank, independently of the loadout.
 
 For a manual check, play **Punch In** twice. Drop the hopper once, then keep the press intact. Both reports should tell you the bunker survived and explain why **Hot Metal** starts with different armor. On reaching **Return Fire**, compare the first victory with a replay using the other plan. Both accounts should remain in the service record, and only the first win should award a memento.
 
@@ -102,7 +115,9 @@ The [opening test](../../../tools/deadWeightOpenings.ts) waits a second for depl
 
 Run `node tools/render-mode-projections.mjs` to rebuild the six Game Modes formations from the game’s models. The renderer uses a local development server and a temporary Chrome profile. The results live in `assets/lobby-bg/briefs/`. Run `bun run assets:versions` after changing the images.
 
-[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five campaigns in one profile. After a cold reload it compares the saved reports with what the player saw at victory, then starts a regular Skirmish with each faction to check that replaying the ending preserved its first memento. Set `CHROME_BIN` if needed.
+Run `node tools/render-refit-projections.mjs` and then `bun run assets:versions` to refresh the 30 transparent campaign images. [Formation poses](../../../tools/refitShots.ts) use the game’s models. The [browser renderer](../../../tools/render-formations.mjs) fits each formation to a 640 × 320 image. The game loads the two images for the selected operation from `assets/campaign/refits/` and reuses them for the larger preview.
+
+[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. It enters every refit through the main action, inspects both options, cancels and checks that the decision remains open. The A run confirms equipment in the district and the B run chooses it on the map. The `--shared` run takes standard forces and keeps all five campaigns in one profile. After a cold reload it compares the saved reports with what the player saw at victory, then starts a regular Skirmish with each faction to check that replaying the ending preserved its first memento. Set `CHROME_BIN` if needed.
 
 The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
 

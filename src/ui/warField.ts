@@ -1,30 +1,22 @@
-import { warSurvey } from './warSurvey.js';
-import { legendBadge, portrait } from './legendHud.js';
-import { LEGENDS, type Memento } from '../game/legendRoster.js';
-import { legendAppearance } from '../game/campaign/runtime/legendAppearances.js';
+import { legendBadge } from './legendHud.js';
+import type { Memento } from '../game/legendRoster.js';
 import { reportText as say, localReport } from '../i18n/warReports.js';
 import type { FieldEntry } from '../game/campaign/deadWeight/dispatchLog.js';
-import {
-  warBriefing,
-  warCast,
-  warCommand,
-  warLegendAwaken,
-  warLegendTactic,
-  localOperation,
-  warMode,
-  warOutcome,
-  warTheater,
-} from '../i18n/deadWeight.js';
+import { warCommand, warLegendAwaken, localOperation, warOutcome } from '../i18n/deadWeight.js';
+import { warTable } from './warTable.js';
+import type { Loadout } from './warLoadout.js';
+import { refitCrest } from './warRefitArt.js';
+import { activateWarButton, fieldControls } from './warControls.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import { type Plan, type WarOperation } from '../game/campaign/deadWeight/book.js';
 import type { FieldReport } from '../game/campaign/deadWeight/fieldOrders.js';
-import { departure } from '../game/campaign/deadWeight/scenario.js';
-import type { SurveyGridCoord as Cell } from '../game/campaign/types.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import { action, node, num } from './deadWeightDeskParts.js';
 import { disposeDom, listenerOptions } from './lifetime.js';
 
 interface FieldEvents {
+  readonly equipped?: Loadout;
+  readonly onUiClick?: () => void;
   readonly previous?: string;
   readonly dispatches: () => readonly FieldEntry[];
   readonly deploy: () => void;
@@ -51,73 +43,6 @@ function button(owner: object, label: string, handler: () => void, primary = fal
   return action(owner, label, handler, 'dwf-btn' + (primary ? ' dwf-deploy' : ''));
 }
 
-// Plot the public survey and roads from the same map used for deployment.
-// No actor, resource amount, enemy orders, visibility or live tactical data.
-function survey(op: WarOperation, map: CampaignGameMap) {
-  const wrap = node('div', 'dwf-survey');
-  const canvas = node('canvas', 'dwf-terrain');
-  canvas.width = canvas.height = 600;
-  canvas.setAttribute('aria-hidden', 'true');
-  const ctx = canvas.getContext('2d');
-  const point = (c: Cell) => [(c.charCodeAt(0) - 65) * 120 + 60, (Number(c[1]) - 1) * 120 + 60];
-  if (ctx) {
-    for (const [id, cell] of Object.entries(map.campaign.spec.cells)) {
-      const [x, y] = point(id as Cell);
-      ctx.fillStyle = cell.surface.includes('water')
-        ? '#132e3c'
-        : cell.surface === 'cliff'
-          ? '#0d151f'
-          : cell.elevation > 1
-            ? '#283c42'
-            : '#1b3036';
-      ctx.fillRect(x - 60, y - 60, 119, 119);
-      if (cell.surface === 'cliff' || cell.surface.includes('water')) {
-        ctx.strokeStyle = '#36505c';
-        ctx.lineWidth = 1;
-        for (let i = 0; i < 116; i += 12) {
-          ctx.beginPath();
-          ctx.moveTo(x - 60, y + i - 60);
-          ctx.lineTo(x + i - 60, y - 60);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(x + 60, y + 60 - i);
-          ctx.lineTo(x + 60 - i, y + 60);
-          ctx.stroke();
-        }
-      }
-    }
-    for (const road of map.campaign.spec.roads) {
-      ctx.beginPath();
-      for (const c of road.cells) {
-        const [x, y] = point(c);
-        ctx.lineTo(x, y);
-      }
-      ctx.lineWidth = road.cls === 'arterial' ? 9 : 5;
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#668591';
-      ctx.stroke();
-      ctx.setLineDash([6, 7]);
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = '#132a34';
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-  }
-  wrap.append(canvas);
-  const named = new Map(warSurvey(op).map((s) => [s.cell, s.label]));
-  if (!named.has(departure(op))) named.set(departure(op), say('Deployment'));
-  for (const [cell, label] of named) {
-    const pin = node('div', 'dwf-location');
-    const [x, y] = point(cell);
-    pin.style.left = x / 6 + '%';
-    pin.style.top = y / 6 + '%';
-    if (cell === departure(op)) pin.classList.add('is-home');
-    pin.append(node('b', '', cell), node('span', '', label));
-    wrap.append(pin);
-  }
-  return wrap;
-}
 export class WarField {
   private readonly root = node('div', 'dwf');
   private readonly rail = node('aside', 'dwf-rail');
@@ -195,7 +120,8 @@ export class WarField {
     this.root.addEventListener(
       'click',
       (e) => {
-        if (!e.detail) return;
+        if ((e.target as Element).closest('button:enabled')) this.events.onUiClick?.();
+        if (!e.detail || this.page) return;
         this.returnFocus = false;
         (e.target as Element).closest('button')?.blur();
       },
@@ -215,10 +141,17 @@ export class WarField {
           }
           return;
         }
-        if (e.key === 'Escape' && this.page === 'orders') {
+        if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          this.resume();
+          if (!e.repeat) this.back();
+          return;
+        }
+        activateWarButton(e);
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.stopPropagation();
+          if (e.repeat) e.preventDefault();
+          return;
         }
         if (e.key !== 'Tab') return;
         const buttons = this.modal.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]');
@@ -226,6 +159,7 @@ export class WarField {
         const idx = Array.from(buttons).indexOf(document.activeElement as HTMLElement);
         const next = (idx + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
         e.preventDefault();
+        e.stopPropagation();
         buttons[next].focus();
       },
       listenerOptions(this)
@@ -243,6 +177,12 @@ export class WarField {
     this.pageScope = {};
     this.modal.replaceChildren();
     this.modal.classList.remove('is-result');
+    delete this.modal.dataset.warResult;
+    delete this.overlay.dataset.warView;
+  }
+  private back() {
+    if (this.page === 'orders') this.resume();
+    else if (this.page) this.events.desk();
   }
   private resume() {
     this.page = null;
@@ -260,45 +200,22 @@ export class WarField {
     this.overlay.hidden = false;
     this.rail.hidden = true;
     const { op, map } = this;
-    const text = node('div', 'dwf-brief');
-    const title = node('h1', 'dwf-title', op.title);
-    title.id = 'dwf-title';
-    this.modal.setAttribute('aria-labelledby', title.id);
-    text.append(
-      small(
-        warCommand(op.commandId).name + '  /  ' + word('operation') + ' ' + num(op.index) + '  /  ' + warMode(op.mode)
-      ),
-      title,
-      node('p', 'dwf-objective', op.objective)
-    );
-    if (op.index === 1) text.append(node('p', 'dwf-copy dwf-context', warTheater()));
-    text.append(node('p', 'dwf-account', warBriefing(op)), node('p', 'dwf-copy', op.situation));
-    for (const id of ['A', 'B'] as const) {
-      const line = node('div', 'dwf-plan');
-      line.append(node('b', '', id), node('span', '', op.plans[id]));
-      text.append(line);
-    }
-    text.append(node('p', 'dwf-cost', op.stakes));
-    if (legendAppearance(op.commandId, op.id)) {
-      const guest = LEGENDS[op.commandId];
-      const section = node('section', 'dwf-previous dwf-legend');
-      section.innerHTML = portrait(op.commandId);
-      section.title = say(guest.trait);
-      const copy = node('div', '');
-      const name = small(say('Starting Legend') + ' · ' + say(guest.name));
-      name.append(node('kbd', '', '0'));
-      copy.append(name, node('div', '', warLegendTactic(op)));
-      section.append(copy);
-      text.append(section);
-    }
-    if (extra) text.append(node('div', 'dwf-extra', extra));
-    if (kind === 'orders') this.appendLog(text);
+    this.overlay.dataset.warView = kind;
+    const table = warTable(op, map.campaign.spec, {
+      kind,
+      equipped: this.events.equipped,
+      previous: this.events.previous,
+      extra,
+    });
+    this.modal.setAttribute('aria-labelledby', 'dwf-title');
+    if (kind === 'orders') this.appendLog(table.info);
     const footer = node('div', 'dwf-footer');
     const go = button(
       this.pageScope,
       kind === 'orders' ? (this.keepPaused ? word('dismiss') : word('resume')) : say('Deploy'),
       () => {
-        if (this.page === 'orders') {
+        if (this.page !== kind) return;
+        if (kind === 'orders') {
           this.resume();
           return;
         }
@@ -312,39 +229,8 @@ export class WarField {
     );
     go.classList.add('chud-btn-deploy');
     footer.append(button(this.pageScope, word('desk'), this.events.desk), go);
-    const plot = node('section', 'dwf-plot');
-    plot.append(
-      small(op.location + '  /  ' + op.battle),
-      survey(op, map),
-      node('div', 'dwf-enemies', word('enemies') + ' · ' + op.enemies.map((c) => warCommand(c).name).join(' / '))
-    );
-    if (op.code === 'A9') {
-      const load = node('div', 'dwf-load');
-      for (const [order, place, what] of [
-        ['A', 'A3', 'Flagship → Triad'],
-        ['B', 'E2', 'Flagship → Trench'],
-      ]) {
-        const line = node('div', '');
-        line.append(node('b', '', order + ' · ' + place), node('span', '', say(what)));
-        load.append(line);
-      }
-      plot.append(load);
-    }
-    if (op.index === 1 || kind === 'orders') {
-      const command = node('section', 'dwf-previous');
-      command.append(small(word('command')), node('div', '', warCast(op.commandId)));
-      plot.append(command);
-    }
-    if (this.events.previous) {
-      const recap = node('section', 'dwf-previous');
-      recap.append(small(word('previous')), node('div', '', this.events.previous));
-      plot.append(recap);
-    }
-    const layout = node('div', 'dwf-layout');
-    layout.tabIndex = 0;
-    layout.setAttribute('aria-labelledby', title.id);
-    layout.append(text, plot);
-    this.modal.append(layout, footer);
+    this.modal.append(table.head, table.layout, footer);
+    fieldControls(this.pageScope, this.modal, () => this.back());
     go.focus({ preventScroll: true });
     this.modal.scrollTop = 0;
   }
@@ -390,23 +276,38 @@ export class WarField {
     this.rail.hidden = this.audioCaption.hidden = true;
     this.overlay.hidden = false;
     this.modal.classList.add('is-result');
+    this.overlay.dataset.warView = 'result';
+    this.modal.dataset.warResult = won ? 'victory' : 'defeat';
     const op = this.op;
-    const title = node('h1', 'dwf-title', op.title);
+    const banner = node('header', 'dw-result-banner');
+    const service = node('div', 'dw-result-header');
+    const title = node('h1', 'dwf-title', won ? say('Victory') : say('Defeat'));
     title.id = 'dwf-title';
     this.modal.setAttribute('aria-labelledby', title.id);
-    this.modal.append(
-      small((won ? say('Victory') + ' · ' + plan : say('Defeat')) + '  /  ' + op.location + '  /  ' + clock(elapsed)),
-      title,
+    service.append(
+      node('span', 'dw-label', warCommand(op.commandId).name + '  /  ' + word('operation') + ' ' + num(op.index)),
+      title
+    );
+    banner.append(refitCrest(op.commandId), service);
+    const record = node('section', 'dw-result-record');
+    record.tabIndex = 0;
+    record.setAttribute('aria-label', word('fieldReport'));
+    const stats = node('div', 'dw-result-stats');
+    stats.append(node('span', '', op.location), node('b', '', clock(elapsed)));
+    record.append(
+      node('h2', 'dw-result-mission', op.title),
+      stats,
+      node('span', 'dw-label', word('fieldReport') + (won ? '  /  ' + word('intel') + ' ' + plan : '')),
       node('p', 'dwf-objective', won ? report || op.objective : say(reason))
     );
-    if (won) this.modal.append(node('p', 'dwf-account', warOutcome(op, plan)));
+    if (won) record.append(node('p', 'dwf-account', warOutcome(op, plan)));
     if (won && saved && reward) {
-      legendBadge(this.modal, op.commandId, { [op.commandId]: reward }, true);
-      this.modal.append(node('p', 'dwf-awaken', warLegendAwaken(op.commandId)));
+      legendBadge(record, op.commandId, { [op.commandId]: reward }, true);
+      record.append(node('p', 'dwf-awaken', warLegendAwaken(op.commandId)));
     }
-    if (!won && this.current) this.modal.append(node('p', 'dwf-cost', this.current.metric));
-    if (!saved) this.modal.append(node('p', 'dwf-cost', word('noSave')));
-    if (!won) this.appendLog(this.modal);
+    if (!won && this.current) record.append(node('p', 'dwf-cost', this.current.metric));
+    if (!saved) record.append(node('p', 'dwf-cost', word('noSave')));
+    if (!won) this.appendLog(record);
     const footer = node('div', 'dwf-footer');
     const desk = button(this.pageScope, word('desk'), this.events.desk, won);
     const restart = button(this.pageScope, word('retry'), this.events.restart, !canRetry && !won);
@@ -416,7 +317,8 @@ export class WarField {
       footer.append(desk, restart);
       if (canRetry) footer.append(retry);
     }
-    this.modal.append(footer);
+    this.modal.append(banner, record, footer);
+    fieldControls(this.pageScope, this.modal, () => this.back());
     (won ? desk : canRetry ? retry : restart).focus({ preventScroll: true });
     this.modal.scrollTop = 0;
   }

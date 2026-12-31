@@ -338,6 +338,7 @@ test('web and desktop builds include field media and leave authoring assets in t
     'campaign/broadcasts',
     'campaign/dead-weight',
     'campaign/gallery',
+    'campaign/refits',
     'music/campaign',
     'sfx/campaign',
     'sfx/voices/en/campaign',
@@ -352,7 +353,7 @@ test('web and desktop builds include field media and leave authoring assets in t
         false,
         path
       );
-      const current = folder === 'campaign/dead-weight' || folder === 'campaign/gallery';
+      const current = ['campaign/dead-weight', 'campaign/gallery', 'campaign/refits'].includes(folder);
       assert.equal(shouldCopyStaticAsset(file, assetsDir), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, 'en'), current, path);

@@ -62,4 +62,39 @@ function playFoundryRecovery(sim: Field, retreat: boolean) {
   return sim.tick;
 }
 
-Object.assign(globalThis, { playDeployedMission, playFoundryRecovery });
+// Check the actual browser assets. Every choice needs to be visible and
+// deploy must be locked until the player explicitly chooses an option.
+async function checkRefitPanel(id: string) {
+  const panel = document.querySelector<HTMLElement>('[data-war-layer="refit"], .dwh');
+  if (!panel?.checkVisibility() || !panel.querySelector('[data-war-commit]:disabled'))
+    throw new Error(id + ' bypassed the pending loadout');
+  const buttons = [...panel.querySelectorAll<HTMLElement>('[data-war-home]')];
+  if (buttons.map((b) => b.dataset.warHome).join() !== 'A,B,skip') throw new Error(id + ' missing loadout choices');
+  for (const button of buttons) {
+    const key = button.dataset.warHome!;
+    if (!button.checkVisibility() || button.getAttribute('aria-pressed') !== 'false')
+      throw new Error(id + ' hidden or preselected option ' + key);
+    if (key === 'skip') continue;
+    const img = button.querySelector<HTMLImageElement>('.dw-refit-model');
+    const path = '/assets/campaign/refits/' + id.replace('-0', '-') + '-' + key.toLowerCase() + '.webp';
+    if (!img || !new URL(img.src).pathname.endsWith(path)) throw new Error(id + ' wrong model for ' + key);
+    await img.decode();
+    if (img.naturalWidth !== 640 || img.naturalHeight !== 320 || !img.checkVisibility() || !img.clientWidth)
+      throw new Error(id + ' missing art for ' + key);
+  }
+  return true;
+}
+
+function checkFoundryLoadout(sim: Field, choice: string) {
+  const b = new Battle(sim, operationFor('ironbloom-02')!, SIM_DT);
+  const strikers = b.units.filter((u) => u.team === 0 && u.type === 'droid');
+  const walls = b.buildings.filter((u) => u.team === 0 && u.type === 'wall');
+  if (
+    strikers.length !== (choice === 'A' ? 6 : 4) ||
+    walls.length !== (choice === 'B' ? 3 : 0) ||
+    !walls.every((wall) => b.cell(wall) === 'B3')
+  ) throw new Error('Hot Metal ' + choice + ' deployed ' + strikers.length + ' Strikers and ' + walls.length + ' walls');
+  return true;
+}
+
+Object.assign(globalThis, { playDeployedMission, playFoundryRecovery, checkRefitPanel, checkFoundryLoadout });

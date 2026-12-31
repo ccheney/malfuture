@@ -863,10 +863,8 @@ export class DialogsController {
         this.onUiClick();
         this.openSettings(this._lastSettings, { currentlyPaused: true });
       },
-      onLaunchCampaign: (request) => {
-        this.onUiClick();
-        return this.onLaunchCampaign(request);
-      },
+      onUiClick: () => this.onUiClick(),
+      onLaunchCampaign: (request) => this.onLaunchCampaign(request),
       campaignStorage: this.campaignStorage,
       getBriefContext: (mode) => this._buildFrontBriefContext(mode),
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),

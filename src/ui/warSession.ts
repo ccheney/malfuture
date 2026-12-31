@@ -25,10 +25,12 @@ import { MissionAftermath } from '../engine/render/missionAftermath.js';
 import { battleMix } from '../engine/campaign/warMix.js';
 import { CAMPAIGN_COMMANDS, type CampaignCommandId } from '../engine/campaign/audioTypes.js';
 import { mountWarHome } from './deadWeightHome.js';
+import { equipped } from './warLoadout.js';
 import { WarProgress } from './warProgress.js';
 import { WarField } from './warField.js';
 
 interface WarHost extends CampaignSessionHost {
+  onUiClick?(): void;
   issueFieldOrder(order: string): boolean;
   frameDeployment?(x: number, z: number, height: number): void;
   syncWorkshopSelection?(): void;
@@ -226,6 +228,9 @@ export function createWarSession(host: WarHost): WarSession {
         !profile.unlockedMissionIds.includes(operation.id))
     )
       throw new Error('Operation unavailable.');
+    const prep = operation && preparationFor(operation.commandId, operation.index);
+    const load = equipped(profile, prep);
+    if (req.warPrepared && load?.choice !== req.warPrepared) throw new Error('Loadout unavailable.');
     const seed = warSeed(req.scenarioId);
     const flags = warCarryover(profile, req.chapterIndex, req.warFork);
     const map = visit ? loadCampaignMap(warHomeMapSpec(visit), { seed }) : loadWarMap(operation!, seed);
@@ -255,6 +260,8 @@ export function createWarSession(host: WarHost): WarSession {
           profile,
           visitId: visit,
           focusLocation: host.focusLocation,
+          onUiClick: host.onUiClick,
+          isPaused: () => paused,
           onLeave(choice) {
             if (choice && !req.isReplay) progress.prepare(visit, choice);
             desk();
@@ -282,6 +289,8 @@ export function createWarSession(host: WarHost): WarSession {
       const previous = prior && (lastPlan === 'A' || lastPlan === 'B') ? warResult(prior, lastPlan, flags) : '';
       field = new WarField(parent, operation, map, {
         previous,
+        equipped: load,
+        onUiClick: host.onUiClick,
         dispatches,
         deploy: () => deploy(false),
         desk,
@@ -296,24 +305,19 @@ export function createWarSession(host: WarHost): WarSession {
         deploy(true);
         return;
       }
-      if (quick) {
+      if (quick || req.warPrepared) {
         deploy(false);
         return;
       }
       sim.campaignRuntime.setBriefingPaused(true);
-      const equipment = sim.campaignRuntime.getFlag('dw:equipped');
-      const prep = preparationFor(operation.commandId, operation.index);
-      const choice = flags['dw:home'];
       const notice =
         req.mode === 'resume_checkpoint'
           ? reportText('The earlier checkpoint wouldn’t load, so the mission restarted.')
           : progress.temporary
             ? word('noSave')
-            : equipment && prep && (choice === 'A' || choice === 'B')
-              ? word('chosen') + ' · ' + prep.choices[choice].effect
-              : req.warFork
-                ? word('forkDescription')
-                : '';
+            : req.warFork
+              ? word('forkDescription')
+              : '';
       field.briefing('briefing', notice);
     } catch (error) {
       desk();

@@ -3659,6 +3659,7 @@ async function mountGame(app: GameApp) {
   };
 
   live.campaignSession = createWarSession({
+    onUiClick: () => audio.playClick(),
     syncWorkshopSelection() {
       if (live.sim && !isObserving()) uiState.selectedIds = workshopSelection(live.sim, uiState.selectedIds);
     },

@@ -7,6 +7,8 @@
  * Otherwise each route owns a disposable Chrome profile. The game handles menus,
  * deployment, simulation, checkpoints, unlocks, archives and skirmish.
  * Only the battle clock and player orders are automated inside the field.
+ * For every pending loadout try both cards before committing. A visits the
+ * district, B deploys from orders and --shared takes standard forces.
  * I --plan=B also verifies muted checkpoint, defeat, retry and victory reload.
  */
 import assert from 'node:assert/strict';
@@ -122,6 +124,66 @@ async function run(base, routes) {
       assert.ok(live.gameOver && !live.paused && live.tick === tick);
       assert.equal(await cdp.eval("document.querySelector('.dwf-card.is-result') === null"), true);
     }
+    async function openRefit(id) {
+      await click('#btn-campaign-primary');
+      await ready('[data-war-layer="refit"] .dwf-terrain');
+      assert.ok(await cdp.eval(`checkRefitPanel('${id}')`));
+    }
+    async function choose(key) {
+      await click(`[data-war-home="${key}"]`);
+      await ready(`[data-war-selected="${key}"][data-war-preview="${key}"] [aria-pressed="true"][data-war-home="${key}"]`);
+      await ready('[data-war-commit]');
+      if (key !== 'skip') await ready('.dw-showcase img');
+    }
+    async function prepare(faction, id, gear) {
+      // Approach the decision the same way as a new player, without looking
+      // for a district button. Inspecting and then cancelling must spend nothing.
+      await openRefit(id);
+      await choose('A');
+      if (id === 'ironbloom-02') await ready('[data-war-cell="C4"]');
+      await choose('B');
+      if (id === 'ironbloom-02') await ready('[data-war-cell="B3"]');
+      await pressKey(cdp, 'Escape', 'Escape', 27);
+      await ready(`[data-war-deploy="${id}"]`);
+      assert.equal(await cdp.eval('document.activeElement.id'), 'btn-campaign-primary');
+      if (id === 'ironbloom-02' && gear === 'B') {
+        await enterDesk(faction, true);
+        // The model on the desk is a preview shortcut. Visiting it must not
+        // preselect equipment, even when it is the standard option.
+        await click('[data-war-inspect="skip"]');
+        await ready('[data-war-preview="skip"]');
+        assert.ok(await cdp.eval(`checkRefitPanel('${id}')`));
+        await click('#btn-war-dismiss');
+      }
+      if (gear !== 'A') {
+        await openRefit(id);
+        await choose(gear);
+        return;
+      }
+      await click('#btn-campaign-visit');
+      await ready('.dwh');
+      if (id === 'ironbloom-02') {
+        await choose('B');
+        await pressKey(cdp, 'Escape', 'Escape', 27);
+        await ready('#btn-campaign-visit');
+        await click('#btn-campaign-visit');
+        await ready('.dwh');
+      }
+      assert.ok(await cdp.eval(`checkRefitPanel('${id}')`));
+      for (const i of [1, 2]) {
+        const spot = '.dwh-sites button:nth-child(' + i + ')';
+        await click(spot);
+        await cdp.eval(`{const s=${sim}; for(let j=0;j<1040;j++) s.step(0.05)}`);
+        await ready(spot + '[data-visited="true"]');
+      }
+      await choose(gear);
+      await click('[data-war-commit]');
+      await ready(`[data-war-deploy="${id}"]`);
+      if (id === 'ironbloom-02') await enterDesk(faction, true);
+      await ready(`[data-war-equipped="${gear}"]`);
+      await click('#btn-campaign-primary');
+      await ready(`.dwf-card [data-war-equipped="${gear}"]`);
+    }
     async function fight(code, plan, index) {
       const faction = command[code];
       const id = faction + '-0' + index;
@@ -130,22 +192,9 @@ async function run(base, routes) {
       const context = await cdp.eval("document.querySelector('.dwd-context')?.textContent.trim()");
       assert.ok(context, id + ' desk');
       assert.equal(await cdp.eval("!!document.querySelector('.dwd-legend')"), index === 4, id + ' Legend introduction');
-      if (equip) {
-        if (!shared && plan === 'A') {
-          await click('#btn-campaign-visit');
-          await ready('.dwh');
-          for (const i of [1, 2]) {
-            const spot = '.dwh-sites button:nth-child(' + i + ')';
-            await click(spot);
-            await cdp.eval(`{const s=${sim}; for(let j=0;j<1040;j++) s.step(0.05)}`);
-            await ready(spot + '[data-visited="true"]');
-          }
-        }
-        await click(`[data-war-home="${plan}"]`);
-        await click('[data-war-commit]');
-        await ready(`[data-war-deploy="${id}"]`);
-      }
-      await click('#btn-campaign-primary');
+      const gear = shared ? 'skip' : plan;
+      if (equip) await prepare(faction, id, gear);
+      else await click('#btn-campaign-primary');
       await ready('.chud-btn-deploy');
       const briefing = await cdp.eval("document.querySelector('.dwf-brief .dwf-account')?.textContent.trim()");
       assert.ok(briefing, id + ' field briefing');
@@ -154,8 +203,20 @@ async function run(base, routes) {
       if (index === 1) assert.ok(await cdp.eval("document.querySelector('.dwf-context')?.textContent.trim()"));
       else assert.equal(briefing, context, id + ' desk and field disagree');
       await assertFieldOnly();
-      await click('.chud-btn-deploy');
+      if (equip && gear !== 'A') {
+        await cdp.eval(`{const button=${element('[data-war-commit]')}; button.click(); button.click()}`);
+      } else await click('.chud-btn-deploy');
       await ready('.dwf-rail');
+      if (equip) {
+        await waitFor(cdp, `${sim}.tick > 0`, 10000, id + ' field deployment');
+        if (id === 'ironbloom-02') assert.ok(await cdp.eval(`checkFoundryLoadout(${sim}, '${gear}')`));
+        await click('.dwf-rail .dwf-top button:first-of-type');
+        await ready(`[data-war-view="orders"] [data-war-equipped="${gear}"]`);
+        assert.ok(await cdp.eval('window.__MALFUTURE__.getStateSummary().paused'));
+        await pressKey(cdp, 'Escape', 'Escape', 27);
+        await ready('.dwf-rail');
+        assert.equal(await cdp.eval('window.__MALFUTURE__.getStateSummary().paused'), false);
+      }
       if (index === 4) {
         // Select the new arrival and issue an immediate order through the
         // actual HUD. Check acceptance before handing the army to the pilot.
@@ -193,7 +254,7 @@ async function run(base, routes) {
       assert.equal(outcome.command, code + index + plan);
       assert.equal(outcome.guest, guest, id + ' briefing must identify the deployed Legend');
       assert.ok(outcome.saves > 0);
-      if (equip) assert.equal(outcome.home, plan);
+      if (equip) assert.equal(outcome.home, gear === 'skip' ? undefined : gear, id + ' applied the wrong refit');
       if (code === 'I' && [1, 2, 7].includes(index)) await watchImpact(outcome.tick);
       if (offscreen) {
         await waitFor(

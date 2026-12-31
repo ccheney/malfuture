@@ -1,0 +1,426 @@
+/* One tactical display from the operation desk through the after-action report. */
+:is(.dwd, .dwf, .dwh) {
+  --dw-ion: #53edf7;
+  --dw-mark: #ffcb6e;
+  --dw-steel: #a0b9cb;
+  --dw-rule: #92bbd140;
+  --dw-cut: clamp(14px, 1.5vw, 32px);
+  --dw-gutter: clamp(18px, 2.7vw, 58px);
+  --dw-faction: var(--command, var(--dw-key));
+}
+.dw-label {
+  color: var(--dw-steel);
+  font: 700 clamp(11px, 0.84vw, 15px)/1.32 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.dwf-overlay,
+.dwd-modal[data-war-layer='refit'] {
+  display: grid;
+  place-items: stretch;
+  inset: 0;
+  padding: 0;
+  pointer-events: auto;
+  background:
+    linear-gradient(90deg, #040c14e8, #0514219c 45%, #061423ab 60%, #040c14eb),
+    repeating-linear-gradient(0deg, #040b121c 0px 1px, transparent 1px 4px);
+}
+.dwf-overlay {
+  z-index: 72;
+}
+.dwd-modal[data-war-layer='refit'] {
+  background:
+    linear-gradient(90deg, #050e17fc, #081829cf 48%, #07121df7),
+    var(--dwd-art) center / cover no-repeat #07121d;
+}
+.dwf-card {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 2240px;
+  width: 100%;
+  margin-inline: auto;
+  color: #eff6fc;
+  overflow-wrap: anywhere;
+  font: 500 clamp(15px, 1.14vw, 21px)/1.4 var(--font-ui);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.dwf-card :is(h1, h2, p) {
+  margin: 0;
+}
+.dw-table-head,
+.dwf-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-cut);
+  padding: clamp(12px, 2vh, 32px) var(--dw-gutter);
+  background: linear-gradient(115deg, #112432f5, #07121df7 45%);
+}
+.dw-table-head {
+  border-bottom: 1px solid #5893ad80;
+  box-shadow: 0 5px 30px #0004;
+}
+.dw-crest,
+.dw-result-banner .dw-refit-crest {
+  flex: none;
+  width: clamp(42px, 4.8vw, 92px);
+  height: clamp(42px, 4.8vw, 92px);
+  filter: drop-shadow(0 0 15px color-mix(in srgb, var(--dw-faction) 30%, transparent));
+}
+.dw-identity {
+  padding-inline-start: var(--dw-cut);
+  border-inline-start: 1px solid var(--dw-rule);
+}
+.dw-identity .dw-label,
+.dw-result-header .dw-label {
+  color: var(--dw-faction);
+  display: block;
+  margin-bottom: 0.35em;
+}
+.dwf-card .dwf-title {
+  font: 700 clamp(28px, 3.05vw, 58px)/1.02 var(--font-display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.dw-scene {
+  text-align: end;
+  max-width: 37%;
+  margin-inline-start: auto;
+}
+.dw-scene strong {
+  display: block;
+  font: 700 clamp(16px, 1.5vw, 29px)/1.2 var(--font-display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.dwf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr) minmax(0, 1fr);
+  gap: var(--dw-cut);
+  padding: var(--dw-cut) var(--dw-gutter);
+  min-height: 0;
+  background: linear-gradient(90deg, #030c1570, transparent 30% 70%, #030c1570);
+}
+.dwf-refitting .dwf-layout {
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.04fr) minmax(0, 1.12fr);
+}
+.dwf-brief,
+.dwf-info,
+.dw-result-record {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #5b788c #07131b;
+}
+.dwf-brief,
+.dwf-info {
+  padding: var(--dw-cut);
+  background: linear-gradient(155deg, #112333e8, #071521ed 75%);
+  border-block: 1px solid var(--dw-rule);
+  border-top: 2px solid var(--dw-faction);
+  box-shadow: 0 5px 25px #03091130;
+}
+.dwf-info {
+  border-top-color: var(--dw-ion);
+}
+.dwf-refitting .dwf-brief {
+  line-height: 1.3;
+  font-size: 0.96em;
+  padding: clamp(12px, 1.25vw, 22px);
+}
+.dwf-refitting .dwf-brief :is(.dwf-previous, .dwf-tactics) {
+  margin-top: 0.68em;
+  padding-top: 0.68em;
+}
+.dwf-refitting .dwf-brief p {
+  margin-block: 0.55em;
+}
+.dwf-refitting .dwf-brief .dwf-plan {
+  padding-block: 0.46em;
+}
+.dwf-refitting .dwf-brief .dwf-objective {
+  font-size: clamp(17px, 1.3vw, 26px);
+}
+.dwf-refitting .dwf-info {
+  background: linear-gradient(145deg, #102536cc, #040d1838);
+  padding: var(--dw-cut) 0 0;
+  border-bottom: 0;
+}
+.dwf-card :is(.dwf-info, .dwf-brief, .dw-result-record):focus-visible {
+  outline: 2px solid var(--dw-ion);
+  outline-offset: -2px;
+}
+.dwf-brief > .dw-label {
+  color: var(--dw-faction);
+}
+.dwf-card .dwf-objective {
+  margin: 0.45em 0 0.85em;
+  font: 650 clamp(18px, 1.43vw, 28px)/1.24 var(--font-ui);
+  text-wrap: pretty;
+  color: #f3f9ff;
+}
+.dwf-card :is(.dwf-copy, .dwf-account, .dwf-extra, .dwf-cost, .dwf-awaken) {
+  margin-block: 0.75em;
+  color: #c4d5e2;
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+.dwf-card .dwf-account {
+  color: #dfecf5;
+}
+.dwf-card :is(.dwf-extra, .dwf-cost) {
+  padding-inline-start: 0.85em;
+  border-inline-start: 2px solid #f39e5b;
+  color: #f2d7b8;
+}
+.dwf-previous,
+.dwf-brief .dwf-tactics {
+  margin-top: 1.15em;
+  padding-top: 1.05em;
+  border-top: 1px solid var(--dw-rule);
+}
+.dwf-previous {
+  color: #bfd1de;
+}
+.dwf-previous .dw-label {
+  display: block;
+  color: var(--dw-faction);
+  margin-bottom: 0.45em;
+}
+.dwf-legend {
+  display: flex;
+  gap: 0.75em;
+  align-items: flex-start;
+  color: #eef6ff;
+}
+.dwf-legend svg {
+  flex: none;
+}
+.dwf-legend kbd {
+  margin-inline-start: 0.5em;
+  background: var(--dw-mark);
+  color: #06121a;
+  padding: 0.05em 0.45em;
+  font: 700 1em var(--font-mono);
+}
+.dwf-card .dwf-flexible {
+  margin-block: 0.3em 0.65em;
+  color: #adc4d5;
+  font-size: 0.96em;
+}
+.dwf-tactics > .dw-label {
+  color: var(--dw-ion);
+}
+.dwf-plan {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.7em;
+  padding-block: 0.7em;
+  line-height: 1.3;
+}
+.dwf-plan + .dwf-plan {
+  border-top: 1px solid var(--dw-rule);
+}
+.dwf-plan b {
+  min-width: 1.8em;
+  padding: 0.22em 0.35em;
+  text-align: center;
+  font: 700 0.92em/1.25 var(--font-mono);
+  background: #051019;
+  color: var(--dw-ion);
+  border: 1px solid #5cd4e466;
+}
+.dwf-footer {
+  justify-content: space-between;
+  min-width: 0;
+  padding-block: clamp(12px, 1.8vh, 27px);
+  border-top: 1px solid #5893ad80;
+  box-shadow: 0 -6px 30px #0004;
+}
+:is(.dwf-card, .dwh) .dwf-btn {
+  min-height: clamp(43px, 6.2vh, 72px);
+  padding: 10px clamp(15px, 1.8vw, 32px);
+  background: #0a1724;
+  border: 1px solid #496577;
+  color: #e2edf5;
+  font: 700 clamp(14px, 1.08vw, 21px)/1.18 var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+:is(.dwf-card, .dwh) .dwf-btn:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -4px;
+}
+:is(.dwf-card, .dwh) .dwf-deploy {
+  width: clamp(190px, 24vw, 420px);
+  font-size: clamp(16px, 1.3vw, 24px);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+:is(.dwf-card, .dwh) .dwf-deploy:disabled {
+  border-color: #526b7a;
+  background: repeating-linear-gradient(135deg, #162735, #162735 5px, #12202c 5px, #12202c 10px);
+  color: #9fb6c7;
+  opacity: 1;
+}
+:is(.dwf-card, .dwh) .dwf-deploy:enabled {
+  background: var(--dw-ion);
+  border-color: var(--dw-ion);
+  color: #06121a;
+}
+:is(.dwf-card, .dwh) .dwf-deploy:focus-visible {
+  outline-color: #06121a;
+}
+:is(.dwf-card, .dwh) .dwf-deploy:hover:enabled {
+  background: white;
+}
+
+/* The final battlefield remains visible beside the report. */
+.dwf-overlay[data-war-view='result'] {
+  background: linear-gradient(90deg, #030b14e8 0%, #030b14b3 36%, transparent 80%);
+}
+.dwf-card.is-result {
+  margin: 0;
+  width: clamp(475px, 39vw, 740px);
+  background: linear-gradient(140deg, #112534f5, #06111df2);
+  border-inline-end: 1px solid var(--dw-rule);
+  box-shadow: 18px 0 70px #03091388;
+}
+.dwf-card[data-war-result='defeat'] {
+  --dw-ion: #ff977b;
+}
+.dw-result-banner {
+  display: flex;
+  gap: var(--dw-cut);
+  align-items: center;
+  padding: var(--dw-gutter);
+  border-bottom: 2px solid var(--dw-ion);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--dw-ion) 15%, transparent), transparent 95%);
+}
+.dw-result-banner .dwf-title {
+  font-size: clamp(30px, 3.65vw, 64px);
+  color: var(--dw-ion);
+}
+.dw-result-record {
+  padding: var(--dw-gutter);
+}
+.dw-result-record .dw-result-mission {
+  font: 700 clamp(24px, 2vw, 42px)/1.08 var(--font-display);
+  text-transform: uppercase;
+}
+.dw-result-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0.7em 0 1.6em;
+  padding-bottom: 1.4em;
+  border-bottom: 1px solid var(--dw-rule);
+  color: #b8d1e0;
+}
+.dw-result-stats b {
+  font-family: var(--font-mono);
+  color: var(--dw-ion);
+}
+.dw-result-record .legend-badge {
+  margin-top: 1.4em;
+}
+.dwf-card.is-result .dwf-footer {
+  flex-wrap: wrap;
+  padding-inline: var(--dw-cut);
+  gap: 10px;
+}
+.dwf-card.is-result .dwf-btn {
+  flex: 1 1 30%;
+  padding-inline: 8px;
+}
+.dwf-card.is-result .dwf-deploy {
+  flex-grow: 2;
+}
+.dwf-card[data-war-result='defeat'] .dwf-footer:has(:nth-child(3)) .dwf-deploy {
+  flex-basis: 100%;
+}
+@media (max-height: 760px), (max-width: 1230px) {
+  :is(.dwd, .dwf, .dwh) {
+    --dw-cut: 13px;
+    --dw-gutter: 17px;
+  }
+  .dw-table-head, .dwf-footer {
+    padding-block: 10px;
+  }
+  .dwf-card {
+    font-size: 14px;
+  }
+  .dwf-card .dwf-objective {
+    font-size: 18px;
+  }
+  .dwf-card .dwf-title {
+    font-size: 29px;
+  }
+  .dwf-brief .dwf-tactics, .dwf-previous {
+    margin-top: 0.8em;
+    padding-top: 0.8em;
+  }
+}
+@media (max-width: 965px), (max-height: 530px) {
+  .dwf-layout, .dwf-refitting .dwf-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: start;
+    overflow: auto;
+  }
+  .dwf-info, .dwf-brief {
+    overflow: visible;
+  }
+  .dwf-refitting .dwf-brief, .dwf-card:not(.dwf-refitting) .dwf-info {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .dw-scene {
+    font-size: 12px;
+  }
+  .dwf-footer .dwf-btn {
+    padding-inline: 12px;
+    font-size: 13px;
+    min-width: 0;
+    width: auto;
+  }
+}
+@media (max-width: 660px) {
+  :is(.dwd, .dwf, .dwh) {
+    --dw-cut: 10px;
+    --dw-gutter: 12px;
+  }
+  .dw-scene {
+    display: none;
+  }
+  .dwf-layout, .dwf-refitting .dwf-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overscroll-behavior: contain;
+  }
+  .dwf-layout > * {
+    flex: none;
+  }
+  .dwf-refitting .dwf-info {
+    order: -1;
+  }
+  .dwf-refitting .dwf-brief {
+    order: 1;
+  }
+  .dwf-card.is-result {
+    width: 100%;
+  }
+  .dwf-footer .dwf-btn {
+    flex-shrink: 0;
+  }
+  .dwf-card .dwf-title {
+    font-size: 23px;
+  }
+}

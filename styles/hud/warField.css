@@ -31,9 +31,7 @@
   position: fixed;
 }
 .dwf-label,
-.dwf-metric,
-.dwf-enemies,
-.dwf-location b {
+.dwf-metric {
   font: 700 11px/1.45 var(--font-mono);
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -41,213 +39,6 @@
 .dwf-label {
   color: var(--command);
 }
-.dwf-overlay {
-  inset: 0;
-  z-index: 72;
-  display: grid;
-  place-items: center;
-  padding: 3vh 3vw;
-  background: radial-gradient(ellipse at center, #10223073, #020811eb);
-}
-.dwf-card {
-  display: flex;
-  flex-direction: column;
-  max-height: 94vh;
-  width: min(1180px, 94vw);
-  overflow: auto;
-  padding: clamp(24px, 3vw, 48px);
-  background: linear-gradient(130deg, #142330, #09111c 70%);
-  border: 1px solid #44596a;
-  border-top: 3px solid var(--command);
-  box-shadow: 0 18px 120px #02060cc9;
-}
-.dwf-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.32fr) minmax(320px, 1fr);
-  gap: clamp(20px, 3vw, 52px);
-  align-items: start;
-  min-height: 0;
-  overflow: auto;
-  padding-inline-end: 6px;
-  scrollbar-width: thin;
-  overscroll-behavior: contain;
-}
-.dwf-layout:focus-visible {
-  outline: 1px solid var(--command);
-  outline-offset: 4px;
-}
-.dwf-layout + .dwf-footer {
-  flex: none;
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-  margin-top: 14px;
-}
-.dwf-card.is-result {
-  display: block;
-  width: min(680px, 90vw);
-}
-.dwf-card:not(.is-result) {
-  padding-block: clamp(20px, 3.5vh, 44px);
-}
-.dwf-title {
-  margin: 10px 0 18px;
-  font: 800 clamp(32px, 3.4vw, 56px)/1.04 var(--font-ui);
-  letter-spacing: -0.035em;
-  text-wrap: balance;
-  text-transform: none;
-  color: #fff;
-}
-.dwf-objective,
-.dwf-copy,
-.dwf-cost {
-  margin: 0 0 16px;
-}
-.dwf-objective {
-  font-size: clamp(18px, 1.45vw, 24px);
-  font-weight: 650;
-  line-height: 1.28;
-  text-wrap: balance;
-}
-.dwf-account,
-.dwf-context {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.dwf-account,
-.dwf-copy,
-.dwf-cost,
-.dwf-plan,
-.dwf-previous {
-  text-wrap: pretty;
-}
-.dwf-account {
-  border-inline-start: 2px solid var(--command);
-  margin: 0 0 16px;
-  padding-inline-start: 14px;
-  font-size: 1.04em;
-  line-height: 1.45;
-  color: #e3edf5;
-}
-.dwf-copy,
-.dwf-cost,
-.dwf-extra {
-  color: var(--faint);
-}
-.dwf-cost {
-  color: #ffc68b;
-  margin-block: 10px 0;
-}
-.dwf-brief :is(.dwf-account, .dwf-copy, .dwf-objective) {
-  margin-bottom: 12px;
-}
-.dwf-plan {
-  display: flex;
-  gap: 14px;
-  align-items: baseline;
-  padding: 9px 0;
-  border-top: 1px solid var(--line);
-}
-.dwf-plan b {
-  font: 700 16px var(--font-mono);
-  color: var(--ion);
-}
-.dwf-plot .dwf-label {
-  color: #c7d8e3;
-}
-.dwf-previous {
-  margin-top: 14px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-  color: var(--faint);
-  font-size: 14px;
-  line-height: 1.35;
-}
-.dwf-previous .dwf-label {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--command);
-}
-.dwf-legend {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 12px;
-  color: #d8e3ec;
-  text-wrap: pretty;
-}
-.dwf-legend svg {
-  margin-top: 2px;
-}
-.dwf-legend kbd {
-  display: inline-block;
-  margin-inline-start: 8px;
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  color: #edf3fb;
-  font: 700 12px/1.35 var(--font-mono);
-}
-.dwf-awaken {
-  margin: 8px 0 0;
-  color: var(--faint);
-  font-size: 14px;
-  text-wrap: pretty;
-}
-.dwf-survey {
-  margin: 10px 0;
-  position: relative;
-  aspect-ratio: 1;
-  outline: 1px solid var(--line);
-}
-@media (min-width: 841px) {
-  .dwf-plot:has(.dwf-previous) .dwf-survey {
-    max-width: min(100%, max(275px, 52vh));
-    margin-inline: auto;
-  }
-  .dwf-plot:has(.dwf-load) .dwf-survey {
-    max-width: min(100%, max(265px, 47vh));
-    margin-inline: auto;
-  }
-}
-.dwf-terrain {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.dwf-location {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  width: 22%;
-  text-align: center;
-  line-height: 1.1;
-  font-size: 12px;
-}
-.dwf-location b {
-  letter-spacing: 0;
-  font-size: 14px;
-  color: #131817;
-  background: #ffb181;
-  padding: 3px 6px;
-  box-shadow: 0 2px 6px #060d14;
-}
-.dwf-location.is-home b {
-  color: var(--shade);
-  background: var(--ion);
-}
-.dwf-location span {
-  background: #030a12d9;
-  padding: 3px 5px;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-  color: white;
-}
-.dwf-enemies {
-  letter-spacing: 0.04em;
-  color: #ffc290;
-}
-.dwf-footer,
 .dwf-top,
 .dwf-actions,
 .dwf-pins {
@@ -255,10 +46,6 @@
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-}
-.dwf-footer {
-  margin-top: 24px;
-  justify-content: space-between;
 }
 .dwf-btn {
   cursor: pointer;
@@ -291,16 +78,6 @@
   font-size: 11px;
   font-weight: 500;
   margin-top: 3px;
-}
-.dwf-deploy,
-.dwf-deploy:hover:not(:disabled) {
-  background: var(--ion);
-  border-color: var(--ion);
-  color: #06121a;
-  padding-inline: 34px;
-}
-.dwf-deploy:hover:not(:disabled) {
-  background: white;
 }
 .dwf-rail {
   z-index: 23;
@@ -399,36 +176,6 @@
   padding: 6px 14px;
   font-size: 15px;
 }
-@media (max-height: 800px) {
-  .dwf-card {
-    padding: 22px 28px;
-    font-size: 14px;
-  }
-  .dwf-card:not(.is-result) {
-    padding-block: 20px;
-  }
-  .dwf-brief :is(.dwf-account, .dwf-copy, .dwf-objective) {
-    margin-bottom: 9px;
-  }
-  .dwf-title,
-  .dwf-copy,
-  .dwf-objective {
-    margin-block: 9px;
-  }
-  .dwf-title {
-    font-size: 34px;
-  }
-  .dwf-plan {
-    padding-block: 8px;
-  }
-  .dwf-footer {
-    margin-top: 12px;
-  }
-  .dwf-layout + .dwf-footer {
-    margin-top: 10px;
-    padding-top: 10px;
-  }
-}
 @media (max-height: 760px) {
   .dwf-rail {
     top: 84px;
@@ -437,20 +184,10 @@
   }
 }
 @media (max-width: 840px) {
-  .dwf-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .dwf-plot {
-    width: min(100%, 440px);
-    justify-self: center;
-  }
   .dwf-rail {
     width: min(260px, 65vw);
     max-height: clamp(142px, 42vh, 360px);
     padding: 7px 9px;
-  }
-  .dwf-card {
-    overflow-wrap: anywhere;
   }
   .dwf-top,
   .dwf-metric {
@@ -508,9 +245,6 @@
   color: var(--ion);
 }
 
-.dwf-location {
-  width: 19.6%;
-}
 .dwf-load {
   display: grid;
   gap: 7px;

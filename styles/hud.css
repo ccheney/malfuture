@@ -25,5 +25,9 @@
 @import './hud/legends.css';
 @import './hud/cameraHousing.css';
 @import './hud/deadWeightDesk.css';
+@import './hud/warRefitArt.css';
 @import './hud/warField.css';
+@import './hud/warTable.css';
+@import './hud/warTableMap.css';
+@import './hud/warLoadout.css';
 @import './hud/responsive.css';

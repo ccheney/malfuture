@@ -324,11 +324,40 @@ test('the desk can prepare, deploy and inspect battle and refit records without 
     assert.equal(desk.root.querySelector('.dwd-objective')!.textContent, operationFor('ironbloom-02')!.objective);
     press('#btn-campaign-visit');
     assert.equal(launched[0].kind, 'home_visit');
+    for (const key of ['A', 'B', 'skip']) {
+      const open = '[data-war-inspect="' + key + '"]';
+      press(open);
+      assert.ok(desk.root.querySelector('[data-war-preview="' + key + '"]'));
+      assert.equal(desk.root.querySelector('[data-war-selected]'), null);
+      assert.ok(desk.root.querySelector<HTMLButtonElement>('[data-war-commit]')!.disabled);
+      desk.handleControllerInput('back');
+      assert.equal(document.activeElement, desk.root.querySelector(open));
+    }
+    desk.btnPrimary.click();
+    assert.equal(desk.root.querySelector('[data-war-layer="replace"]'), null);
+    assert.ok(desk.root.querySelector('[data-war-layer="refit"]'));
+    assert.equal(desk.root.querySelectorAll('[data-war-home]').length, 3);
+    assert.equal(desk.root.querySelectorAll('[data-war-commit]').length, 1);
+    assert.ok(desk.root.querySelector<HTMLButtonElement>('[data-war-commit]')!.disabled);
+    assert.equal(launched.length, 1);
+    press('[data-war-home="A"]');
+    assert.ok(desk.root.querySelector('[data-war-cell="C4"]'));
+    assert.ok(desk.root.querySelector('[data-war-selected="A"]'));
+    press('[data-war-home="B"]');
+    assert.ok(desk.root.querySelector('[data-war-cell="B3"]'));
+    assert.ok(desk.root.querySelector('[data-war-selected="B"]'));
+    assert.equal(desk.root.querySelector('[data-war-cell="C4"]'), null);
+    assert.equal(desk.store.commands.ironbloom.homeVisitStates['ironbloom-visit-1'], 'available');
+    press('#btn-war-dismiss');
+    assert.equal(launched.length, 1);
+    desk.btnPrimary.click();
+    assert.ok(desk.root.querySelector<HTMLButtonElement>('[data-war-commit]')!.disabled);
     press('[data-war-home="B"]');
     press('[data-war-commit]');
-    desk.btnPrimary.click();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     assert.equal(launched[1].scenarioId, 'ironbloom-02');
+    assert.equal(launched[1].warPrepared, 'B');
+    assert.ok(desk.root.querySelector('[data-war-equipped="B"]'));
     assert.equal(
       (await storage.loadCampaignProfiles()).store.commands.ironbloom.homeVisitRecords['ironbloom-visit-1'].choiceId,
       'B'
@@ -347,6 +376,99 @@ test('the desk can prepare, deploy and inspect battle and refit records without 
     assert.equal(desk.root.querySelectorAll('[data-war-outcome]').length, 0);
     assert.equal(desk.root.querySelectorAll('[data-war-film]').length, 0);
   } finally {
+    dispose();
+  }
+});
+
+test('each pending operation requires a deliberate choice and remembers standard deployment on reload', async () => {
+  const { desk, storage, launches, dispose } = mountDesk();
+  try {
+    let store = fresh();
+    for (const visit of WAR_VISITS) {
+      const command = visit.commandId;
+      const profile = store.commands[command];
+      for (let n = profile.completedMissionIds.length + 1; n < visit.chapter; n++) {
+        store = recordWarVictory(store, { missionId: makeMissionId(command, n as CampaignMissionIndex) }).store;
+      }
+      await storage.saveCampaignProfiles(store);
+      await desk.open({ selectedCommandId: command });
+      const before = launches.length;
+      desk.btnPrimary.click();
+      assert.equal(desk.root.querySelectorAll('[data-war-home]').length, 3, visit.id);
+      for (const key of ['A', 'B', 'skip'] as const) {
+        const row = desk.root.querySelector<HTMLButtonElement>('[data-war-home="' + key + '"]')!;
+        assert.equal(row.getAttribute('aria-pressed'), 'false');
+        if (key !== 'skip') {
+          assert.ok(row.querySelector('.dw-refit-model'));
+          assert.ok(row.textContent?.includes(visit.choices[key].effect));
+        }
+      }
+      const confirm = desk.root.querySelector<HTMLButtonElement>('[data-war-commit]')!;
+      assert.equal(confirm.disabled, true);
+      desk.root.querySelector<HTMLButtonElement>('[data-war-home="skip"]')!.click();
+      assert.equal(confirm.disabled, false);
+      assert.equal(desk.store.commands[command].homeVisitStates[visit.id], 'available');
+      assert.equal(launches.length, before);
+      confirm.click();
+      confirm.click();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      assert.equal(launches.length, before + 1);
+      assert.equal(launches.at(-1)?.warPrepared, 'skip');
+      desk.close();
+      await desk.open({ selectedCommandId: command });
+      assert.ok(desk.root.querySelector('[data-war-equipped="skip"]'));
+      desk.btnPrimary.click();
+      assert.equal(desk.root.querySelector('[data-war-home]'), null);
+      assert.equal(launches.at(-1)?.warPrepared, undefined);
+      store = (await storage.loadCampaignProfiles()).store;
+      assert.equal(store.commands[command].homeVisitStates[visit.id], 'declined');
+      desk.close();
+    }
+  } finally {
+    dispose();
+  }
+});
+
+test('loadout commit waits for storage, rejects double presses and keeps a failed save playable', async () => {
+  const { desk, storage, launches, dispose } = mountDesk();
+  const save = storage.saveCampaignProfiles.bind(storage);
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let writes = 0;
+  try {
+    await save(recordWarVictory(fresh(), { missionId: 'ironbloom-01' }).store);
+    await desk.open();
+    storage.saveCampaignProfiles = async () => {
+      writes++;
+      await hold;
+      throw new Error('full');
+    };
+    desk.btnPrimary.click();
+    desk.root.querySelector<HTMLButtonElement>('[data-war-home="A"]')!.click();
+    const commit = desk.root.querySelector<HTMLButtonElement>('[data-war-commit]')!;
+    commit.click();
+    commit.click();
+    desk.handleControllerInput('confirm');
+    desk.btnPrimary.click();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    assert.equal(writes, 1);
+    assert.equal(launches.length, 0);
+    assert.equal(commit.disabled, true);
+    release();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    assert.equal(launches.length, 0);
+    assert.ok(desk.root.querySelector('[data-war-equipped="A"]'));
+    assert.ok(desk.root.textContent?.includes('Retry save'));
+    storage.saveCampaignProfiles = save;
+    desk.close();
+    await desk.open();
+    assert.equal(warCarryover((await storage.loadCampaignProfiles()).store.commands.ironbloom, 2)['dw:home'], 'A');
+    desk.btnPrimary.click();
+    assert.equal(launches.length, 1);
+  } finally {
+    release();
     dispose();
   }
 });

@@ -27,18 +27,28 @@ The same strike sets all five armies in motion. As Ironbloom, you hear the Glass
 1. **Find the crawlers.** In **Punch In**, Aurelia fires at the empty scale house first. Use the location buttons to find both crawlers before they turn their beams on the bunker at B4. You can reopen **Orders** at any time to pause and check the map.
 2. **Decide what the press is worth.** Press **F** with the default bindings to select your force, then right-click a crawler to concentrate fire. If the escorts pin you down, bring a gun close to C3 and drop the hopper on them. That also buries the press. To save it, take the flank past the boiler at A3.
 3. **Protect the bunker.** When the first crawler goes down, two rocket teams join you at C4. Watch where the second crawler lines up its shot. Parking an Anvil in the beam can buy your crews time to finish it off.
-4. **Prepare for the blockade.** After the battle you can visit the Time Office or pick a refit at the desk. Casting a spare screen brings two extra Strikers to the yard, while fortifying the west bed puts three walls across the approach. You can also skip the refit and deploy with your regular force.
+4. **Prepare for the blockade.** Select **Choose loadout** to compare two extra K-9 Strikers at the yard with three Blast Walls at the west casting bed. If you’d prefer to take the field with your regular force, pick **Standard deployment**.
 5. **Break out of Number Two Works.** In **Hot Metal** you start with 3,990 Vitrix and, if you saved the press, an extra tank. Building a turbine, refinery and assembly building leaves 540 Vitrix. Keep at least one bed casting hulls while you destroy the Rustborn garage and both road guns.
 
 ![Captain Venn identifies the two targeting crawlers as they enter the yard](foundry.jpg)
 
 If a Rustborn rig hooks one of your tanks, Sergeant Tack will call for help. Shoot the rig before it gets to the garage or that tank will come back firing at you. Keep the rigs away and you’ll never hear Tack make the call.
 
+## Choose your loadout
+
+Every faction can refit before **missions 2, 5 and 8**. On the Command Desk, select a unit image to see where that equipment will go. Moving between options changes the larger preview and the sector marked on the map. The check mark and the name beside **Deploy** tell you which choice you’ll take into battle.
+
+![With the walls selected, inspecting the two Strikers highlights their starting position at the yard](loadout-compare.jpg)
+
+A **+2** means two more units. A **shield** shows how much extra hull the pictured unit or structure gets. For instance, Rustborn can bring a second Junk-Picker Rig or double the hull of the first one. Some upgrades wait for an order, so they have no starting position to mark.
+
+Change your selection as often as you like before you deploy. You can also visit the district and confirm a loadout there. If you’d like to look around first, **Decide later** returns you to the desk with the choice still open.
+
 ## During the fight
 
 - **Radio** uses the speaker’s faction filter. In the first Chitin mission, listen to the Ironbloom foreman in the mine. Seven missions later, use Recall to hear what Tik learned from him. Captions identify each speaker even when voices are muted.
 - **Space** pauses combat with the default bindings. You can still move the camera and give orders while paused. Any action marked **Queued for resume** takes effect when the battle resumes. Opening and closing **Orders** preserves your pause.
-- **Orders** keeps your plans, survey, previous result and recent transmissions together. A map label tells you where a position was surveyed. Mobile contacts can move out of sight, so check the current view before firing.
+- **Orders** pauses the battle and shows your equipment, tactical map, plans and recent transmissions. A map label tells you where a position was surveyed. Mobile contacts can move out of sight, so check the current view before firing.
 - **Detachment** gives you a fixed force, while **Build** starts with an economy. In **Turnaround** you have to fight for a way to produce units. In **Mobile** you decide when to pack up and move the works.
 - **Gentle**, **Standard** and **Hard** change the pressure, timing and reserves. After a defeat you can **Retry checkpoint** to pick up from the last save or **Restart mission** to try a different opening.
 
@@ -52,7 +62,7 @@ The game records what you actually did, so you can switch between plans A and B 
 
 ![The bunker survived, but losing the press costs Ironbloom a tank in the next battle](victory.jpg)
 
-Each faction has its own record. After missions 1, 4 and 7 you can visit home for a refit that lasts through the next battle. If you win a replay a different way, select **Continue from replay** to see where that choice leads. Your first victory stays on file. Open **Service record** to compare your endings and review times and district choices.
+Each faction keeps its own record, including the equipment you chose for each operation. If you win a replay a different way, select **Continue from replay** to see where that choice leads. Your first victory stays on file. Open **Service record** to compare your endings and review times and district choices.
 
 ## When the Legends join
 
