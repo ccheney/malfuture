@@ -5,12 +5,16 @@ import { warTakes } from '../src/engine/campaign/warTakes.js';
 import { COMMANDS, OPERATIONS } from '../src/game/campaign/deadWeight/book.js';
 import { FIELD_LINES, fieldLine } from '../src/game/campaign/deadWeight/lines.js';
 import { WAR_VISITS } from '../src/game/campaign/deadWeight/preparations.js';
+import { LEGENDS } from '../src/game/legendRoster.js';
 import { warMapSpec, warHomeMapSpec } from '../src/game/map/campaign/warMap.js';
 import {
   localLine,
   localOperation,
   warBriefing,
   warCast,
+  warLegendAwaken,
+  warLegendJoin,
+  warLegendTactic,
   warOutcome,
   warResult,
   warTheater,
@@ -104,6 +108,13 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
         const copy = localOperation(op);
         assert.equal(copy.title, story['dw.' + op.code + '.title']);
         assert.ok(warCast(copy.commandId).trim() && warBriefing(copy).trim(), locale + ' ' + op.code);
+        const def = LEGENDS[op.commandId];
+        const tactic = warLegendTactic(copy);
+        assert.equal(!!tactic, op.index >= 4, locale + ' ' + op.code);
+        if (op.index === 4) {
+          assert.ok(warLegendJoin(op.commandId).includes(reportText(def.name)));
+          assert.ok(warLegendAwaken(op.commandId).includes(reportText(def.actions.at(-1)!)));
+        }
         const distinct = op.index === 9 || ['I5', 'I8', 'G7'].includes(op.code);
         assert.equal(warOutcome(copy, 'A') !== warOutcome(copy, 'B'), distinct, op.code);
         for (const path of ['A', 'B'] as const) {

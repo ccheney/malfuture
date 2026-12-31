@@ -8,6 +8,7 @@
  * Inputs are player orders. Each completed run checks the authored ending,
  * so an accidental win along the opposite branch fails the rehearsal.
  */
+import assert from 'node:assert/strict';
 import { OPERATIONS } from '../src/game/campaign/deadWeight/book.js';
 import type { CampaignDifficultyId } from '../src/game/campaign/types.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
@@ -42,6 +43,7 @@ const levels: CampaignDifficultyId[] = ['standard', 'gentle', 'hard'];
 function compareResult(a: ReturnType<typeof runTrial>, b: ReturnType<typeof runTrial>) {
   const op = a.op.code;
   if (a.sim.tick !== b.sim.tick) throw new Error(op + ' outcome tick changed ' + a.sim.tick + ' → ' + b.sim.tick);
+  assert.deepEqual(a.sim.legends.serialize(), b.sim.legends.serialize(), op + ' Legend changed after checkpoint');
   for (const k of ['win', 'lost', 'plan:' + op]) {
     if (a.flag(k) !== b.flag(k)) throw new Error(op + ' outcome changed ' + k);
   }

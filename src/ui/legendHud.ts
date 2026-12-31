@@ -235,7 +235,7 @@ export class LegendHud {
     const count = sim.relics.relics.filter((r) => r.socketTeam === team).length;
     const sig = [
       l.faction,
-      guest?.mission,
+      guest,
       l.style,
       hp,
       status,

@@ -132,6 +132,7 @@ for (const [cell, action, expected] of [
 test('A4. A stopped workshop is boarded. A wreck can still be recovered if the troops keep its lathe.', () => {
   for (const salvage of [false, true]) {
     const b = deploy('A4');
+    const opening = new Set(b.units.map((u) => u.id));
     if (salvage) {
       wipe(b, 'yardship');
       tick(b);
@@ -144,6 +145,12 @@ test('A4. A stopped workshop is boarded. A wreck can still be recovered if the t
     tick(b, 7);
     assert.equal(b.flag('taken'), true);
     assert.ok(b.buildings.some((a) => a.team === 0 && a.hp > 0 && a.type === 'factory'));
+    const reinforcements = b.units.filter((u) => u.team === 0 && !opening.has(u.id) && u.hp > 0 && u.weapon);
+    assert.deepEqual(reinforcements.map((u) => u.type).sort(), ['siege', 'skimmer', 'skimmer']);
+    assert.ok(
+      reinforcements.every((u) => !u.moveGoal),
+      'the commander chooses when to attack the flotilla'
+    );
     wipe(b, 'tug', 'breaker', 'cruiser');
     tick(b);
     plan(b, salvage ? 'B' : 'A');

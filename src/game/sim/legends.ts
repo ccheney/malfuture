@@ -1,11 +1,13 @@
 import { TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
+import { isCampaignConvoyUnit } from '../campaign/deadWeight/convoy.js';
 import { FIELD_REVISION } from '../campaign/deadWeight/scenario.js';
-import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
+import { campaignLegendMission } from '../campaign/runtime/legendAppearances.js';
 import { UNITS } from '../config.js';
 import { LEGENDS, type LegendSeats, type Memento } from '../legendRoster.js';
 import type { Simulation, SimUnitState as Unit, SimBuildingState as Building } from '../simulation.js';
 import type { FactionId } from '../types.js';
 import type { AttackerLike } from './combatDamage.js';
+import { registerNamedHeroUnit } from './campaignMissionRuntime.js';
 import { isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { movementHeight } from './movementHeight.js';
 
@@ -104,24 +106,22 @@ export class LegendSystem {
       if (yard && this.deploy(hero, yard)) this.roster.push(hero);
     }
   }
-  // Story powers are scoped to one authored appearance. Never create a
+  // Story powers are scoped to the current battle. Never create a
   // relic, spend the Singularity Core, or consult an earned Skirmish seat here.
   appearance(l: Legend) {
-    const scenario = this.sim.campaignRuntime?.definition;
-    if (l.team !== 0 || scenario?.commandId !== l.faction) return;
-    return legendAppearance(l.faction, scenario.id);
+    const rt = this.sim.campaignRuntime;
+    if (l.team !== 0 || rt?.definition.commandId !== l.faction) return;
+    return campaignLegendMission(rt);
   }
   joinStory(at: Point, inspection?: Unit) {
-    const scenario = this.sim.campaignRuntime?.definition;
-    if (!scenario || this.active) return;
-    const appearance = legendAppearance(scenario.commandId, scenario.id);
-    if (!appearance || this.sim.teams[0]?.faction !== scenario.commandId) return;
+    const rt = this.sim.campaignRuntime;
+    if (!rt || this.active || !campaignLegendMission(rt)) return;
+    const scenario = rt.definition;
+    if (this.sim.teams[0]?.faction !== scenario.commandId) return;
     const memorial =
       scenario.commandId === 'ironbloom' &&
-      (this.sim.campaignRuntime?.getFlag('ironbloom.venn_alive') === false ||
-        this.sim.campaignRuntime?.getFlag('dw:result:I8:venn') === false);
-    const tapping =
-      scenario.commandId === 'glassbone' && this.sim.campaignRuntime?.getFlag('glassbone.m2.rill_released') === false;
+      (rt.getFlag('ironbloom.venn_alive') === false || rt.getFlag('dw:result:I8:venn') === false);
+    const tapping = scenario.commandId === 'glassbone' && rt.getFlag('glassbone.m2.rill_released') === false;
     const hero = fresh(0, scenario.commandId, memorial || tapping ? 'second' : 'first');
     if (inspection) {
       if (scenario.id !== 'glassbone-08' || inspection.team !== 0 || inspection.type !== 'scout' || !living(inspection))
@@ -193,6 +193,8 @@ export class LegendSystem {
     return true;
   }
   private assign(l: Legend, u: Unit, field: boolean) {
+    // Field recovery and Yard rebuilds both replace the original chassis.
+    registerNamedHeroUnit(this.sim, u, LEGENDS[l.faction].name);
     l.id = u.id;
     l.x = u.x;
     l.z = u.z;
@@ -227,6 +229,7 @@ export class LegendSystem {
       !u.flying &&
       !u.hasRelicId &&
       !u.passengerCount &&
+      !isCampaignConvoyUnit(this.sim, u.id) &&
       !excludedVehicles.has(u.type)
     );
   }
@@ -237,7 +240,7 @@ export class LegendSystem {
     const rt = this.sim.campaignRuntime;
     if (
       l.faction === 'glassbone' &&
-      this.appearance(l)?.mission === 'glassbone-08' &&
+      this.appearance(l) === 'glassbone-08' &&
       rt?.getFlag('dw:revision') === FIELD_REVISION
     )
       return rt;
@@ -264,7 +267,7 @@ export class LegendSystem {
   private vehicles(l: Legend) {
     // The three Shard Skimmers on the stair mission use the droid
     // chassis. Pell can project them even in this yardless chapter.
-    const skimmers = l.faction === 'glassbone' && this.appearance(l);
+    const skimmers = this.appearance(l) === 'glassbone-08';
     return this.nearby(l).filter((u) => u.category === 'vehicle' || (skimmers && u.type === 'droid'));
   }
   socket(l: Legend, coreId?: number) {
@@ -325,7 +328,7 @@ export class LegendSystem {
     // existing crew slot, even with zero capacity for ordinary recruitment.
     if (
       l.faction === 'rustborn' &&
-      this.appearance(l) &&
+      this.appearance(l) === 'rustborn-08' &&
       this.sim.campaignRuntime?.getFlag('dw:revision') === FIELD_REVISION
     )
       return true;
@@ -615,7 +618,14 @@ export class LegendSystem {
       if (l.faction !== 'rustborn' || v.flying || v.category !== 'vehicle' || distance(l, v) > 15) continue;
       l.parts = Math.min(6, l.parts + 1);
       const pile = this.sim.scrapFields.find((f) => f.id === pileId);
-      if (pile && v.team === l.team && !v.hasRelicId && !v.passengerCount && !excludedVehicles.has(v.type)) {
+      if (
+        pile &&
+        v.team === l.team &&
+        !v.hasRelicId &&
+        !v.passengerCount &&
+        !isCampaignConvoyUnit(this.sim, v.id) &&
+        !excludedVehicles.has(v.type)
+      ) {
         l.wrecks.push({
           x: v.x,
           z: v.z,

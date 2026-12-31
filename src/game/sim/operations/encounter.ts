@@ -20,20 +20,28 @@ function isWalkableClear(sim: Simulation, wx: number, wz: number, pad = 1.0): bo
   });
 }
 
-export function resolveClearCampaignPos(sim: Simulation, wx: number, wz: number): [number, number] {
+export function resolveClearCampaignPos(sim: Simulation, wx: number, wz: number, radius = 0): [number, number] {
   const cx0 = clamp(wx, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
   const cz0 = clamp(wz, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
-  if (isWalkableClear(sim, cx0, cz0)) return [cx0, cz0];
+  // Reinforcements joining an existing formation also need space between
+  // the units. A walkable tile alone can put them underneath a tank.
+  const clear = (x: number, z: number) =>
+    isWalkableClear(sim, x, z) &&
+    (!radius ||
+      !sim.units.some(
+        (u) => !u.dead && !u.flying && !u.garrisonedIn && Math.hypot(u.x - x, u.z - z) < u.radius + radius
+      ));
+  if (clear(cx0, cz0)) return [cx0, cz0];
   for (let r = 1; r <= 10; r++) {
     const step = r * TILE_SIZE;
     for (let k = 0; k < 8; k++) {
       const ang = (k / 8) * Math.PI * 2;
       const px = clamp(cx0 + Math.cos(ang) * step, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
       const pz = clamp(cz0 + Math.sin(ang) * step, TILE_SIZE * 2, WORLD_SIZE - TILE_SIZE * 2);
-      if (isWalkableClear(sim, px, pz)) return [px, pz];
+      if (clear(px, pz)) return [px, pz];
     }
   }
-  return [cx0, cz0];
+  return radius ? resolveClearCampaignPos(sim, wx, wz) : [cx0, cz0];
 }
 
 export function spawnDetachmentFormation(

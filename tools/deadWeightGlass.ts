@@ -154,13 +154,17 @@ const signal = (original: boolean) =>
     const troops = force(b).filter((u) => !u.isEngineer);
     if (!original && key && b.hard) {
       if (t > 25) capture(b, 'mast', 'A1');
-      march(b, key === 'original' ? 'B2' : 'C2', [key], false, troops.slice(6));
-      march(b, t < 25 ? 'B2' : 'A1', [], true, troops.slice(0, 6));
+      // Keep four escorts with the engineers so the demolition team has
+      // enough firepower to silence both amplifiers before the rig arrives.
+      march(b, key === 'original' ? 'B2' : 'C2', [key], false, troops.slice(4));
+      march(b, t < 25 ? 'B2' : 'A1', [], true, troops.slice(0, 4));
       return;
     }
     if (!original && key) capture(b, key, key === 'original' ? 'B2' : 'C2');
-    if (!b.get('mast')) march(b, 'C3', [], true, troops);
-    else if (!key) march(b, 'A1', [], true, troops);
+    // A rebuilt mast is on the turntable, away from the original site.
+    const mast = b.get('mast');
+    if (!mast) march(b, 'C3', [], true, troops);
+    else if (!key) march(b, b.cell(mast), [], true, troops);
     else if (original) march(b, t < 30 ? 'C3' : 'B2', [key], true, troops);
     else march(b, key === 'original' ? 'B2' : 'C2', [key], false, troops);
   });

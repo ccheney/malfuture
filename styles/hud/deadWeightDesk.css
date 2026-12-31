@@ -353,6 +353,20 @@
   border-inline-start: 2px solid var(--dw-amber);
   background: linear-gradient(90deg, #07101bd9, #07101b85);
 }
+.dwd-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 55ch;
+  color: #edf4fb;
+  font: 600 clamp(14px, 1.06vw, 18px)/1.35 var(--font-ui);
+  text-wrap: pretty;
+}
+.dwd-legend svg {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
 .dwd-account {
   max-width: 68ch;
   padding-inline-start: 12px;

@@ -1,29 +1,30 @@
+import { operationFor } from '../deadWeight/book.js';
+import { FIELD_REVISION } from '../deadWeight/scenario.js';
 import type { CampaignCommandId, CampaignMissionId } from '../types.js';
+import type { CampaignScenarioEngine } from './scenarioEngine.js';
 
-// A guest joins the first active objective of this chapter. Only a victory
-// at Pentad grants the subsequent Skirmish reward and its memento.
-interface Appearance {
-  mission: CampaignMissionId;
+// Each command fields its Legend from the fourth battle through Pentad.
+// The campaign roster is independent of the permanent Skirmish reward.
+export const LEGEND_DEBUT = 4;
+
+export function legendAppearance(faction: CampaignCommandId, mission: string) {
+  const op = operationFor(mission);
+  if (op?.commandId === faction && op.index >= LEGEND_DEBUT) return op;
 }
-export const LEGEND_APPEARANCES = {
-  ironbloom: {
-    mission: 'ironbloom-09',
-  },
-  glassbone: {
-    mission: 'glassbone-08',
-  },
-  chitin: {
-    mission: 'chitin-07',
-  },
-  aurelia: {
-    mission: 'aurelia-09',
-  },
-  rustborn: {
-    mission: 'rustborn-08',
-  },
-} as const satisfies Record<CampaignCommandId, Appearance>;
 
-export function legendAppearance(faction: CampaignCommandId, mission?: string) {
-  const appearance = LEGEND_APPEARANCES[faction];
-  return appearance?.mission === mission ? appearance : undefined;
+// The original authored scenarios share IDs with Dead Weight but have
+// scripted casts (including Pell's existing inspection vehicle).
+export const LEGACY_LEGEND_MISSIONS = {
+  ironbloom: 'ironbloom-09',
+  glassbone: 'glassbone-08',
+  chitin: 'chitin-07',
+  aurelia: 'aurelia-09',
+  rustborn: 'rustborn-08',
+} as const satisfies Record<CampaignCommandId, CampaignMissionId>;
+
+export function campaignLegendMission(rt: CampaignScenarioEngine) {
+  if (rt.getFlag('dw:homeVisit')) return;
+  const { commandId, id } = rt.definition;
+  if (rt.getFlag('dw:revision') === FIELD_REVISION) return legendAppearance(commandId, id)?.id;
+  if (LEGACY_LEGEND_MISSIONS[commandId] === id) return id;
 }

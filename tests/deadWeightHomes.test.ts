@@ -72,6 +72,7 @@ test('All 15 districts are walkable and both pieces of evidence can be reached w
       assert.equal(rt.getState().outcome, 'running');
     }
     assert.equal(collectCampaignWorldMarkers(rt, map).length, 0);
+    assert.equal(sim.legends.active, false, visit.id);
     assert.equal(rt.getFlag('dw:home'), undefined);
     assert.equal(rt.getFlag('dw:departed'), undefined);
   }

@@ -1368,7 +1368,7 @@
   "war.Orbital-egg-case": "궤도 알집",
   "war.Buried-city": "파묻힌 도시",
   "war.Leave-a-shell-here-to-sense-movement-for-v0-s": "여기에 껍질을 남겨 {v0}초간 움직임을 감지한다.",
-  "war.Silence-enemy-support-nearby-for-v0-s": "주변 적의 지원을 {v0}초간 차단한다.",
+  "war.Disrupt-nearby-enemy-support-for-v0-s-and-Legends-for-v1-s": "주변 적 지원 부대는 {v0}초간, 적 영웅은 {v1}초간 무력화한다.",
   "war.Grow-a-vulnerable-heart-that-heals-allies-for-v0-s-Fallen-kin-feed-the-district": "약한 심장을 길러 {v0}초간 아군을 치유한다. 쓰러진 동족이 구역의 먹이가 된다.",
   "war.Tik-joined-the-crew": "티크 합류",
   "war.Tik-disabled": "티크 무력화",

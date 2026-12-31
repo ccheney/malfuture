@@ -1,22 +1,24 @@
 # Campaign Legends
 
-## Taking command on the street
+## Learning to command a Legend
 
-Each Legend joins the detachment after the briefing in one late chapter. Press **0** or click the portrait to select the Legend and center the camera. Select an ability on the card. For a targeted ability, click a destination or a visible target. Escape cancels the order.
+Each faction’s Legend joins your force in [the fourth mission of Dead Weight](dead-weight/README.md#when-the-legends-join) and deploys with you for the rest of that campaign. Press **0** or click the portrait to select the Legend and center the camera. Choose an ability on the command card. If it needs a target, click a location or visible opponent. Escape cancels targeting.
 
-| Chapter | Legend | A move to try |
+The briefing suggests a tactic for each battle. Here’s how those early moves pay off later.
+
+| Legend | Early practice | Later in the campaign |
 | --- | --- | --- |
-| [Ironbloom 09 · A gate’s work](operations/ironbloom/09.md) | Forty-Seven | Face the Great Gate toward the raid while the crews hold both hinges. Leave a Striker free to carry the Bell. |
-| [Glassbone 08 · The address on the back](operations/glassbone/08.md) | Pell | Put a mirror at the foot of the stairs. Send echoes ahead of the crew. Use Return to Sender while the mirror is still standing. |
-| [Chitin 07 · A hole in the choir](operations/chitin/07.md) | Tik | Grow a Living District on the more exposed bank. Keep the brood close to its heart while the other nest comes online. |
-| [Aurelia 09 · Eleven seconds of gold](operations/aurelia/09.md) | June | Gather the skimmers before they take fire. Use the Photograph while their shields are full and keep them in frame for six seconds. |
-| [Rustborn 08 · School’s out](operations/rustborn/08.md) | Aunt Coil | The first tow rig arrives with 50 hull damage. Open the workshop alongside it. One of Coil’s four spare parts puts it back in service. |
+| Forty-Seven | Brace beside the copying crew while they recover the firing record. | Use the Great Gate to screen a bridge crossing, then protect the Core carrier at Pentad. |
+| Pell | Leave a mirror at the switch to spot approaching Spiders. | Put the mirror on high ground and recall troops before the flood reaches them. |
+| Tik | Keep the Mites alive with a heart beside the west fan. | Grow a heart on one bank so you can move Tik to the other breach. |
+| June | Take a photograph before your tanks lose their shields. | Time a gunship run so the pilots return to the frame just as the shields reset. |
+| Aunt Coil | Bring both Tow-Rigs close enough to repair with one part. | Follow the armor into battle, then protect Coil as she rebuilds a tank from its wreck. |
 
-Campaign appearances work on a first playthrough. The signature ability is available as part of the story. It takes no Core from the vault and leaves the Bell with its crew. Campaign orders use the same cooldowns and recovery rules as Skirmish. Pell has no Yard in the freight district, so keep a Sapper alive. Checkpoints preserve the guest’s condition, active orders and remaining cooldowns.
+In the campaign, the signature ability is available from the moment the Legend arrives. You keep the Singularity Core for the mission. Checkpoints preserve the Legend’s condition, active orders and cooldowns. In a district without a Yard, keep a Sapper alive for field recovery.
 
 ## Earning a Legend for Skirmish
 
-Finish all nine missions and complete The Last Lift with a faction to unlock its Legend on that profile. Either passenger choice counts. Existing completed profiles qualify. Resetting a command keeps its first memento. A memento changes the model and the name on the command card. Both versions have identical abilities.
+Win the ninth mission for that faction with either battle plan. Your first victory determines the memento. Replaying the other ending or resetting the command leaves that first reward intact. Both mementos give you the same abilities.
 
 Start a standard Skirmish as that faction. The Legend deploys at the Yard alongside the regular starting units and uses no population. Press **0** or click the Legend portrait to select and center the camera. A targeted order takes a point on the battlefield. Escape cancels targeting.
 
@@ -30,7 +32,7 @@ Start a standard Skirmish as that faction. The Legend deploys at the Yard alongs
 
 ## The Core wager
 
-Bring your Legend close to a completed, powered Yard or Resonance Lab with a socketed Singularity Core. Confirm **Awaken**. Movement, damage, disruption, or losing access to the socket interrupts the 20-second process. Until it completes the Core stays in the vault.
+In Skirmish, you start with the ordinary abilities. To unlock the signature ability, bring your Legend close to a completed, powered Yard or Resonance Lab with a socketed Singularity Core. Confirm **Awaken**. Movement, damage, disruption, or losing access to the socket interrupts the 20-second process. Until it completes the Core stays in the vault.
 
 The bound Core leaves the vault count and stops contributing to Ascendance. The Legend gains 20% maximum health and its signature ability. If the Legend falls, the same Core lands near the fall site and becomes available to either side after three seconds. Recovery always returns the Legend in ordinary form.
 

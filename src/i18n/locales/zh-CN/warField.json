@@ -1368,7 +1368,7 @@
   "war.Orbital-egg-case": "轨道卵鞘",
   "war.Buried-city": "地底之城",
   "war.Leave-a-shell-here-to-sense-movement-for-v0-s": "在此留下一只甲壳，感知周围动静{v0}秒。",
-  "war.Silence-enemy-support-nearby-for-v0-s": "使附近敌方支援单位沉默{v0}秒。",
+  "war.Disrupt-nearby-enemy-support-for-v0-s-and-Legends-for-v1-s": "使附近敌方支援单位失效{v0}秒，敌方传奇失效{v1}秒。",
   "war.Grow-a-vulnerable-heart-that-heals-allies-for-v0-s-Fallen-kin-feed-the-district": "长出一颗脆弱的心脏，为友军治疗{v0}秒。死去的同族会滋养街区。",
   "war.Tik-joined-the-crew": "蒂克已加入部队",
   "war.Tik-disabled": "蒂克已瘫痪",

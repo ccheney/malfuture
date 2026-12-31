@@ -235,7 +235,9 @@ function reserve(b: Battle) {
     b.spawn(0, zone, ['engineer', 'droid', 'droid', 'rocket']);
     b.say(zone, 'Boarding section on the deck.', 'flight');
   }
-  const crews = b.units.some((u) => u.team === 0 && live(u) && (!u.flying || u.passengers?.length));
+  const crews = b.units.some(
+    (u) => u.team === 0 && live(u) && !b.sim.legends.special(u.id) && (!u.flying || u.passengers?.length)
+  );
   const works = b.buildings.some((a) => a.team === 0 && a.hp > 0 && ['droidbay', 'yard'].includes(a.type));
   if (!crews && !fresh.length && !works && !b.flag('authority'))
     b.fail('We lost the last crew that could board the wreck and recover the flight recorder.');

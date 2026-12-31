@@ -198,6 +198,7 @@ test('all 45 first victories, 15 district decisions and 10 final plans persist b
     assert.equal(first.duration, index * 40);
     assert.equal(first.flags['dw:home'], undefined);
     assert.equal(hasWarAccess(store, commandId), index === 9);
+    assert.equal(legendRoster(store)[commandId], index === 9 ? 'first' : undefined);
     if (index === 9) {
       store = recordWarVictory(store, { missionId: id, ending: 'B', durationSec: 4 }).store;
       store = roundtrip(recordWarVictory(store, { missionId: id, ending: 'A', durationSec: 6 }).store);

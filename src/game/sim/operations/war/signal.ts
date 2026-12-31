@@ -303,7 +303,7 @@ const lastWitness: OperationScript = {
     if (!carrier || !combatant(carrier) || carrier.team !== 0) {
       // Pell stays behind to channel Return to Sender. Leave the codes with
       // a passenger when possible, but a lone survivor can still walk out.
-      const crew = b.troops(point, 12).filter((u) => !u.flying);
+      const crew = b.combatants(point, 12).filter((u) => !u.flying);
       carrier = crew.find((u) => b.sim.legends.eligibleAlly(u, 0)) ?? crew[0];
       b.set('courier', carrier?.id ?? 0);
       if (carrier) b.say(carrier, 'Socket codes recovered.', 'static');

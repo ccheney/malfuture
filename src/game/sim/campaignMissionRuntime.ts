@@ -1,6 +1,7 @@
 import { TILE_SIZE } from '../../engine/math.js';
-import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
+import { campaignLegendMission } from '../campaign/runtime/legendAppearances.js';
 import { missionScript } from '../campaign/runtime/missionScript.js';
+import { UNITS } from '../config.js';
 import { LEGENDS } from '../legendRoster.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
@@ -34,8 +35,8 @@ function introduceLegend(sim: Simulation & { map: CampaignGameMap }) {
   const engine = sim.campaignRuntime!;
   const { id, commandId } = engine.definition;
   if (
-    !legendAppearance(commandId, id) ||
     sim.legends.active ||
+    !campaignLegendMission(engine) ||
     sim.map.campaign.spec.missionId !== id ||
     sim.teams[0]?.faction !== commandId
   )
@@ -47,17 +48,17 @@ function introduceLegend(sim: Simulation & { map: CampaignGameMap }) {
   const tractor = commandId === 'rustborn' ? squad.find((u) => u.type === 'towrig') : undefined;
   const lead = tractor ?? squad[0];
   if (!lead) return;
-  const [x, z] = resolveClearCampaignPos(sim, lead.x - 2 * TILE_SIZE, lead.z);
+  // Stay in support range of the formation, with room to select the Legend.
+  const [x, z] = resolveClearCampaignPos(sim, lead.x, lead.z, UNITS.scout.radius + TILE_SIZE / 2);
   const inspection = sim.legends.unit(Number(engine.getFlag('legend:inspection')));
   const guest = sim.legends.joinStory({ x, z }, inspection);
   if (!guest) return;
-  if (tractor && sim.tick <= 2) {
+  if (id === 'rustborn-08' && tractor && sim.tick <= 2) {
     // The workshop has a real job on arrival. One repair restores the
     // damage, and ignoring it still leaves both tractors fully mobile.
     tractor.hp = Math.min(tractor.hp, tractor.maxHp - 50);
   }
   const name = LEGENDS[commandId].name;
-  registerNamedHeroUnit(sim, sim.legends.unit(guest.id), name);
   engine.setFlag('legend:arrival', sim.time);
   emitCampaignNotice(sim, name + ' joined the crew', guest.x, guest.z);
 }

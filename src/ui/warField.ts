@@ -1,5 +1,5 @@
 import { warSurvey } from './warSurvey.js';
-import { legendBadge } from './legendHud.js';
+import { legendBadge, portrait } from './legendHud.js';
 import { LEGENDS, type Memento } from '../game/legendRoster.js';
 import { legendAppearance } from '../game/campaign/runtime/legendAppearances.js';
 import { reportText as say, localReport } from '../i18n/warReports.js';
@@ -8,6 +8,8 @@ import {
   warBriefing,
   warCast,
   warCommand,
+  warLegendAwaken,
+  warLegendTactic,
   localOperation,
   warMode,
   warOutcome,
@@ -277,6 +279,18 @@ export class WarField {
       text.append(line);
     }
     text.append(node('p', 'dwf-cost', op.stakes));
+    if (legendAppearance(op.commandId, op.id)) {
+      const guest = LEGENDS[op.commandId];
+      const section = node('section', 'dwf-previous dwf-legend');
+      section.innerHTML = portrait(op.commandId);
+      section.title = say(guest.trait);
+      const copy = node('div', '');
+      const name = small(say('Starting Legend') + ' · ' + say(guest.name));
+      name.append(node('kbd', '', '0'));
+      copy.append(name, node('div', '', warLegendTactic(op)));
+      section.append(copy);
+      text.append(section);
+    }
     if (extra) text.append(node('div', 'dwf-extra', extra));
     if (kind === 'orders') this.appendLog(text);
     const footer = node('div', 'dwf-footer');
@@ -315,12 +329,6 @@ export class WarField {
         load.append(line);
       }
       plot.append(load);
-    }
-    if (legendAppearance(op.commandId, op.id)) {
-      const guest = LEGENDS[op.commandId];
-      const section = node('section', 'dwf-previous dwf-legend');
-      section.append(small(say('Starting Legend') + ' · ' + say(guest.name)), node('div', '', say(guest.trait)));
-      plot.append(section);
     }
     if (op.index === 1 || kind === 'orders') {
       const command = node('section', 'dwf-previous');
@@ -392,7 +400,10 @@ export class WarField {
       node('p', 'dwf-objective', won ? report || op.objective : say(reason))
     );
     if (won) this.modal.append(node('p', 'dwf-account', warOutcome(op, plan)));
-    if (won && saved && reward) legendBadge(this.modal, op.commandId, { [op.commandId]: reward }, true);
+    if (won && saved && reward) {
+      legendBadge(this.modal, op.commandId, { [op.commandId]: reward }, true);
+      this.modal.append(node('p', 'dwf-awaken', warLegendAwaken(op.commandId)));
+    }
     if (!won && this.current) this.modal.append(node('p', 'dwf-cost', this.current.metric));
     if (!saved) this.modal.append(node('p', 'dwf-cost', word('noSave')));
     if (!won) this.appendLog(this.modal);

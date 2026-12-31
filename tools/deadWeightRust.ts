@@ -153,20 +153,21 @@ function bridges(high: boolean): Orders {
       }
       if (!b.disabled(depot)) return march(b, cell, [depot]);
     } else {
-      // With both roads open, keep the rockets on the cradle until the
-      // first two columns have passed. Save the armor for the depots.
+      // Against the stronger garrison on hard, release the rear guard
+      // early once the northern depot falls and its column withdraws.
       const guns = force(b);
       const ground = guns.filter((u) => !u.flying);
-      const home = t < 120 ? ground.filter((u) => u.type === 'rocket' || u.type === 'siege').slice(0, 10) : [];
+      const home = t < 120 && (north || !b.hard) ? ground.filter((u) => u.type === 'rocket' || u.type === 'siege').slice(0, 10) : [];
       march(b, 'A5', [], true, home);
       train(b, 'vehicle', ['tank']);
       train(b, 'droid', ['rocket', 'droid']);
       // Give infantry a head start so they arrive during the EMP at C1.
       // Bombing E2 early would call its defenders home before we get there.
-      if (north && t >= 15) {
+      const target = b.get(depot);
+      if (target && target.team !== 0 && t >= 15 && (north || b.visible(target))) {
         const wing = guns.filter((u) => u.flying);
-        act(b, 'bomb-north');
-        march(b, 'C1', b.flag('drop:north') ? ['north'] : [], false, wing);
+        act(b, 'bomb-' + depot);
+        march(b, cell, b.flag('drop:' + depot) ? [depot] : [], false, wing);
       }
       if (!b.disabled(depot)) {
         const engineers = ground.filter((u) => u.isEngineer);

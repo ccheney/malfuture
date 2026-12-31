@@ -129,6 +129,7 @@ async function run(base, routes) {
       await ready(`[data-war-deploy="${id}"]`);
       const context = await cdp.eval("document.querySelector('.dwd-context')?.textContent.trim()");
       assert.ok(context, id + ' desk');
+      assert.equal(await cdp.eval("!!document.querySelector('.dwd-legend')"), index === 4, id + ' Legend introduction');
       if (equip) {
         if (!shared && plan === 'A') {
           await click('#btn-campaign-visit');
@@ -149,11 +150,21 @@ async function run(base, routes) {
       const briefing = await cdp.eval("document.querySelector('.dwf-brief .dwf-account')?.textContent.trim()");
       assert.ok(briefing, id + ' field briefing');
       const guest = await cdp.eval("!!document.querySelector('.dwf-legend')?.textContent.trim()");
+      assert.equal(guest, index >= 4, id + ' Legend availability');
       if (index === 1) assert.ok(await cdp.eval("document.querySelector('.dwf-context')?.textContent.trim()"));
       else assert.equal(briefing, context, id + ' desk and field disagree');
       await assertFieldOnly();
       await click('.chud-btn-deploy');
       await ready('.dwf-rail');
+      if (index === 4) {
+        // Select the new arrival and issue an immediate order through the
+        // actual HUD. Check acceptance before handing the army to the pilot.
+        await ready('.legend-select[aria-keyshortcuts="0"]');
+        await pressKey(cdp, '0', 'Digit0', 48);
+        const ability = code === 'C' || code === 'A' ? 2 : 0;
+        await click(`.legend-action[data-action="${ability}"]`);
+        await waitFor(cdp, `${sim}.legends.get(0).ready[${ability}] > ${sim}.time`, 5000, id + ' Legend order');
+      }
       const recovery = code === 'I' && index === 1 && plan === 'B';
       if (recovery) {
         await click('#btn-mute');
@@ -207,6 +218,7 @@ async function run(base, routes) {
       const reward = await cdp.eval("document.querySelector('.dwf-card.is-result .legend-badge')?.textContent");
       if (index === 9 && !victories.some(([id]) => id === faction)) {
         assert.match(reward, /Legend unlocked for Skirmish/);
+        assert.match(await cdp.eval("document.querySelector('.dwf-awaken')?.textContent"), /Singularity Core/);
       } else assert.ok(!reward, id + ' duplicate or premature Legend unlock');
       if (index === 9) endings.set(faction + plan, account);
       await assertFieldOnly();

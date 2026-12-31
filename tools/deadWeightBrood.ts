@@ -217,8 +217,12 @@ export const chitin: Record<string, Trial> = {
           .slice(0, 1)
       );
       act(b, 'draw');
-    } else if (b.unit('walker')) march(b, t < 36 && !b.flag('burned') ? 'C3' : 'B3', ['walker'], false, pack);
-    else if (b.flag('claimed') && b.unit('salvage')) march(b, 'E4', ['salvage'], false, pack);
+    } else if (b.unit('walker')) {
+      // Keep the pack at the Heart until the trap fires. With the Ravager
+      // refit, an early attack can kill the walker before it reaches B3.
+      if (!b.flag('burned')) march(b, 'C3', [], false, pack);
+      else march(b, 'B3', ['walker'], false, pack);
+    } else if (b.flag('claimed') && b.unit('salvage')) march(b, 'E4', ['salvage'], false, pack);
     else march(b, 'E2', ['works'], b.disabled('works'), pack);
   }),
   C6A: scale(false),

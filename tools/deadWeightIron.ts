@@ -180,6 +180,16 @@ const breach = (spare: boolean) =>
     if (key) {
       const cell = b.sites.find((s) => s.key === key)!.cell;
       if (!spare) capture(b, key, cell);
+      // Walk the warden up with the armor and shield the crossing to
+      // the last battery once the magazine opens the wall.
+      const warden = b.sim.legends.unit(b.sim.legends.get(0)?.id ?? 0);
+      if (!spare && warden) {
+        march(b, cell, [], false, [warden]);
+        if (key === 'gun2' && b.cell(warden) === 'D3') {
+          const { x, z } = b.at(cell);
+          b.sim.executeNetCommand(0, 'legend', { action: 1, x, z });
+        }
+      }
       march(
         b,
         cell,

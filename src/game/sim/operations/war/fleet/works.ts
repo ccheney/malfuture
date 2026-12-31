@@ -183,12 +183,9 @@ function commission(b: Battle, cell: Cell, salvaged: boolean) {
   b.strike('yardship');
   b.strike('lathe');
   outpost(b, cell);
-  const ship = b.spawn(0, cell, ['siege', 'skimmer', 'skimmer']);
-  b.send(
-    ship.map((u) => u.id),
-    'A3',
-    true
-  );
+  // With June in the boarding party, an automatic attack on A3 can sink
+  // the entire flotilla. Leave the new guns under the commander's orders.
+  b.spawn(0, cell, ['siege', 'skimmer', 'skimmer']);
   b.say(
     cell,
     salvaged

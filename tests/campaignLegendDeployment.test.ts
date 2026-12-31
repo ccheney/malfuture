@@ -10,7 +10,7 @@ import {
   type CampaignCheckpointSimLike,
 } from '../src/game/campaign/checkpoints.js';
 import { buildLiveCampaignScenarioDef } from '../src/game/campaign/runtime/liveMissionBuilder.js';
-import { LEGEND_APPEARANCES } from '../src/game/campaign/runtime/legendAppearances.js';
+import { LEGACY_LEGEND_MISSIONS } from '../src/game/campaign/runtime/legendAppearances.js';
 import { CAMPAIGN_COMMAND_ORDER, type CampaignMissionId } from '../src/game/campaign/types.js';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
@@ -33,7 +33,7 @@ function play(id: CampaignMissionId, earned = false) {
 const checkpoint = (sim: Simulation) => sim as unknown as CampaignCheckpointSimLike;
 
 for (const faction of CAMPAIGN_COMMAND_ORDER) {
-  const { mission } = LEGEND_APPEARANCES[faction];
+  const mission = LEGACY_LEGEND_MISSIONS[faction];
   test(
     mission + ' brings one controllable guest on a first run and preserves the live order across a checkpoint',
     () => {

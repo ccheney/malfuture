@@ -56,15 +56,19 @@ Each faction has its own record. After missions 1, 4 and 7 you can visit home fo
 
 ## When the Legends join
 
-The orders screen names the Legend who will deploy with you for that battle. Win mission 9 with either plan to unlock that faction’s Legend for Skirmish. The plan you win with first determines the memento, which you keep if you replay the ending.
+Your faction’s Legend joins you in **mission 4** and fights alongside you through **mission 9**. Press **0** or select the portrait to find them. Each briefing suggests a tactic you can try with the force you have.
 
-| Faction | Legend | First deployment |
+| Faction | First deployment | A move to try |
 | --- | --- | --- |
-| Ironbloom | Forty-Seven | 9 · Return Fire |
-| Glassbone | Pell | 8 · The Targeting Archive |
-| Chitin | Tik | 7 · Two Stomachs |
-| Aurelia | June | 9 · Final Approach |
-| Rustborn | Aunt Coil | 8 · Build a Monster |
+| Ironbloom | The Black Car | Once the train stops, bring Forty-Seven alongside the copying crew and use **Hold the Line**. |
+| Glassbone | Two Trains Leave | Use Pell’s **Street Eyes** to leave a mirror watching the switch as the escort moves off. |
+| Chitin | Ventilation | Have Tik grow a **Living District** beside the west fan to heal the Mites while they work. |
+| Aurelia | Prize Law | Use June’s **05:17 Photograph** before the tanks take fire. Get them back into the frame six seconds later to restore their shields. |
+| Rustborn | Cut Me Loose | Bring both Tow-Rigs to Aunt Coil’s **Roadside Workshop** so one spare part repairs both. |
+
+![Forty-Seven selected at the rail yard in mission 4 with Hold the Line and The Great Gate available](legend-field.jpg)
+
+You can use your Legend’s signature ability throughout these six battles without spending a Core. Your first win in mission 9 unlocks the Legend for **Skirmish**. Either plan earns the unlock, and replaying the other ending keeps your first memento. In Skirmish, you’ll need to [awaken the Legend](../legends.md#the-core-wager) to use that signature ability.
 
 ![Return Fire ends with a call from Admiral Orris and the Skirmish unlock for Forty-Seven](legend.jpg)
 

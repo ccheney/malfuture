@@ -1368,7 +1368,7 @@
   "war.Orbital-egg-case": "Орбитальная кладка",
   "war.Buried-city": "Погребённый город",
   "war.Leave-a-shell-here-to-sense-movement-for-v0-s": "Оставить здесь панцирь, который ощущает движение {v0} с.",
-  "war.Silence-enemy-support-nearby-for-v0-s": "Заглушить вражескую поддержку поблизости на {v0} с.",
+  "war.Disrupt-nearby-enemy-support-for-v0-s-and-Legends-for-v1-s": "Вывести из строя ближайшие отряды поддержки врага на {v0} с, а вражеских легенд на {v1} с.",
   "war.Grow-a-vulnerable-heart-that-heals-allies-for-v0-s-Fallen-kin-feed-the-district": "Вырастить уязвимое сердце, которое лечит союзников {v0} с. Павшие сородичи питают район.",
   "war.Tik-joined-the-crew": "Тик в строю",
   "war.Tik-disabled": "Тик выведен из строя",

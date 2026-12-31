@@ -1,10 +1,13 @@
 import { warSurvey } from './warSurvey.js';
+import { portrait } from './legendHud.js';
+import { LEGEND_DEBUT } from '../game/campaign/runtime/legendAppearances.js';
 import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
 import {
   deskOperation as operationFor,
   preparationFor as homeForChapter,
   warBriefing,
   warCast,
+  warLegendJoin,
   warMode,
   warCommand,
 } from '../i18n/deadWeight.js';
@@ -503,6 +506,12 @@ export class DeadWeightDesk {
     top.append(tag(word('operation') + ' ' + num(op.index) + ' / 09'), node('h1', 'dwd-route', faction(this.command)));
     const context = op.index === 1 ? warCast(this.command) : warBriefing(op);
     if (context) top.append(node('p', 'dwd-context', context));
+    if (op.index === LEGEND_DEBUT) {
+      const arrival = node('div', 'dwd-legend');
+      arrival.innerHTML = portrait(op.commandId);
+      arrival.append(node('span', '', warLegendJoin(op.commandId)));
+      top.append(arrival);
+    }
     const lead = node('div', 'dwd-caption');
     const previous = preceding(profile, op.index);
     const migrated = !!this.data.legacyCampaign && profile.unlockedMissionIds.length > 1;

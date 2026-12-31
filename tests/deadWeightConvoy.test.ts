@@ -10,7 +10,15 @@ test('ordinary full-army moves leave the record and decoy in the siding until th
   const cars = ['car', 'twin', 'engine', 'second'].map((k) => b.unit(k)!);
   for (const u of cars) assert.ok(isCampaignConvoyUnit(b.sim, u.id));
   const army = b.units.filter((u) => u.team === 0 && isArmyUnit(u) && !isCampaignConvoyUnit(b.sim, u.id));
-  assert.equal(army.length, 7);
+  const pell = b.sim.legends.get(0)!;
+  assert.equal(pell.faction, 'glassbone');
+  assert.deepEqual(
+    army.filter((u) => b.sim.legends.special(u.id)).map((u) => u.id),
+    [pell.id]
+  );
+  assert.equal(army.filter((u) => !b.sim.legends.special(u.id)).length, 7);
+  for (const u of cars) assert.equal(b.sim.legends.eligibleAlly(u, 0), false);
+  assert.ok(army.some((u) => b.sim.legends.eligibleAlly(u, 0)));
   b.send(
     army.map((u) => u.id),
     'B2'

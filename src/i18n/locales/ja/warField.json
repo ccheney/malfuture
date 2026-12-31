@@ -1368,7 +1368,7 @@
   "war.Orbital-egg-case": "軌道卵嚢",
   "war.Buried-city": "埋もれた都市",
   "war.Leave-a-shell-here-to-sense-movement-for-v0-s": "ここに殻を残し、{v0}秒間動きを感知する。",
-  "war.Silence-enemy-support-nearby-for-v0-s": "周囲の敵の支援を{v0}秒間封じる。",
+  "war.Disrupt-nearby-enemy-support-for-v0-s-and-Legends-for-v1-s": "周囲の敵支援部隊を{v0}秒間、敵の英雄を{v1}秒間無力化する。",
   "war.Grow-a-vulnerable-heart-that-heals-allies-for-v0-s-Fallen-kin-feed-the-district": "壊れやすい心臓を育て、{v0}秒間味方を癒やす。倒れた同胞が街区を養う。",
   "war.Tik-joined-the-crew": "ティクが合流",
   "war.Tik-disabled": "ティクが機能停止",

@@ -39,7 +39,7 @@ export const LEGENDS = {
     actions: ['Listening Shell', 'Sever the Chorus', 'Living District'],
     tips: [
       'Leave a shell here to sense movement for 35s.',
-      'Silence enemy support nearby for 10s.',
+      'Disrupt nearby enemy support for 5s and Legends for 10s.',
       'Grow a fragile heart that heals allies for 40s and feeds on fallen kin.',
     ],
   },

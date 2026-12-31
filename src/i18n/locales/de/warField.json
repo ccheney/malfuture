@@ -1368,7 +1368,7 @@
   "war.Orbital-egg-case": "Orbitale Eikapsel",
   "war.Buried-city": "Verschüttete Stadt",
   "war.Leave-a-shell-here-to-sense-movement-for-v0-s": "Hier eine Schale zurücklassen, die {v0} s lang Bewegung ortet.",
-  "war.Silence-enemy-support-nearby-for-v0-s": "Feindliche Unterstützung in der Nähe für {v0} s ausschalten.",
+  "war.Disrupt-nearby-enemy-support-for-v0-s-and-Legends-for-v1-s": "Schaltet feindliche Unterstützungseinheiten in der Nähe für {v0} s und feindliche Legenden für {v1} s aus.",
   "war.Grow-a-vulnerable-heart-that-heals-allies-for-v0-s-Fallen-kin-feed-the-district": "Ein verwundbares Herz züchten, das Verbündete für {v0} s heilt. Gefallene nähren das Viertel.",
   "war.Tik-joined-the-crew": "Tik ist dabei",
   "war.Tik-disabled": "Tik außer Gefecht",

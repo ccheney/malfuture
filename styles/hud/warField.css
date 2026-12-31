@@ -167,6 +167,30 @@
   margin-bottom: 5px;
   color: var(--command);
 }
+.dwf-legend {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  color: #d8e3ec;
+  text-wrap: pretty;
+}
+.dwf-legend svg {
+  margin-top: 2px;
+}
+.dwf-legend kbd {
+  display: inline-block;
+  margin-inline-start: 8px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  color: #edf3fb;
+  font: 700 12px/1.35 var(--font-mono);
+}
+.dwf-awaken {
+  margin: 8px 0 0;
+  color: var(--faint);
+  font-size: 14px;
+  text-wrap: pretty;
+}
 .dwf-survey {
   margin: 10px 0;
   position: relative;

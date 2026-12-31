@@ -95,7 +95,7 @@ function repair(b: Battle) {
     b.mark('shop', false, b.flag('assembling') ? 'Fitting spare chassis' : 'Workshop');
   }
   const tractors = friendly(b, 'towrig').length;
-  const crew = b.units.filter((u) => u.team === 0 && !u.flying && combatant(u)).length;
+  const crew = b.units.filter((u) => u.team === 0 && !u.flying && combatant(u) && !b.sim.legends.special(u.id)).length;
   const fieldPossible = !!shell && (tractors ? crew >= 2 : crew > 0 && recoverable(b, 'towrig'));
   const donorCount = b.n('parts') + friendly(b, 'tank').length;
   const backupPossible =

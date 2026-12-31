@@ -1,4 +1,6 @@
 import { t } from './format.js';
+import { reportText } from './warReports.js';
+import { LEGENDS } from '../game/legendRoster.js';
 import { getLocalizedFactionName } from './catalogFormat.js';
 import { makeMissionId, type CampaignCommandId, type CampaignMissionIndex } from '../game/campaign/types.js';
 import {
@@ -25,6 +27,10 @@ export const localLine = (cue: FieldLine) => ({ speaker: artist(cue.speaker), te
 export const warTheater = () => local('vesper', '');
 export const warCast = (id: CampaignCommandId) => local(id + '.cast', '');
 export const warBriefing = (op: WarOperation) => local(op.code + '.brief', '');
+export const warLegendJoin = (id: CampaignCommandId) => t('dw.legendJoin', { name: reportText(LEGENDS[id].name) });
+export const warLegendTactic = (op: WarOperation) => local(op.code + '.legend', '');
+export const warLegendAwaken = (id: CampaignCommandId) =>
+  t('dw.legendAwaken', { ability: reportText(LEGENDS[id].actions.at(-1)!) });
 
 /** Resolve the ending from the plan actually played, including an archived replay.
  * Most field actions share a debrief. The tactical report separately records losses. */

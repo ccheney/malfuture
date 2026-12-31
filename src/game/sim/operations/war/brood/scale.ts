@@ -31,7 +31,7 @@ function cannon(b: Battle, line: Belt): void {
   if (b.visible(gun)) b.fx('rail', gun, loader, 3, 1 - flight / 4);
   if (flight > 0) return;
   b.strike(loader, 690);
-  for (const u of b.troops(loader, 10)) b.strike(u, 280);
+  for (const u of b.combatants(loader, 10)) b.strike(u, 280);
   scorch(b, loader, 8);
   b.set(locked, false);
   b.reset('reload:' + key, b.gentle ? 29 : b.hard ? 19 : 23);

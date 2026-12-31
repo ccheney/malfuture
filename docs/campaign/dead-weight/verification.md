@@ -11,6 +11,7 @@ Each result has two jobs. The headline tells the commander what the last order a
 | Coverage | What was checked |
 | --- | --- |
 | Five commands and 45 missions | All eight languages have objectives, orders, both plans and 53 accounts of the aftermath. The 90 plan reports have 16 additional versions for equipment saved or lost in A1, A8, C6 and R5. Older records without that information use the plan report. |
+| Legends | Each faction’s Legend deploys in missions 4–9. The fourth briefing introduces the Legend. The browser selects them with **0** and activates a real ability. The first victory in mission 9 awards the Skirmish unlock. |
 | Simulation and checkpoints | Both plans won on three difficulties with weather enabled and disabled, for 540 victories. Across 1,346 checkpoint restores, final states matched uninterrupted battles and all field messages resolved. |
 | Campaign history | 360 runs through saved profiles covered 3,240 mission victories, including alternate histories, optional refits and mixed plans. |
 | Browser | Ten independent campaigns covered 90 victories and ten launches of The Fifth Claim. A shared profile finished 50 battles, reloaded and recovered the exact headline and account for all ten endings. |
@@ -18,6 +19,8 @@ Each result has two jobs. The headline tells the commander what the last order a
 | Field radio | The browser fetched and decoded 48 English calls. Each passed a comparison against the unfiltered voice at matching pitch, including hostile transmissions, and caption timing stayed within 1 ms of playback. The ledger also lists five scores and eleven effects. |
 
 For a manual check, play **Punch In** twice. Drop the hopper once, then keep the press intact. Both reports should tell you the bunker survived and explain why **Hot Metal** starts with different armor. On reaching **Return Fire**, compare the first victory with a replay using the other plan. Both accounts should remain in the service record, and only the first win should award a memento.
+
+To check the Legend handoff, finish mission 3 on a fresh command. Verify that mission 4 introduces the Legend before deployment. Use **0** and try the suggested order, then resume a checkpoint taken during its cooldown. The original effect and cooldown should survive without a second Legend appearing. Confirm that the district visit has no deployment and mission 5 offers a new tactic. In standard Skirmish, check the same faction before and after the first mission 9 victory. Only the second game should open with the Legend at the Yard.
 
 ## Previous checks on the mission-only build
 
@@ -51,7 +54,7 @@ The scripted pilots know the layout. They issue orders and advance the actual si
 Run from the repository root after `bun install`. Close any existing local development server before starting the audio verifier, which opens its own temporary browser profile and server.
 
 ```sh
-bun run test tests/deadWeight*.test.ts tests/legendAudio.test.ts tests/campaignShotList.test.ts tests/pentadOpening.test.ts
+bun run test tests/deadWeight*.test.ts tests/legend*.test.ts tests/campaignLegendDeployment.test.ts tests/campaignShotList.test.ts tests/pentadOpening.test.ts
 node tools/verify-field-voices.mjs
 bun run verify:all
 ```
@@ -84,14 +87,16 @@ do
 done
 ```
 
-The [checkpoint runner](../../../tools/deadWeightTrial.ts) opens a fresh field on each accepted save. It checks the tick, checkpoint, revision, difficulty, pending order, report, alloy, wreck sequence, corrosion, terrain, impact depth, walk grid and build grid. The [result comparison](../../../tools/deadWeightCampaign.ts) checks victory, defeat, plan and tick along with unit identity, type, team, health, position and overshield, building identity, type, team, health and progress, and each side’s resources and defeat status. Interpolation and presentation events are outside that comparison.
+The [checkpoint runner](../../../tools/deadWeightTrial.ts) opens a fresh field on each accepted save. It checks the tick, checkpoint, revision, difficulty, pending order, report, alloy, wreck sequence, corrosion, terrain, impact depth, walk grid and build grid. The [result comparison](../../../tools/deadWeightCampaign.ts) checks the full Legend roster, including active effects, recovery and cooldowns. It also compares victory, defeat, plan, tick, unit and building state, resources and each side’s defeat status. Interpolation and presentation events are outside that comparison.
 
 The [opening test](../../../tools/deadWeightOpenings.ts) waits a second for deployment and either leaves the army alone for up to 240 more simulation seconds or sends one attack-move and watches for up to 127 more seconds. A win in either test fails the run. The unresolved column counts battles still running at the cutoff. A longer wait or a different order could produce a different outcome.
 
 | Opening | Defeated | Unresolved | Won |
 | --- | ---: | ---: | ---: |
-| No orders | 111 | 159 | 0 |
-| One attack-move | 300 | 876 | 0 |
+| No orders | 114 | 156 | 0 |
+| One attack-move | 296 | 880 | 0 |
+
+**Prize Law** is a useful check on who issues the orders. Once the player captures the workshop, the siege unit and two skimmers should wait for a target. With June present, the previous automatic assault could sink all three barges without a second order.
 
 ### Browser and desktop
 

@@ -239,11 +239,16 @@ export class Battle {
   count(keys: readonly string[]) {
     return keys.filter((k) => this.disabled(k)).length;
   }
-  troops(p: Place, radius = 17, team = 0) {
+  combatants(p: Place, radius = 17, team = 0) {
     const center = this.at(p);
     return this.units.filter(
       (u) => u.team === team && combatant(u) && !u.garrisonedIn && distance(center, u) <= radius
     );
+  }
+  // Legends share the scout chassis but cannot replace a Technical,
+  // a boarding party or the squad needed to take an objective.
+  troops(p: Place, radius = 17, team = 0) {
+    return this.combatants(p, radius, team).filter((u) => !this.sim.legends.special(u.id));
   }
   enemy(p: Place, radius = 16, team = 0) {
     const center = this.at(p);
