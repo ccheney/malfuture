@@ -17,7 +17,7 @@ The same strike sets all five armies in motion. As Ironbloom, you hear the Glass
 | Ironbloom Syndicate | Captain Venn is still getting the night shift into the bunker, and the fleet has another ship on the way. | Block the targeting beam with a tank while your guns flank the escorts. |
 | Glassbone Collective | Ironbloom is shelling the hospital district over an order you never gave. Lieutenant Pell needs the original recording to prove it. | In **Two Trains Leave**, send a decoy past the batteries so your gun train can slip through while they reload. |
 | Chitin Covenant | The crash has opened a way into your hatchery, where miners are cutting out the crystal that heals your young. | In **High Water**, sacrifice a loader to grow a living bridge across the channel. |
-| Aurelia Directorate | The tugs holding your fleet in orbit are failing. Admiral Orris has put you in charge of getting thousands of people down alive. | In **Hostile Takeover**, use the unfinished Spire to cut off the ammunition convoy. |
+| Aurelia Directorate | The tugs holding your fleet in orbit are failing. Admiral Orris has put you in charge of getting thousands of people down alive. | In **Hostile Takeover**, build the Spire on the dial to intercept the ammunition convoy with its first shot. |
 | Rustborn Nomads | The highway has split under your convoy, leaving six buses in the path of the next strike. | In **Steal the Factory**, vent the furnace toward the ridge to draw Chitin through the factory wall. |
 
 ## Your first two battles

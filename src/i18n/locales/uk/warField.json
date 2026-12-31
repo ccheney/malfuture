@@ -1716,5 +1716,16 @@
   "war.Aurelia-used-the-Core-to-burn-out-the-hive": "Аурелія завершила зачистку. Від вулика лишився попіл.",
   "war.Aurelia-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Аурелія завдала удару. Зворотна лінія витримала.",
   "war.Rustborn-used-the-Core-to-burn-out-the-hive": "Іржавородні завершили зачистку. Від вулика лишився попіл.",
-  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Іржавородні завдали удару. Зворотна лінія витримала."
+  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Іржавородні завдали удару. Зворотна лінія витримала.",
+  "war.Harvest-Vitrix-to-open-the-bidding": "Видобудь вітрикс, щоб розпочати торги",
+  "war.Sacrifice-west-loader": "Пожертвувати західним навантажувачем",
+  "war.Sacrifice-east-loader": "Пожертвувати східним навантажувачем",
+  "war.Send-troops-to-v0-to-ambush-the-rail-guns": "Відправ загін у {v0}, щоб ударити по рейкових гарматах із засідки",
+  "war.Decide-Venn-s-fate-at-v0": "Виріши долю Венна в {v0}",
+  "war.June-has-the-flight-recorder": "Бортовий самописець у Джун.",
+  "war.Saving-the-flagship-will-cost-v0-lives-at-Triad": "Порятунок флагмана коштуватиме Тріаді {v0} життів.",
+  "war.Drop-the-flagship-into-the-trench-to-spare-Triad": "Скинь флагман у жолоб, щоб урятувати Тріаду.",
+  "war.Send-the-brood-aboard-the-flagship-through-the-clamps": "Відправ виводок затискачами на борт флагмана.",
+  "war.Capture-or-destroy-the-shears-at-v0": "Захопи або знищ ножиці в {v0}",
+  "war.Defend-the-cradle-at-v0": "Захисти люльку в {v0}."
 }

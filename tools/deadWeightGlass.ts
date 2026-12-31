@@ -72,14 +72,21 @@ const feeders = (strip: boolean): Trial => ({
   },
 });
 
-const rack = (pay: boolean) =>
-  channel((b, t) => {
-    if (pay && t === 1) act(b, 'bid');
-    if (!pay && b.hard && !b.flag('done1')) march(b, 'C1', ['lift'], true);
+const rack = (pay: boolean): Trial => ({
+  timeout: 200,
+  orders(b, t) {
+    if (pay && !b.flag('bought')) act(b, 'bid');
+    if (t % 2 === 0 && (!pay || b.flag('bought') || b.player.credits >= 2350)) {
+      train(b, 'vehicle', ['tank', 'scout']);
+      train(b, 'droid', ['rocket', 'droid']);
+    }
+    if (pay && !b.flag('done1')) march(b, 'C3', [], true);
+    else if (!pay && (b.hard || b.flag('done0')) && !b.flag('done1')) march(b, 'C1', [], true);
     else if (b.flag('once:diversion')) march(b, 'D3', [], true);
     else if (!b.flag('done0')) march(b, 'C3', [], true);
-    else march(b, 'C1', ['lift'], true);
-  });
+    else march(b, 'D3', [], true);
+  },
+});
 
 const trainCar = (guns: boolean): Trial => ({
   timeout: 210,

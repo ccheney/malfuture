@@ -98,14 +98,14 @@ export const landTheFleet = finalBattle({
         cell: 'A3',
         condition: preserve,
         reason: ship ? 'Take range house' : 'Flagship lost',
-        cost: 'Destroy the shore guns so the flagship can land intact.',
+        cost: 'Saving the flagship will cost 213 lives at Triad.',
       },
       B: {
         label: 'Cut flagship loose',
         cell: 'E2',
         condition: sacrifice,
         reason: ship ? 'Break both couplers' : 'Recover clamp at C2',
-        cost: 'Sacrifice the flagship to land the transports.',
+        cost: 'Drop the flagship into the trench to spare Triad.',
       },
       launch: landed > 0,
       pressure:
@@ -200,7 +200,7 @@ export const grandTheftOrbit = finalBattle({
       }
       if (claim >= reclaimWindow) b.fail('Aurelia recovered the cradle.');
       if (claim > 0) b.fx('warning', load, undefined, 12, claim / reclaimWindow);
-      b.mark('cradle', claim > 0);
+      b.mark('cradle', claim > 0 || load.hp < load.maxHp / 2);
     }
     conduitAttack(b, 'back', b.now > 34 && !b.owns('yard'), 'E4', ['tank', 'tank', 'rocket', 'rocket'], 'C3', 11);
     conduitAttack(b, 'bay', b.now > 62, 'C3', ['tank', 'droid', 'droid', 'droid'], 'C1', 16);
@@ -240,9 +240,11 @@ export const grandTheftOrbit = finalBattle({
           ? 'Aurelia reclaim in ' + seconds(reclaimWindow - b.n('hold:reclaim'))
           : locked
             ? 'Cradle locked at the landing collar.'
-            : c.owner === 0
-              ? 'Tow the cradle to C1.'
-              : 'The collar and the Core are both at C1.',
+            : load && !b.n('haul') && b.now < 25
+              ? 'Defend the cradle at ' + b.cell(load) + '.'
+              : c.owner === 0
+                ? 'Tow the cradle to C1.'
+                : 'The collar and the Core are both at C1.',
       metric: moors + '/2 moorings · ' + tolls + '/3 anchors',
     };
   },

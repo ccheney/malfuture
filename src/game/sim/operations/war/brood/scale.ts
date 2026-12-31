@@ -1,5 +1,5 @@
-import { distanceToLine, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
-import { belt, between, grow, scorch, titan } from './colony.js';
+import { armed, distanceToLine, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
+import { belt, between, erupt, grow, scorch, titan } from './colony.js';
 
 const belts = [
   { id: 'left', loader: 'B3', gun: 'C1', side: 'West' },
@@ -41,20 +41,25 @@ function cannon(b: Battle, line: Belt): void {
 function channel(b: Battle): void {
   const a = b.at('A4'),
     end = b.at('B3');
-  if (!b.flag('bridge')) {
-    // The brood has to have mined a load. Opening reserves alone cannot pay.
-    const mined = b.sim.stats[0].harvested >= 30;
+  const feed = belts.find((line) => b.owns(line.id));
+  if (!b.flag('bridge') && feed) {
+    // Start while the first Grazer is working. The rail guns can destroy
+    // a loader before it gets home. A stale order cannot eat the other one.
+    const west = feed.id === 'left';
+    const mined = b.sim.stats[0].harvested > 0;
     if (
       b.action(
-        'bridge',
-        'Feed the bridge · 30 VTX',
+        west ? 'bridge' : 'bridge-east',
+        west ? 'Sacrifice west loader · 30 VTX' : 'Sacrifice east loader · 30 VTX',
         'A4',
         mined && b.player.credits >= 30,
         mined ? 'The nest needs 30 VTX' : 'A Grazer must collect the first load'
       )
     ) {
       b.player.credits -= 30;
+      b.strike(feed.id);
       b.set('bridge', true);
+      b.set('bridge:feed', feed.id);
       b.say('A4', 'Bridge growing', 'burrow');
       b.radio('C6', 'A4');
       b.save(2);
@@ -72,7 +77,31 @@ function channel(b: Battle): void {
         if (distanceToLine(u, shore, end) < 7) b.strike(u, 42);
       }
     }
-  } else b.pin('A4', 'Living bridge', 'secondary');
+  } else {
+    b.pin('A4', 'Living bridge', 'secondary');
+    // The spent loader hatches one assault group on the far bank. An
+    // older save with an already paid bridge never spends a loader again.
+    if (b.flag('bridge:feed') && b.once('bridge:clutch')) {
+      const force = b.spawn(0, 'B3', ['tank', 'tank', 'rocket', 'rocket']);
+      b.say('B3', 'Clutch moving up.', 'burrow');
+      b.send(
+        force.map((u) => u.id),
+        'C2',
+        true
+      );
+    }
+  }
+}
+
+function canal(b: Battle): void {
+  // A scout can lead the clutch up the unguarded east bank. Its burrow
+  // under the east howitzer is vulnerable until the hunters surface.
+  if (!b.flag('mouth:canal') && !b.troops('E1', 16).some((u) => armed(u) && !u.flying)) {
+    b.pin('E1', 'Dry canal', 'secondary');
+    return;
+  }
+  const state = erupt(b, 'canal', 0, 'D1', ['tank', 'rocket', 'rocket', 'droid', 'droid'], 'C1', 2.5);
+  if (state === 'emerged') b.save(1);
 }
 
 function flood(b: Battle, feeds: number): number {
@@ -116,6 +145,8 @@ export const scale: OperationScript = {
     b.scan('C1', 7);
   },
   step(b) {
+    channel(b);
+    canal(b);
     let feeds = 0;
     for (const line of belts) {
       if (belt(b, line.id, 'C4', 0)) feeds++;
@@ -123,7 +154,6 @@ export const scale: OperationScript = {
       if (!b.owns(line.id) || !b.unit('gun-' + line.id)) b.save(1);
     }
     titan(b, 'titan', feeds);
-    channel(b);
     const left = flood(b, feeds);
     if (!b.get('nest')) {
       b.fail('The flood reached our last deep nest before we could destroy North Scale.');
@@ -136,7 +166,6 @@ export const scale: OperationScript = {
     }
     b.targets('scale', 'gun-left', 'gun-right');
     if (!feeds) b.mark('sluice', true);
-    else b.pin('E1', 'Dry canal', 'secondary');
     const reversed = belts.find((x) => b.owns(x.id, 1));
     b.show(
       'Destroy North Scale',
@@ -146,7 +175,11 @@ export const scale: OperationScript = {
         : reversed
           ? reversed.side + ' belt running backward'
           : 'Rail guns ranging the loaders',
-      b.unit('titan') ? 'The Titan hardens its escort on living ground' : 'The canal stays open without the Titan'
+      !b.flag('mouth:canal')
+        ? 'Send troops to E1 to ambush the rail guns'
+        : b.unit('titan')
+          ? 'The Titan hardens its escort on living ground'
+          : 'The canal stays open without the Titan'
     );
   },
 };

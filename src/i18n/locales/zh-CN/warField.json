@@ -1716,5 +1716,16 @@
   "war.Aurelia-used-the-Core-to-burn-out-the-hive": "奥蕾莉亚完成清除。虫巢已化为灰烬。",
   "war.Aurelia-kept-the-return-line-powered-long-enough-to-fire-the-Core": "奥蕾莉亚完成打击。回送线守住了。",
   "war.Rustborn-used-the-Core-to-burn-out-the-hive": "锈裔完成清除。虫巢已化为灰烬。",
-  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "锈裔完成打击。回送线守住了。"
+  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "锈裔完成打击。回送线守住了。",
+  "war.Harvest-Vitrix-to-open-the-bidding": "采集维萃斯参与竞拍",
+  "war.Sacrifice-west-loader": "牺牲西装载机",
+  "war.Sacrifice-east-loader": "牺牲东装载机",
+  "war.Send-troops-to-v0-to-ambush-the-rail-guns": "派部队前往{v0}伏击轨道炮",
+  "war.Decide-Venn-s-fate-at-v0": "在{v0}决定温恩的命运",
+  "war.June-has-the-flight-recorder": "琼拿到了飞行记录仪。",
+  "war.Saving-the-flagship-will-cost-v0-lives-at-Triad": "保住旗舰，三联厂就会有{v0}人丧命。",
+  "war.Drop-the-flagship-into-the-trench-to-spare-Triad": "让旗舰沉入海沟，保住三联厂。",
+  "war.Send-the-brood-aboard-the-flagship-through-the-clamps": "让虫群顺着固定夹爬上旗舰。",
+  "war.Capture-or-destroy-the-shears-at-v0": "夺取或摧毁{v0}的剪切机",
+  "war.Defend-the-cradle-at-v0": "守住{v0}的托架。"
 }

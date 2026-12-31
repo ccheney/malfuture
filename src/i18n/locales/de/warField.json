@@ -1716,5 +1716,16 @@
   "war.Aurelia-used-the-Core-to-burn-out-the-hive": "Aurelias Säuberung ist vollendet. Vom Stock bleibt Asche.",
   "war.Aurelia-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Aurelia hat den Schlag ausgeführt. Die Rückleitung hielt.",
   "war.Rustborn-used-the-Core-to-burn-out-the-hive": "Rostbluts Säuberung ist vollendet. Vom Stock bleibt Asche.",
-  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Rostblut hat den Schlag ausgeführt. Die Rückleitung hielt."
+  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "Rostblut hat den Schlag ausgeführt. Die Rückleitung hielt.",
+  "war.Harvest-Vitrix-to-open-the-bidding": "Vitrix ernten, um die Auktion zu eröffnen",
+  "war.Sacrifice-west-loader": "Westverlader opfern",
+  "war.Sacrifice-east-loader": "Ostverlader opfern",
+  "war.Send-troops-to-v0-to-ambush-the-rail-guns": "Schick Truppen nach {v0}, um die Schienengeschütze aus dem Hinterhalt anzugreifen",
+  "war.Decide-Venn-s-fate-at-v0": "Entscheide bei {v0} über Venns Schicksal",
+  "war.June-has-the-flight-recorder": "June hat den Flugschreiber.",
+  "war.Saving-the-flagship-will-cost-v0-lives-at-Triad": "Die Rettung des Flaggschiffs kostet in der Gießerei {v0} Menschen das Leben.",
+  "war.Drop-the-flagship-into-the-trench-to-spare-Triad": "Lass das Flaggschiff in den Graben stürzen, um die Gießerei zu retten.",
+  "war.Send-the-brood-aboard-the-flagship-through-the-clamps": "Schick die Brut über die Landeklammern an Bord des Flaggschiffs.",
+  "war.Capture-or-destroy-the-shears-at-v0": "Schere bei {v0} erobern oder zerstören",
+  "war.Defend-the-cradle-at-v0": "Verteidige das Fanggestell bei {v0}."
 }

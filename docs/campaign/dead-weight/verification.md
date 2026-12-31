@@ -6,14 +6,16 @@ The result appears once the game knows whether the save succeeded and the last v
 
 ## Current campaign checks
 
-Each result has two jobs. The headline tells the commander what the last order accomplished or cost. The account underneath follows someone affected by that order and sets up the next battle or closes the story. In **Return Fire**, the player sends the strike back at Aurelia’s flagship. The night shift learns it survived when the admiral who ordered the strike calls the bunker asking for a tow.
+Each battle report gives the military result first, then follows someone affected by the order. In **Return Fire**, turning the strike back on the flagship leaves the admiral calling the bunker he tried to destroy to ask for a tow. Winning mission 9 reveals **The Fracture**. All ten accounts trace the blast to the damaged Singularity Core and show who survived the commander's decision. The service record keeps only the endings earned in play.
 
 | Coverage | What was checked |
 | --- | --- |
 | Five commands and 45 missions | All eight languages have objectives, orders, both plans and 53 accounts of the aftermath. The 90 plan reports have 16 additional versions for equipment saved or lost in A1, A8, C6 and R5. Older records without that information use the plan report. |
 | Loadouts | Each of the 15 decisions offers two refits and standard deployment. Tests compare all 30 formations or upgrades against the live grants, check public map markers and cover cancellation, double input, delayed writes and save recovery. |
 | Legends | Each faction’s Legend deploys in missions 4–9. The fourth briefing introduces the Legend. The browser selects them with **0** and activates a real ability. The first victory in mission 9 awards the Skirmish unlock. |
-| Simulation and checkpoints | Both plans won on three difficulties with weather enabled and disabled, for 540 victories. Across 1,346 checkpoint restores, final states matched uninterrupted battles and all field messages resolved. |
+| Simulation and checkpoints | Both plans won on three difficulties with weather enabled and disabled, for 540 victories. Across 1,342 checkpoint restores, final states matched uninterrupted battles and all field messages resolved. |
+| Openings | No wins from 270 idle trials or 1,176 single attack orders. Both Rustborn finale plans won on Standard with every whole-second delay from 0 to 25 seconds before the first order. |
+| Tactics | Glassbone can pay for a rack with fresh Vitrix and fight for the next one or trap the trucks by cutting power to the lift. Chitin can flank the guns through the canal or spend one surviving loader and 30 Vitrix to grow a bridge and deploy a second pack. |
 | Campaign history | 360 runs through saved profiles covered 3,240 mission victories, including alternate histories, optional refits and mixed plans. |
 | Browser | Ten independent campaigns covered 90 victories and ten launches of The Fifth Claim. A shared profile finished 50 battles, reloaded and recovered the exact headline and account for all ten endings. |
 | Reading the orders | 10,976 layout checks covered 45 desk selections, 45 briefings and 106 results in each of eight languages at seven viewport sizes. Another 4,800 checks covered all 15 loadout decisions at ten viewport sizes in the same eight languages. On narrow screens the briefing scrolls while the deployment button stays accessible. |

@@ -1,6 +1,5 @@
-import { armed, distance, percent, seconds, type Cell, type OperationScript } from './battle.js';
+import { armed, distance, percent, seconds, type Battle, type Cell, type OperationScript } from './battle.js';
 import { grow, scorch, aliveBed, erupt } from './brood/colony.js';
-import { orderWarGroup } from '../warEnemy/index.js';
 import { lastTrain } from './rail.js';
 import { isEnemyUnitConcealedToViewer } from '../../../visibilityHelpers.js';
 
@@ -156,6 +155,19 @@ const rackRoutes: Cell[][] = [
   ['C1', 'D1', 'E1'],
   ['D3', 'E3', 'E1'],
 ];
+
+function ambushSpotted(b: Battle, cell: Cell): boolean {
+  return b
+    .troops(cell, 15)
+    .some(
+      (u) =>
+        armed(u) &&
+        !u.flying &&
+        b.sim.teamFogs[1]?.isWorldVisible?.(u.x, u.z) &&
+        !isEnemyUnitConcealedToViewer(u, b.sim, 1)
+    );
+}
+
 const auction: OperationScript = {
   deploy(b) {
     for (const [i, lane] of rackRoutes.entries())
@@ -165,11 +177,20 @@ const auction: OperationScript = {
   },
   step(b) {
     const price = 1350;
+    // Opening reserves can pay for troops. The buyer wants fresh Vitrix
+    // before the auction opens, so the first barge must reach a seam.
+    const mined = b.sim.stats[0].harvested > 0;
     if (
       !b.flag('bought') &&
       b.unit('lot0') &&
       !b.flag('done0') &&
-      b.action('bid', 'Buy rack · ' + price + ' Vitrix', 'C3', b.player.credits >= price, 'Bid short')
+      b.action(
+        'bid',
+        'Buy rack · ' + price + ' Vitrix',
+        'C3',
+        mined && b.player.credits >= price,
+        mined ? 'Bid short' : 'Harvest Vitrix to open the bidding'
+      )
     ) {
       b.player.credits -= price;
       b.set('bought', true);
@@ -179,11 +200,16 @@ const auction: OperationScript = {
       b.spawn(1, 'C3', ['tank']);
       b.say('C3', 'The rack is ours, but the sale paid for their tank at C3.', 'tow');
       b.radio('G3', 'C3');
-      orderWarGroup(b.sim, 1, 'C3', 'defend');
     }
     // The sale moves if the lift buyer goes silent. A successful raid at
     // C1 sends the lead driver around the east block, away from that ambush.
-    if (!b.flag('done0') && b.unit('lot0') && !b.unit('lot1') && b.once('diversion')) {
+    if (
+      b.unit('lot0') &&
+      !b.flag('once:diversion') &&
+      !b.disabled('lift') &&
+      (!b.unit('lot1') || ambushSpotted(b, 'C1')) &&
+      b.once('diversion')
+    ) {
       b.set('route:lot0', 0);
       b.say('D3', 'Tows are diverting to D3.', 'tow');
     }
@@ -212,8 +238,14 @@ const auction: OperationScript = {
       if (held > 0) b.fx('load', p, undefined, 12, held / secondsToBank);
       const detour = i === 0 && b.flag('once:diversion');
       const split = b.disabled('lift') && i < 2 && !detour;
-      const route: Cell[] = detour ? ['D3', 'E3', 'E1'] : b.flag('bought') && i === 1 ? ['C3', 'C1', 'E1'] : lane;
-      if (truck && !free && !split && b.now > 45 + i * 27 && b.travel(k, route, false, 13)) {
+      // A sale draws the next driver into the tank's field of fire.
+      // Destroying the lift also stops a truck already under way.
+      const sold = b.flag('bought') && i === 1;
+      const route: Cell[] = detour ? ['D3', 'E3', 'E1'] : sold ? ['C3', 'C1', 'E1'] : lane;
+      const intercepted = sold && truck && b.near(k, 'C3', 8) && ambushSpotted(b, 'C3');
+      const stopped = split || free || intercepted;
+      if (truck && stopped && truck.moveGoal) b.sim.issueStop(truck.id);
+      if (truck && !stopped && (sold || b.now > 45 + i * 27) && b.travel(k, route, false, sold ? 8 : 13)) {
         const time = b.hold('fire' + i, !b.disabled('smelt'), 22);
         if (time >= 22) {
           b.set('done' + i, true);
@@ -233,6 +265,7 @@ const auction: OperationScript = {
     if (b.n('banked') >= 2) return b.win(b.flag('bought') ? 'A' : 'B');
     if (b.n('banked')) b.save(1);
     if (b.flag('once:diversion') && !b.flag('done0')) b.pin('D3', 'Rack route', 'primary', true);
+    if (b.flag('bought') && !b.flag('done1') && !b.disabled('lift')) b.pin('C3', 'Rack route', 'primary', true);
     b.targets('lift', 'smelt');
     b.show(
       'Recover two voice racks',

@@ -122,7 +122,7 @@ export const underPentad = finalBattle({
         cell: 'E3',
         condition: infest,
         reason: clamps ? 'Infest clamps' : 'Anchor wreck with Mite',
-        cost: 'Break the shield pylon to infest the flagship.',
+        cost: 'Send the brood aboard the flagship through the clamps.',
       },
       B: {
         label: 'Rupture the vein',

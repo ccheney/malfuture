@@ -40,12 +40,12 @@ export const chapters = [
     battle: 'Counterattack',
     objective: 'Destroy both targeting crawlers before Aurelia lands a second ship.',
     situation:
-      'A tank in the beam will slow them down long enough to get a shot off. Once you knock out either crawler, two rocket teams can move in at C4.',
+      'Put a tank in the beam to buy time. Knock out either crawler and Tack can send two rocket teams through C4.',
     plans: {
       A: 'Drop the hopper on the escorts to block their fire, even if it means burying the die press.',
       B: 'Draw the escorts around the boiler so the press can turn out an extra tank for the next battle.',
     },
-    stakes: 'You’ll need at least one gun in action until both crawlers are down, and the bunker has to hold.',
+    stakes: 'Keep the bunker and at least one gun intact until both crawlers are down.',
     sectors: [
       {
         cell: 'B1',
@@ -76,14 +76,12 @@ export const chapters = [
     mode: 'Build',
     battle: 'Breakout',
     objective: 'Keep at least one casting bed running while you destroy the Rustborn garage and both road guns.',
-    situation:
-      'Every hull they haul back to the garage ends up in the blockade. Watch the power plant after the first pour, because that’s where the next rig will strike.',
+    situation: 'Hit the tow rigs before they reach the garage. After the first pour they’ll come for the power plant.',
     plans: {
       A: 'Concentrate your guns behind one bed and break out with the first tank, or hit the garage before the first pour.',
-      B: 'Reopen both spans to double production if you can spare the guns to cover two roads.',
+      B: 'Bring a second turbine online to run both casting beds. Cover both roads as the tanks roll out.',
     },
-    stakes:
-      'You can get a stolen hull back by shooting the rig that’s towing it, but there’s no replacing a lost casting bed.',
+    stakes: 'We can recover a tank that’s still on the hook. Lose both casting beds and the line shuts down for good.',
     sectors: [
       {
         cell: 'C4',
@@ -113,9 +111,9 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Interdiction',
-    objective: 'Destroy the shears before the Rustborn melt down the last of our three dies.',
+    objective: 'Disable the shears before the Rustborn melt down the last of our three dies.',
     situation:
-      'That big magnet can drag a live tank into the shears as easily as a wreck. Watch your rear whenever a tow rig hooks up, because a gun truck will try to get behind you.',
+      'The magnet can drag a live tank into the shears. Watch your rear when a rig hooks you. A gun truck will try to get behind you.',
     plans: {
       A: 'Cut the cart bridge to split the convoy at the cost of your shortest route across.',
       B: 'Send heavy armor straight across the bridge while your scouts go after the magnet.',
@@ -154,7 +152,7 @@ export const chapters = [
     situation:
       'Look for the rail that bends under the weight of the loaded car. As soon as you knock out the gun, Glassbone will send Gyro-Nodes to erase the record.',
     plans: {
-      A: 'Trap the train on the spur and take the car intact for a clean copy and a working gun.',
+      A: 'Trap the train on the spur and board the black car to copy the record intact.',
       B: 'Blow the viaduct and hold off the erasure crew while a field reader copies the record from the wreck.',
     },
     stakes:
@@ -189,11 +187,10 @@ export const chapters = [
     mode: 'Build',
     battle: 'Siege',
     objective: 'Take the mill guns and turn them on Aurelia’s beachhead.',
-    situation:
-      'The bridge swings up under the weight of a tank, so send hover units across the pool if you need cover on the far bank.',
+    situation: 'Bring a tank near C3 and Aurelia will raise the bridge and send skimmers across the pool.',
     plans: {
-      A: 'Take the powerhouse by the stairs so May’s crew can cut power to a spotter in mission 8.',
-      B: 'Blow the counterweight to make a permanent tank crossing, crushing the shelter underneath.',
+      A: 'Take out the powerhouse at D1 to lower the bridge safely. May’s crew can help you in mission 8.',
+      B: 'Shoot the counterweight at B4 to clear a path for two tanks. The deck will crush the shelter.',
     },
     stakes: 'If the mill goes down, you can rebuild the battery on the roof as long as its foundation holds.',
     sectors: [
@@ -269,7 +266,7 @@ export const chapters = [
       A: 'Keep your fighters over the kilns and burn the exits once the brood cuts off the landing party.',
       B: 'Send a column to take the heliport so your interceptors can get behind the barge before it turns.',
     },
-    stakes: 'As long as we hold one kiln, we can keep the foundry out of Chitin’s hands.',
+    stakes: 'Lose both kilns and our guns run out of shells.',
     sectors: [
       {
         cell: 'C5',
@@ -299,9 +296,8 @@ export const chapters = [
     enemies: ['glassbone', 'aurelia'],
     mode: 'Build',
     battle: 'Breach',
-    objective: 'Silence all three guns and breach the west wall.',
-    situation:
-      'The spotters are directing fire at A3. To get Venn out, knock out two of their trucks and secure the cab at C2.',
+    objective: 'Silence all three guns, breach the west wall and decide Venn’s fate at C2.',
+    situation: 'The spotters are calling fire on A3. Disable two of them and secure C2 to pry the cab open.',
     plans: {
       A: 'Get Venn out of the cab so he can bring his reserve battery to Pentad in mission 9.',
       B: 'Fire through the cab into the magazine to open a second route into Pentad at the cost of Venn’s life.',
@@ -376,7 +372,7 @@ export const chapters = [
     battle: 'Ambush',
     objective: 'Silence the Ironbloom guns shelling the hospital from A1 and D2.',
     situation:
-      'Their scout is racing for the switch that calls down a barrage on the stairs at E3. Get there first and you’ll have a shortcut to the guns.',
+      'Intercept the scout before he reaches the switch at E3. If he gets through, Ironbloom will shell the stairs.',
     plans: {
       A: 'Draw the turrets around with a bike while both skimmers slip up the back stairs.',
       B: 'Knock out the power kiosk and use the muzzle flashes to find the guns in the dark.',
@@ -452,8 +448,8 @@ export const chapters = [
     situation:
       'The opening bid is 1,350 Vitrix. If you buy a rack, expect the Rustborn to spend your money on a tank at C3.',
     plans: {
-      A: 'Mine enough Vitrix to buy the first rack and draw the convoy into range of your beams.',
-      B: 'Split the escort at the freight lift so you can take the trucks before the auction ends.',
+      A: 'Harvest Vitrix to open the bidding. Buy the first rack and ambush the next truck on its way to C3.',
+      B: 'Cut power to the freight lift at C1 to strand the trucks, then take the racks by force.',
     },
     stakes: 'You can pull a rack out of a wreck, but once the Rustborn melt down two of them, the trail goes cold.',
     sectors: [
@@ -489,11 +485,10 @@ export const chapters = [
     situation:
       'The rails sag under a loaded car, so the decoy won’t fool the spotters for long. As soon as the guns open up, watch for Spiders heading for the switches.',
     plans: {
-      A: 'Run the empty train past the batteries first so you can switch the black car onto the west spur while they reload.',
+      A: 'Cut the track lights at C4 and send the empty train ahead. Release the black car while the guns reload.',
       B: 'Take a battery with a Gyro-Node to sweep the platforms and save a shot for mission 5.',
     },
-    stakes:
-      'If you lose the engine, uncouple the black car and use the other train to pull it clear before a shell hits the record.',
+    stakes: 'Keep the empty train intact. If both engines go down, it can pull the black car clear.',
     sectors: [
       {
         cell: 'A1',
@@ -525,10 +520,10 @@ export const chapters = [
     battle: 'Infiltration',
     objective: 'Recover the original call and destroy the duplication works.',
     situation:
-      'The guards follow the strongest signal, so a broadcast from the repeater at B2 will draw them away from the works at E2.',
+      'The guards follow the strongest signal. Pull them away from the works at E2 before the demolition team moves in.',
     plans: {
-      A: 'Set up a crossfire at Dispatch and let the guards walk into your prism beams on their way to the relay.',
-      B: 'Send a false alarm from the repeater to cover your hover tanks as they cross the dye pits.',
+      A: 'Set up a crossfire at C3 and broadcast from Dispatch to draw the guards into it.',
+      B: 'Sound a false alarm at B2 to cut power to the dye pits at D4. Get your tanks through before the guards return.',
     },
     stakes:
       'If you bring the building down first, pull the master reel from the wreckage before the cleanup crew burns it.',
@@ -566,7 +561,7 @@ export const chapters = [
       'Watch the tide as you close in on each platform. The moment you shut off the signal, the pack will turn on the nearest working machinery.',
     plans: {
       A: 'Clear the rooftops with Refraction Darts so your crews can shoot the platforms from the water.',
-      B: 'Keep one signal running until its pack reaches the Aurelia pier, then cut it loose on the landing crews.',
+      B: 'Echo the sonar at E3. Once the pack reaches Aurelia’s pier, sink the last platform.',
     },
     stakes: 'You can still kill a pack under the hospital if you reach it before the foundations give way.',
     sectors: [
@@ -636,7 +631,8 @@ export const chapters = [
     mode: 'Detachment',
     battle: 'Sabotage',
     objective: 'Destroy the targeting archive and escape with the codes through the mirror at B3 or the drain at E3.',
-    situation: 'Breaking the valve at D2 opens the drain at E3, but the flood will cut you off from the mirror at B3.',
+    situation:
+      'Blow the valve at D2 to clear the approach to the drain at E3. The flood cuts you off from the mirror at B3.',
     plans: {
       A: 'Draw fire with echoes while Pell recalls the demolition team through the mirror ahead of the purge.',
       B: 'Flood the steam gallery to strand the brood while you escort the carrier down the drain.',
@@ -673,14 +669,13 @@ export const chapters = [
     mode: 'Build',
     battle: 'Final assault',
     objective: 'Take the Singularity Core socket and stop the strike on the hospital.',
-    situation:
-      'Each control room you take silences one of Ironbloom’s rail guns. Meanwhile, watch for the Auditor on the return line at E5.',
+    situation: 'Take B3 to silence Ironbloom’s rail gun at D1. The control room at D3 shuts down Aurelia’s gun at E4.',
     plans: {
       A: 'Keep the receiver at C1 running long enough to turn the strike on Ironbloom’s rail gun.',
       B: 'Capture both control rooms at B3 and D3 so you can disconnect the receiver at C1 for good.',
     },
     stakes:
-      'Cut power to the return line to stall the Auditor, but keep an eye on Ironbloom’s guns until the hospital is safe.',
+      'Watch for the Auditor coming from E5. If Aurelia gets the Core, cut the return line there to stop the strike.',
     sectors: [
       {
         cell: 'A1',
@@ -789,9 +784,9 @@ export const chapters = [
       'Shielded harvesters are draining the basin. Watch your fire around a leaking reservoir, because one spark in the Voltaic crystal can kill an entire pack.',
     plans: {
       A: 'Send Locust Skimmers in from the unguarded rear to burst the reservoirs one after another.',
-      B: 'Use Crushers to pen the returning harvesters against a leaking tank until the pressure backs up.',
+      B: 'Damage a reservoir, then block a loaded harvester at C1 with two Crushers. The pressure will burst the leaking tank.',
     },
-    stakes: 'Every load you steal buys the brood a little more time before the sterilizers fire.',
+    stakes: 'Destroy a loaded harvester before it unloads to drain some of the fleet’s charge.',
     sectors: [
       {
         cell: 'B5',
@@ -900,8 +895,8 @@ export const chapters = [
     situation:
       'Watch for Ironbloom crews on the loaders. If they take one, they can reverse the belt and pull the crystal right out from under your hunters.',
     plans: {
-      A: 'Send the brood through the old canal to come up underneath the gun crews.',
-      B: 'Give up a loader and grow a living bridge across the channel for a frontal assault.',
+      A: 'Send an armed ground unit through the dry canal at E1. A second pack will surface under the guns at D1.',
+      B: 'Start harvesting, then trade a loader and 30 Vitrix for a living bridge at A4. Four more hunters will join you at B3.',
     },
     stakes:
       'Even if you lose both feeds and the Titan, the brood can still break the scale before the water reaches the last nest.',
@@ -936,7 +931,7 @@ export const chapters = [
     battle: 'Split front',
     objective: 'Breach both banks and destroy the pumps.',
     situation:
-      'Send Tik to the bank that’s losing ground. Her Living District can keep the pack there alive while the other side tears into a pump.',
+      'Glassbone can freeze the crossing until you break a pump. Watch for jets of flame at D2 while the east pump is running.',
     plans: {
       A: 'Hold B2 and D2 clear for four seconds with two ground units at each breach.',
       B: 'Break a pump and spend 85 Alloy to flood the pipe with reinforcements. One survivor can open a breach at a wrecked pump.',
@@ -973,7 +968,7 @@ export const chapters = [
     mode: 'Build',
     battle: 'Encirclement',
     objective: 'Destroy both bore engines before either can escape.',
-    situation: 'Use Tik’s recall at a breach to bring the drills and their tow crews within range of your mortars.',
+    situation: 'Use Recall at B4 or D4 before you fire. Tik’s imitation keeps both drills in the market twice as long.',
     plans: {
       A: 'Open up with Spore-Mortars as soon as the first drill arrives, or wait for a chance to catch both in the blast.',
       B: 'Hunt the engines with Maw-Titans while the market stalls force them close together.',
@@ -1129,8 +1124,7 @@ export const chapters = [
       A: 'Mine the center so your Centurions can sweep the brood off the exposed roots.',
       B: 'Harvest the richer outer shelf and wait for your crews to pull back before you fire on the leaking tanks.',
     },
-    stakes:
-      'A charged spare lets you bypass a cracked cell, but you need at least one reservoir intact to hold pressure.',
+    stakes: 'Keep the power on and at least one reservoir intact through the 11-second firing cycle.',
     sectors: [
       {
         cell: 'C2',
@@ -1165,10 +1159,9 @@ export const chapters = [
       'The yard opens for boarding when the convoy stops for service. If you can’t wait that long, break the bridge motor at D4 to force a stop.',
     plans: {
       A: 'Keep an Auditor within 14 m of the open yard for four seconds to capture the shop intact.',
-      B: 'Destroy the yard and guard the lathe with armed ground troops for six seconds so an Auditor can rebuild at the wreck.',
+      B: 'Sink the workshop and guard the lathe with armed ground troops for six seconds.',
     },
-    stakes:
-      'Keep an Auditor alive until you have the workshop or the lathe. Without either, there’s no way to make the parts.',
+    stakes: 'If you lose the lathe too, send an Auditor to rebuild it at the wreck.',
     sectors: [
       {
         cell: 'B2',
@@ -1236,11 +1229,11 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Orbital duel',
-    objective: 'Locate and destroy both Thunderhead batteries on the ridge.',
+    objective: 'Launch the Starshields and destroy both Rustborn Thunderhead batteries.',
     situation:
       'The Rustborn can see the booster’s exhaust all the way to the pad. Catch it there and you’ll draw a salvo, but you can use it for a second pass.',
     plans: {
-      A: 'Catch the booster under an Aegis Projector so you can mark the whole ridge for counterfire.',
+      A: 'Catch the booster under an Aegis Projector so the Starshields can direct counterfire.',
       B: 'Drop the booster on the empty shelf and raid the exposed guns while they reload.',
     },
     stakes:
@@ -1274,11 +1267,11 @@ export const chapters = [
     enemies: ['chitin', 'ironbloom'],
     mode: 'Build',
     battle: 'Wonder race',
-    objective: 'Finish the Sovereign Spire and break the siege of Helios.',
+    objective: 'Build the Sovereign Spire and break the siege of Helios.',
     situation:
       'Ironbloom’s spotters call fire on the tallest powered structure they can see. Every stage you add to the Spire also gives Chitin another buried power line to chew through.',
     plans: {
-      A: 'Run a second line to the Spire and power up a taller mast to draw fire.',
+      A: 'Light the decoy mast at B3 to draw fire while you build the Spire behind our lines.',
       B: 'Build on the dial so you can hit the supply column with the first stage and starve the guns of ammunition.',
     },
     stakes:
@@ -1350,9 +1343,9 @@ export const chapters = [
     enemies: ['ironbloom', 'chitin'],
     mode: 'Build',
     battle: 'Final assault',
-    objective: 'Secure the Singularity Core and get the transports down before you decide the fate of the flagship.',
+    objective: 'Secure the Singularity Core, land at least one transport and decide the flagship’s fate.',
     situation:
-      'Send the transports to C2 to put reinforcements ashore. If the flagship goes down early, take the emergency clamp at the same ramp.',
+      'Send the transports to C2 for reinforcements. If you lose the flagship early, seize the emergency clamp on the ramp.',
     plans: {
       A: 'Hold the range house at A3 to bring the flagship down intact at Triad’s expense.',
       B: 'Break both couplers at E2 and release the flagship into the trench to spare the foundry.',
@@ -1464,13 +1457,12 @@ export const chapters = [
     battle: 'Industrial raid',
     objective: 'Keep the shears running long enough to melt down all three dies.',
     situation:
-      'Each die you melt puts another gun on the line against the Anvils. Mind the magnet when you switch it on, because it’ll drag our wrecks into the road too.',
+      'Each die we melt puts another gun on the line. Reverse the magnet at C2 when Ironbloom’s tanks crowd the road from B1.',
     plans: {
       A: 'Cover the tow crew with diesel tanks while they steal the bridge out from under Ironbloom.',
       B: 'Pull the column into the magnet so you can cut off the rear guard and feed it to the shears.',
     },
-    stakes:
-      'If a die goes over the side, dredge it out at the south loop. There’s a spare set of shears if we lose the first one.',
+    stakes: 'If a die falls in the river, dredge it from the shears at B3. There’s a spare set at B5.',
     sectors: [
       {
         cell: 'B5',
@@ -1502,9 +1494,9 @@ export const chapters = [
     battle: 'Naval breakout',
     objective: 'Break the cordon and sink the boarding ship before it gets away with the workshop.',
     situation:
-      'Aurelia’s hovercraft can slip under a raised span, but you’ll need the deck down to get a clear shot at the ship.',
+      'The raised span shields the boarding ship until it docks. Hold the lift motor at C3 to lower the span early.',
     plans: {
-      A: 'Strip a workshop and open it up as bait so you can hit the boarding party while the carrier is docked.',
+      A: 'Let the Garage signal draw the ship alongside. Hit it while the boarding party comes ashore.',
       B: 'Breach the intake to drain the shallows and give the guns on the bluff a shot at the stranded ship.',
     },
     stakes:
@@ -1540,10 +1532,10 @@ export const chapters = [
     battle: 'Base migration',
     objective: 'Shut down the clamp works and break the blockade to the east.',
     situation:
-      'Run the plant hot enough and the swarm will turn away from our trucks to go after the factory on the ridge.',
+      'Chitin follows the heat from our Garage. Pack it up to go cold or vent the furnace toward the ridge at E3.',
     plans: {
       A: 'Pack up early and take the long way through the sand to keep the workshop ahead of the brood.',
-      B: 'Use the plant to draw Chitin through the wall, then steal a replacement workshop on the ridge.',
+      B: 'Draw the swarm up the ridge, then send a tow crew into the factory at E3.',
     },
     stakes: 'Even if you lose the column, you can still build a tank at the oasis while the shop stands.',
     sectors: [
@@ -1583,7 +1575,7 @@ export const chapters = [
       B: 'Send Technicals up the blind side to cut the spotters’ power and fire through the gap.',
     },
     stakes:
-      'Even a wrecked cradle can be salvaged if you keep enough firepower or a working factory to finish the assault.',
+      'Hold the cradle at C4 for eight seconds or bring a Tow-Rig to pull it free in three. Even a wrecked frame will do.',
     sectors: [
       {
         cell: 'E3',
@@ -1689,7 +1681,8 @@ export const chapters = [
     mode: 'Mobile',
     battle: 'Final assault',
     objective: 'Secure the Singularity Core and tow the cradle up to the landing collar.',
-    situation: 'Start the tow at C3 and keep Aurelia’s recovery crews off the load all the way to C1.',
+    situation:
+      'Bring a Tow-Rig or War-Rig within 18 m of the cradle at C3. Attach the cable, tow it to C1 and seize the collar.',
     plans: {
       A: 'Break the moorings at A1 and B1 and bring a War-Rig to C1 to haul the foundry free.',
       B: 'Destroy the toll anchors at B2, D2 and C4 to lay the cradle across the chasm.',

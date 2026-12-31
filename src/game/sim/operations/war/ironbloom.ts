@@ -65,7 +65,7 @@ const paidInFull: OperationScript = {
     if (b.disabled('magnet')) b.save(1);
     b.targets('shears', 'magnet', 'span');
     b.show(
-      'Destroy the shears at Acid Bridgehead',
+      'Capture or destroy the shears at B5',
       b.n('melted') + '/3 dies melted · ' + hooked + ' on tow',
       b.disabled('magnet')
         ? 'Heavy armor can use the road now that the magnet is off.'
@@ -430,7 +430,9 @@ const capturedGuns: OperationScript = {
       b.targets(...eyes);
     }
     b.show(
-      'Capture or destroy all three guns and breach the wall',
+      n === 3 && b.disabled('wall')
+        ? 'Decide Venn’s fate at C2'
+        : 'Capture or destroy all three guns and breach the wall',
       n + '/3 guns · ' + (b.disabled('wall') ? 'West wall open' : 'West wall held'),
       b.flag('resolution') === 'saved'
         ? 'Venn recovered.'

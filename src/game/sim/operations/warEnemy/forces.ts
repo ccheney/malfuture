@@ -131,7 +131,8 @@ const formations: Readonly<Record<string, OrderOfBattle>> = {
   },
   G3: {
     rustborn: [
-      guard('C3', { droid: 3, rocket: 1 }),
+      guard('C3', { droid: 2, rocket: 1 }),
+      guard('C1', { droid: 2 }),
       guard('E1', { droid: 2 }),
       probe('C1', 16, 2),
       assault('D2', 46, { droid: 2, tank: 1 }),
@@ -450,17 +451,19 @@ const formations: Readonly<Record<string, OrderOfBattle>> = {
     ],
   },
   R9: {
+    // Both ground forces leave 15s for the C3 tow order. Keep their
+    // approach staggered and the air raid and reserve on the original clock.
     aurelia: [
       guard('A1', { droid: 3, tank: 2, rocket: 2 }),
-      probe('C2', 8, 2),
-      assault('B2', 21, { droid: 4, tank: 3 }),
-      flank('A2', 34, { skimmer: 3 }),
+      probe('C2', 23, 2),
+      assault('B2', 36, { droid: 4, tank: 3 }),
+      flank('A2', 49, { skimmer: 3 }),
       squad('wing', 'A1', 60, { gunship: 2, interceptor: 2 }),
-      claim('B2', 33, 2),
+      claim('B2', 48, 2),
     ],
     chitin: [
-      assault('C5', 7, { droid: 7, tank: 2 }),
-      flank('D4', 32, { droid: 4, tank: 2 }),
+      assault('C5', 22, { droid: 7, tank: 2 }),
+      flank('D4', 47, { droid: 4, tank: 2 }),
       squad('reserve', 'C5', 68, { droid: 5, rocket: 2 }),
     ],
   },

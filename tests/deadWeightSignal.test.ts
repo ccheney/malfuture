@@ -5,6 +5,8 @@ import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { warSeed, type WarFlags } from '../src/game/campaign/deadWeight/scenario.js';
 import { armed, type Battle } from '../src/game/sim/operations/war/battle.js';
+import { glassbone } from '../tools/deadWeightGlass.js';
+import { runTrial } from '../tools/deadWeightTrial.js';
 import { advance, battle, order } from './deadWeightArmiesSupport.js';
 
 function deploy(code: string, flags?: WarFlags) {
@@ -83,11 +85,47 @@ test('G3 losing the lift buyer diverts an unsold rack and leaves the destroyed t
   assert.ok(fieldReport(b.rt)?.pins.some((p) => p.label === 'Rack route' && p.cell === 'D3' && p.urgent));
   assert.equal(b.n('melted'), 0);
   assert.ok(!b.flag('done1'));
+  assert.ok(!can(b, 'bid') && b.player.credits >= 1350);
+  advance(b, 11);
+  assert.ok(can(b, 'bid') && b.sim.stats[0].harvested > 0);
+  const funds = b.player.credits;
   order(b, 'bid');
+  assert.equal(b.player.credits, funds - 1350);
   assert.equal(b.n('banked'), 1);
   assert.equal(b.flag('done0'), true);
   assert.ok(!fieldReport(b.rt)?.pins.some((p) => p.cell === 'D3' && p.urgent));
 });
+
+test('G3 the auction draws the second truck and a real armored defense into the kill zone', () => {
+  let intercepted = false;
+  const result = runTrial('G3', glassbone.G3A, {
+    observe(b) {
+      if (b.flag('bought') && b.near('lot1', 'C3', 9) && b.enemy('C3', 20).some((u) => u.type === 'tank')) {
+        intercepted = true;
+      }
+    },
+  });
+  assert.ok(intercepted && result.sim.stats[0].kills > 0);
+  assert.equal(result.n('melted'), 0);
+  assert.equal(result.flag('plan:G3'), 'A');
+  assert.ok(result.flag('done1'));
+}, 20000);
+
+test('G3 taking out the lift stops a moving convoy without paying for either rack', () => {
+  const b = deploy('G3');
+  advance(b, 48);
+  const truck = b.unit('lot0')!;
+  assert.ok(truck.moveGoal);
+  b.strike('lift');
+  advance(b, 0.2);
+  assert.ok(!truck.moveGoal);
+  advance(b, 8);
+  assert.ok(!truck.moveGoal && !b.flag('bought'));
+  const raid = runTrial('G3', glassbone.G3B);
+  assert.equal(raid.flag('plan:G3'), 'B');
+  assert.equal(raid.n('banked'), 2);
+  assert.ok(!raid.flag('bought') && raid.sim.stats[0].kills > 0);
+}, 20000);
 
 test('G6 a broken sonar alerts its own square and a hidden pack does not report its position', () => {
   for (const key of ['west', 'east']) {

@@ -249,6 +249,20 @@ test('I7 Venn needs sight of the barge, the Chitin attacker and the Aurelia infa
   }
 });
 
+test('I8 redirects the attack to Venn’s cab if the battery falls before his rescue', () => {
+  const b = battle('I8', 'standard', false, warSeed('ironbloom-08'));
+  for (const key of ['gun0', 'gun1', 'gun2', 'wall']) b.strike(key);
+  advance(b, 0.25);
+  assert.ok(!b.ended);
+  const report = fieldReport(b.rt)!;
+  assert.equal(report.task, 'Decide Venn’s fate at C2');
+  assert.ok(report.actions.some((a) => a.id === 'magazine' && a.available));
+  assert.ok(report.actions.some((a) => a.id === 'free-venn'));
+  order(b, 'magazine');
+  assert.ok(b.flag('win'));
+  assert.equal(b.flag('plan:I8'), 'B');
+});
+
 test('I8 May reports the west spotter only when her rescued mill crew takes it out', () => {
   for (const saved of [true, false, undefined]) {
     const flags = saved === undefined ? undefined : { 'dw:result:I5:shelter': saved };

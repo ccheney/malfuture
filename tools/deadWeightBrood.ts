@@ -63,16 +63,23 @@ function stomachs(pipe: boolean): Trial {
 }
 
 function scale(bridge: boolean) {
-  return hatch(180, (b, t) => {
-    if (bridge && t > 10) act(b, 'bridge');
-    if (t >= 22) capture(b, 'scale', 'C2');
-    march(
-      b,
-      t < 22 ? 'B3' : 'C2',
-      ['scale'],
-      false,
-      force(b).filter((u) => !u.isEngineer)
-    );
+  return hatch(220, (b) => {
+    const guns = force(b).filter((u) => !u.isEngineer);
+    if (bridge) {
+      if (!b.flag('bridge')) act(b, 'bridge') || act(b, 'bridge-east');
+      if (!b.flag('once:bridge:clutch')) {
+        march(b, 'A4', [], true, guns);
+        return;
+      }
+    } else if (!b.flag('mouth:canal')) {
+      march(b, 'E1', [], false, guns);
+      return;
+    } else if (b.unit('gun-right')) {
+      march(b, 'D1', ['gun-right'], true, guns);
+      return;
+    }
+    capture(b, 'scale', 'C2');
+    march(b, 'C2', ['scale'], false, guns);
   });
 }
 

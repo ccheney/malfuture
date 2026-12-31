@@ -5,6 +5,7 @@ export const WAR_DESK_EN = {
   desk: 'Command desk',
   campaign: 'Campaign',
   theater: 'Vesper',
+  fracture: 'The Fracture',
   forces: 'Factions',
   enemies: 'Opposition',
   command: 'Command',

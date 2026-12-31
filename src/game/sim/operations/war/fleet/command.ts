@@ -352,7 +352,7 @@ export const bailout: OperationScript = {
         b.seize('office');
         b.set('authority', true);
         b.save(2);
-        b.say(office, 'June has the original. Stop the false transmission.', 'static');
+        b.say(office, 'June has the flight recorder.', 'static');
       } else {
         b.mark('office', true, 'Recover order');
         if (b.visible(office)) b.fx('load', office, undefined, 16, open / 6);

@@ -1716,5 +1716,16 @@
   "war.Aurelia-used-the-Core-to-burn-out-the-hive": "アウレリアが掃討を完遂。巣窟は灰になった。",
   "war.Aurelia-kept-the-return-line-powered-long-enough-to-fire-the-Core": "アウレリアの攻撃完了。帰線は耐えた。",
   "war.Rustborn-used-the-Core-to-burn-out-the-hive": "錆裔が掃討を完遂。巣窟は灰になった。",
-  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "錆裔の攻撃完了。帰線は耐えた。"
+  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "錆裔の攻撃完了。帰線は耐えた。",
+  "war.Harvest-Vitrix-to-open-the-bidding": "ヴィトリクスを採取して競りに参加",
+  "war.Sacrifice-west-loader": "西積込機を犠牲にする",
+  "war.Sacrifice-east-loader": "東積込機を犠牲にする",
+  "war.Send-troops-to-v0-to-ambush-the-rail-guns": "{v0}に部隊を送り、レール砲を奇襲",
+  "war.Decide-Venn-s-fate-at-v0": "{v0}でヴェンの命運を決める",
+  "war.June-has-the-flight-recorder": "ジューンが飛行記録装置を確保した。",
+  "war.Saving-the-flagship-will-cost-v0-lives-at-Triad": "旗艦を救えば、三極で{v0}人が命を落とす。",
+  "war.Drop-the-flagship-into-the-trench-to-spare-Triad": "旗艦を海溝に沈めて三極を守れ。",
+  "war.Send-the-brood-aboard-the-flagship-through-the-clamps": "固定具を伝って群れを旗艦に乗り込ませろ。",
+  "war.Capture-or-destroy-the-shears-at-v0": "{v0}の切断機を奪うか破壊しろ",
+  "war.Defend-the-cradle-at-v0": "{v0}の受台を守れ。"
 }

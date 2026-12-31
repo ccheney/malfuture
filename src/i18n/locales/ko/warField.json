@@ -1716,5 +1716,16 @@
   "war.Aurelia-used-the-Core-to-burn-out-the-hive": "아우렐리아가 소탕을 마쳤다. 군체는 재가 됐다.",
   "war.Aurelia-kept-the-return-line-powered-long-enough-to-fire-the-Core": "아우렐리아가 공격을 마쳤다. 복귀 회선은 버텼다.",
   "war.Rustborn-used-the-Core-to-burn-out-the-hive": "녹핏줄이 소탕을 마쳤다. 군체는 재가 됐다.",
-  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "녹핏줄이 공격을 마쳤다. 복귀 회선은 버텼다."
+  "war.Rustborn-kept-the-return-line-powered-long-enough-to-fire-the-Core": "녹핏줄이 공격을 마쳤다. 복귀 회선은 버텼다.",
+  "war.Harvest-Vitrix-to-open-the-bidding": "비트릭스를 채취해 경매에 참여",
+  "war.Sacrifice-west-loader": "서쪽 적재기 희생",
+  "war.Sacrifice-east-loader": "동쪽 적재기 희생",
+  "war.Send-troops-to-v0-to-ambush-the-rail-guns": "{v0}에 병력을 보내 레일포 기습",
+  "war.Decide-Venn-s-fate-at-v0": "{v0}에서 벤의 운명 결정",
+  "war.June-has-the-flight-recorder": "준이 비행 기록 장치를 확보했다.",
+  "war.Saving-the-flagship-will-cost-v0-lives-at-Triad": "기함을 살리면 삼각 주조구역에서 {v0}명이 목숨을 잃는다.",
+  "war.Drop-the-flagship-into-the-trench-to-spare-Triad": "기함을 해구에 가라앉혀 삼각 주조구역을 지켜라.",
+  "war.Send-the-brood-aboard-the-flagship-through-the-clamps": "무리가 고정 장치를 타고 기함에 침투하게 하라.",
+  "war.Capture-or-destroy-the-shears-at-v0": "{v0}의 절단기를 점령하거나 파괴하라",
+  "war.Defend-the-cradle-at-v0": "{v0}의 받침대를 지켜라."
 }

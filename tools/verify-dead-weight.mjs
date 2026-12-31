@@ -275,6 +275,11 @@ async function run(base, routes) {
       assert.ok(account && account !== briefing, id + ' field result');
       const report = await cdp.eval("document.querySelector('.dwf-card.is-result .dwf-objective')?.textContent.trim()");
       assert.ok(report && report !== account, id + ' victory needs its own report');
+      assert.equal(
+        await cdp.eval("document.querySelector('.dw-result-record')?.getAttribute('aria-label')"),
+        index === 9 ? 'The Fracture' : 'Battle report',
+        id + ' finale reveal'
+      );
       if (index === 9) reports.set(faction + plan, report);
       const reward = await cdp.eval("document.querySelector('.dwf-card.is-result .legend-badge')?.textContent");
       if (index === 9 && !victories.some(([id]) => id === faction)) {

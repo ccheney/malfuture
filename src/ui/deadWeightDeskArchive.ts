@@ -85,7 +85,8 @@ export function buildWarArchive(options: WarArchiveOptions): HTMLElement {
     const claims = CAMPAIGN_COMMAND_ORDER.flatMap((id) =>
       Object.keys(warHistory(store.commands[id], 9)?.endings ?? {})
     ).length;
-    log.append(tag(word('operation') + ' 09 · ' + word('victories') + ' · ' + claims + ' / 10'));
+    const chapter = claims ? word('fracture') : word('operation') + ' 09';
+    log.append(tag(chapter + ' · ' + word('victories') + ' · ' + claims + ' / 10'));
     for (const id of CAMPAIGN_COMMAND_ORDER) {
       const final = warHistory(store.commands[id], 9);
       const row = node('article', 'dwd-record');

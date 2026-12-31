@@ -110,6 +110,26 @@ test('Bearer loses stealth and airlift privileges. The same Core drops on death 
   assert.equal(thief.relicSpeedMult, 0.65);
 });
 
+test('A9 names who pays for the landing before either order is confirmed', () => {
+  const b = play('A9');
+  secure(b);
+  b.seize('range');
+  advance(b, 0.25);
+  order(b, 'arm-a');
+  advance(b);
+  assert.match(fieldReport(b.rt)!.threat, /213 lives at Triad/);
+  assert.ok(!b.flag('transfer'));
+  order(b, 'cancel');
+  b.strike('coupler1');
+  b.strike('coupler2');
+  advance(b, 0.25);
+  order(b, 'arm-b');
+  advance(b);
+  assert.match(fieldReport(b.rt)!.threat, /flagship.*trench.*spare Triad/);
+  assert.ok(!b.flag('transfer'));
+  assert.ok(b.unit('flagship'));
+});
+
 test('Hostile firing deadlines stay visible after a rival steals the Core during a confirmed transfer', () => {
   for (const code of ['A9', 'C9']) {
     const b = play(code);
@@ -196,6 +216,21 @@ test('State, binary guest and retry keep the original, its socket, split orders 
   assert.equal(restored.getFlag('dw:transfer'), undefined);
   assert.equal(restored.getFlag('dw:win'), undefined);
   assert.equal(b.sim.relics.relics[0].socketBuildingId, yard.id);
+});
+
+test('R9 identifies the exposed cradle before hookup and flags critical damage on the map', () => {
+  const b = play('R9');
+  advance(b, 0.25);
+  const cradle = b.unit('cradle')!;
+  assert.equal(fieldReport(b.rt)!.threat, 'Defend the cradle at C3.');
+  cradle.hp = cradle.maxHp * 0.4;
+  advance(b);
+  assert.ok(fieldReport(b.rt)!.pins.some((p) => p.label === 'Booster cradle' && p.cell === 'C3' && p.urgent));
+  b.spawn(0, 'C3', ['towrig']);
+  advance(b, 0.25);
+  order(b, 'hitch');
+  advance(b);
+  assert.doesNotMatch(fieldReport(b.rt)!.threat, /Defend the cradle/);
 });
 
 test('R9 Coil calls Sunday on the first tow, even if the player releases and reattaches the cable', () => {

@@ -291,13 +291,14 @@ export class WarField {
     banner.append(refitCrest(op.commandId), service);
     const record = node('section', 'dw-result-record');
     record.tabIndex = 0;
-    record.setAttribute('aria-label', word('fieldReport'));
+    const heading = won && op.index === 9 ? word('fracture') : word('fieldReport');
+    record.setAttribute('aria-label', heading);
     const stats = node('div', 'dw-result-stats');
     stats.append(node('span', '', op.location), node('b', '', clock(elapsed)));
     record.append(
       node('h2', 'dw-result-mission', op.title),
       stats,
-      node('span', 'dw-label', word('fieldReport') + (won ? '  /  ' + word('intel') + ' ' + plan : '')),
+      node('span', 'dw-label', heading + (won ? '  /  ' + word('intel') + ' ' + plan : '')),
       node('p', 'dwf-objective', won ? report || op.objective : say(reason))
     );
     if (won) record.append(node('p', 'dwf-account', warOutcome(op, plan)));

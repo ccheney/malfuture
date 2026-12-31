@@ -66,12 +66,64 @@ test('C5 a lure brings the plated walker into the Voltaic bed and opens the work
   assert.equal(b.n('hold:eaten'), 3);
 }, 20000);
 
-test('C6 a real Grazer load can feed the bridge and the deep nest survives the assault', () => {
+test('C6 a Grazer and a loader feed a single assault clutch on the far bank', () => {
   const b = fight('C6B');
   assert.ok(b.sim.stats[0].harvested >= 30);
+  assert.equal(b.flag('bridge:feed'), 'left');
+  assert.ok(!b.building('left') && b.flag('once:bridge:clutch'));
+  assert.equal(b.flag('mouth:canal'), undefined);
   assert.equal(b.flag('plan:C6'), 'B');
   assert.equal(b.flag('result:C6:titan'), !!b.unit('titan'));
 }, 20000);
+
+test('C6 the canal brings a brood under the guns without buying the bridge', () => {
+  const b = fight('C6A');
+  assert.equal(b.flag('mouth:canal'), 'emerged');
+  assert.ok(!b.flag('bridge') && !b.unit('gun-right'));
+}, 20000);
+
+test('C6 a lost west loader never spends the east loader on a stale order', () => {
+  const b = battle('C6');
+  advance(b, 14);
+  assert.ok(fieldReport(b.rt)?.actions.some((a) => a.id === 'bridge' && a.available));
+  assert.ok(b.sim.executeNetCommand(0, 'campaign_field_order', { order: 'bridge' }));
+  const balance = b.player.credits;
+  b.strike('left');
+  advance(b);
+  assert.ok(!b.flag('bridge') && b.owns('right'));
+  assert.equal(b.player.credits, balance);
+  order(b, 'bridge-east');
+  assert.equal(b.flag('bridge:feed'), 'right');
+  assert.equal(b.player.credits, balance - 30);
+  assert.ok(!b.get('right') && b.n('tide') > 0);
+  advance(b, 10);
+  assert.ok(b.flag('once:bridge:clutch'));
+  assert.ok(!fieldReport(b.rt)?.actions.some((a) => a.id.startsWith('bridge')));
+});
+
+test('C6 a bridge from a previous save stays open without charging for the new reinforcements', () => {
+  const b = battle('C6');
+  advance(b);
+  b.set('bridge', true);
+  b.set('hold:spread', 9);
+  const starting = b.sim.stats[0].unitsBuilt;
+  advance(b, 2);
+  assert.ok(fieldReport(b.rt)?.pins.some((p) => p.label === 'Living bridge'));
+  assert.ok(b.owns('left') && b.owns('right'));
+  assert.equal(b.sim.stats[0].unitsBuilt, starting);
+  assert.equal(b.flag('once:bridge:clutch'), undefined);
+});
+
+test('C6 the canal remains viable after losing the Titan and both loaders', () => {
+  const b = battle('C6');
+  for (const key of ['left', 'right', 'titan']) b.strike(key);
+  const scout = b.units.find((u) => u.team === 0 && u.type === 'droid')!;
+  Object.assign(scout, b.at('E1'));
+  advance(b, 3);
+  assert.ok(!b.ended && b.n('tide') > 0);
+  assert.equal(b.flag('mouth:canal'), 'emerged');
+  assert.ok(!fieldReport(b.rt)?.actions.some((a) => a.id.startsWith('bridge')));
+});
 
 test('C7 Tik and the flooded pipe can sustain a split-front campaign', () => {
   const b = fight('C7B');

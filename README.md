@@ -43,7 +43,9 @@ Choose any of the five factions and fight through nine operations. Start with **
 
 Open the **Command Desk** for the objective and two possible tactics. **Deploy** gives you control immediately. Enemy transmissions, friendly calls and imitations come through the radio during combat. Reopen **Orders** for the map and field log.
 
-Each faction has its own checkpoints, refits and victory record. Replay a mission to try the other plan, then choose **Continue from replay** to take that result into the next battle. The final operations put all five armies in contention for the **Singularity Core**.
+Each faction has its own checkpoints, refits and victory record. Replay a mission to try the other plan, then choose **Continue from replay** to take that result into the next battle.
+
+Your Legend joins in mission 4. Win mission 9 to unlock that Legend for Skirmish and **The Fifth Claim**, a five-way battle at Pentad with the full Skirmish tech tree.
 
 [Field guide and campaign saves](docs/campaign/dead-weight/README.md) · [Tactics for all 45 operations](docs/campaign/dead-weight/operations.md)
 

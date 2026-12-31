@@ -87,6 +87,10 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
       const recording = story['dw.G5.outcome'].split('\n');
       assert.ok(forged && recording[1].length > forged.length, locale);
       assert.equal(recording[3], forged, locale);
+      const endings = OPERATIONS.filter((op) => op.index === 9).flatMap((op) =>
+        (['A', 'B'] as const).map((plan) => warOutcome(localOperation(op), plan))
+      );
+      assert.equal(new Set(endings).size, 10, locale + ' distinct accounts of the Fracture');
       for (const k of keys) assert.equal(deskText(k), desk['uiFront.deadWeight.' + k]);
       for (const [key, template] of Object.entries(hud)) {
         // Use different values to catch repeated or misnumbered parameters.
