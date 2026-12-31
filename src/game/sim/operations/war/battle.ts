@@ -1,5 +1,5 @@
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../../../visibilityHelpers.js';
-import type { FieldLine } from '../../../campaign/deadWeight/lines.js';
+import { LINES, type FieldLine } from '../../../campaign/deadWeight/lines.js';
 import { recordDispatch } from '../../../campaign/deadWeight/dispatchLog.js';
 import type { WarVisual, WarVisualKind } from '../../../campaign/deadWeight/visuals.js';
 import type { Plan, WarOperation } from '../../../campaign/deadWeight/book.js';
@@ -148,6 +148,16 @@ export class Battle {
     const { x, z } = this.at(p);
     const tile = this.sim.map.worldToTile(x, z);
     this.sim.reconZones.push({ team, x, z, tx: tile.tx, tz: tile.tz, radiusTiles, life: seconds, maxLife: seconds });
+  }
+  radioSent(key: keyof typeof LINES) {
+    return this.flag('once:radio:' + key);
+  }
+  /** Keep the combat report and its sound effect independent of radio.
+   * The once flag travels with the checkpoint, even when the log rolls over. */
+  radio(key: keyof typeof LINES, cell?: Cell) {
+    const line = LINES[key];
+    if (this.ended || !this.once('radio:' + key)) return;
+    recordDispatch(this.rt, { at: this.now, cell, message: line.text, voice: line.id });
   }
   say(p: Place, report: string | FieldLine, effect?: string) {
     const pt = this.at(p);

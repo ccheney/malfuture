@@ -42,7 +42,8 @@ function tap(sim: Field, x: number, z: number): number | undefined {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
         const tx = x + dx,
           tz = z + dz;
-        if (!c.canTileGrowCrystal(tx, tz, path.buildingGrid, path.propGrid, true)) continue;
+        // Match the crystal simulation's obstruction grid so its first update doesn't sever the seam.
+        if (!c.canTileGrowCrystal(tx, tz, path.buildingGrid, sim.crystalObstructGrid ?? path.propGrid, true)) continue;
         const k = tz * sim.map.size + tx;
         if (c.amount[k] === 0) {
           c.amount[k] = 9;

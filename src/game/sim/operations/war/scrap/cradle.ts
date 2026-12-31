@@ -97,6 +97,7 @@ export const shootTheCatch: OperationScript = {
         b.set('trace', true);
         saveLocation(b, 'trace', west);
         b.say('C1', 'Dome turning west. Fire the high gun.', 'rail');
+        b.radio('R6', 'C1');
         b.save(1);
       }
       const waits = b.clock('salvo', 0);

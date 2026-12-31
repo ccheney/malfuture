@@ -117,15 +117,18 @@ test('G7 aborting or losing the mast discards partial transmissions, including a
   for (const key of ['rig1', 'rig2', 'original', 'copy']) b.strike(key);
   for (const u of b.enemy(b.get('mast')!, 22)) b.strike(u);
   advance(b, 0.15);
+  assert.equal(b.radioSent('G7'), undefined);
   order(b, 'uncut');
   advance(b, 0.5);
   assert.ok(b.n('hold:send') > 0);
+  assert.ok(b.radioSent('G7'));
   order(b, 'abort');
   assert.equal(b.n('hold:send'), 0);
   advance(b);
   order(b, 'forgery');
   advance(b, 0.2);
   assert.ok(b.n('hold:send') > 0 && b.n('hold:send') < 0.5);
+  assert.equal(readFieldLog(b.rt).filter((e) => e.voice === 'dw-command-G7').length, 1);
   b.strike('mast');
   advance(b);
   assert.equal(b.flag('channel'), '');

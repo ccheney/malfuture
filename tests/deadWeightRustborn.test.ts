@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { SIM_DT } from '../src/game/config.js';
 import type { SimUnitState } from '../src/game/simulation.js';
@@ -8,7 +9,7 @@ import { Battle, distance, type Cell } from '../src/game/sim/operations/war/batt
 import { friendly, works } from '../src/game/sim/operations/war/scrap/equipment.js';
 import { trailer } from '../src/game/sim/operations/war/scrap/workshop.js';
 import { scrap } from '../src/game/sim/operations/war/scrap/index.js';
-import { warHeat } from '../src/game/sim/operations/warEnemy/index.js';
+import { stepWarEnemies, warHeat } from '../src/game/sim/operations/warEnemy/index.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { workshopSelection } from '../src/ui/warWorkshopSelection.js';
 import { advance, battle, order, runTrial } from '../tools/deadWeightTrial.js';
@@ -33,6 +34,11 @@ function send(b: Battle, type: string, cell: Cell, index = 0) {
 }
 function can(b: Battle, order: string) {
   return !!fieldReport(b.rt)?.actions.some((a) => a.id === order && a.available);
+}
+function calls(b: Battle) {
+  return readFieldLog(b.rt)
+    .filter((entry) => entry.voice)
+    .map((entry) => [entry.voice, entry.cell]);
 }
 function victory(b: Battle, plan: 'A' | 'B') {
   assert.equal(b.flag('lost'), undefined);
@@ -69,6 +75,7 @@ test('R1. Bait fixes the impact before the Technical moves. A truck can block th
   tick(a, 4);
   tick(a);
   assert.ok(a.flag('baited'));
+  assert.deepEqual(calls(a), [['dw-command-R1', 'D3']]);
   const aim = a.n('paint:x');
   send(a, 'scout', 'B3');
   assert.notEqual(aim, scout.x);
@@ -134,8 +141,10 @@ test('R2. The triple hook adds risk and yield. A snapped cable drops the load. C
   assert.ok(sim.scrapFields.reduce((total, p) => total + p.amount, 0) >= before + 458);
   const rig = friendly(restored, 'towrig')[0],
     plant = restored.building('smelter')!;
+  assert.deepEqual(calls(restored), []);
   Object.assign(rig, { x: plant.x, z: plant.z });
   tick(restored);
+  assert.deepEqual(calls(restored), [['dw-command-R2', undefined]]);
   assert.equal(restored.n('load'), 0);
   assert.equal(restored.n('smelted'), 0);
   assert.ok(restored.player.rawScrap >= 458);
@@ -185,9 +194,11 @@ test('R3. A melted die arms the shears. Dredging remains viable after losing the
   b.strike('shears');
   const guns = works(b, 'turret').length;
   send(b, 'tank', 'B5');
+  assert.deepEqual(calls(b), []);
   for (const index of [0, 1, 2]) {
     b.strike('die' + index);
     tick(b);
+    assert.deepEqual(calls(b), [['dw-command-R3', undefined]]);
     assert.ok(can(b, 'pour-' + index));
     order(b, 'pour-' + index);
     tick(b, 12);
@@ -222,6 +233,7 @@ test('R4. A deployed workshop draws the carrier. A shore-party theft needs physi
   b.seize('garage', 1);
   tick(b);
   assert.ok(b.flag('stolen'));
+  assert.deepEqual(calls(b), [['dw-command-R4', undefined]]);
   assert.equal(b.flag('tethered'), undefined);
   assert.equal(b.flag('clock:escape'), undefined);
   const carrier = b.unit('ship')!;
@@ -251,6 +263,32 @@ test('R4. Blowing the intake removes its power before production resumes even wi
   const restored = battle('R4');
   assert.ok(restored.sim.restoreState(JSON.parse(JSON.stringify(b.sim.serializeState()))));
   assert.equal(restored.sim.teams[intake.team].powerProduced, enemy.powerProduced);
+});
+
+test('R5. Sunday calls the diversion once, only after the pack following the heater is spotted.', () => {
+  const b = start('R5');
+  order(b, 'broadcast-heat');
+  const observe = (dt = 0.5) => {
+    stepWarEnemies(b.sim, b.op, dt);
+    tick(b);
+    return calls(b);
+  };
+  const fog = b.sim.teamFogs[0];
+  const pack = b.units.filter((u) => u.team === 1);
+  fog.grid.fill(0);
+  assert.deepEqual(observe(23), []); // First pack has received its orders.
+  fog.grid.fill(2);
+  for (const unit of pack) unit.concealed = true;
+  assert.deepEqual(observe(), []);
+  const spotPack = () => {
+    fog.grid.fill(2);
+    pack[0].exposedTimer = 2;
+    assert.deepEqual(observe(), [['dw-command-R5', 'E3']]);
+    assert.equal(b.flag('heat:target'), 'E3');
+  };
+  spotPack();
+  advance(b, 7); // Outlast the log's six-second duplicate filter.
+  spotPack();
 });
 
 test('R5. Cold trailers retain an actual production job. Heat can instead draw a hostile pack to a battery-powered replacement shop.', () => {
@@ -371,6 +409,7 @@ test('R6. A direct barrage is swallowed. Splitting the battery opens both layers
   assert.equal(port.hp, initial);
   tick(b, 7);
   order(b, 'split');
+  assert.deepEqual(calls(b), [['dw-command-R6', 'C1']]);
   assert.equal(port.shieldHp, 0);
   assert.ok(can(b, 'salvo'));
   order(b, 'salvo');
@@ -389,6 +428,27 @@ test('R6. A direct barrage is swallowed. Splitting the battery opens both layers
   alternate.seize('cradle');
   tick(alternate);
   victory(alternate, 'B');
+});
+
+test('R7. The theft call waits for the tow and never tracks the fleeing truck through fog.', () => {
+  const b = start('R7');
+  const lock = b.building('case')!;
+  const thief = b.enemy('E2', 30).find((u) => !u.flying)!;
+  Object.assign(thief, { x: lock.x, z: lock.z });
+  tick(b, 9);
+  assert.equal(b.n('hold:seize'), 0);
+  for (const u of b.troops(lock, 19)) Object.assign(u, b.at('C3'));
+  tick(b, 8);
+  assert.deepEqual(calls(b), []);
+  tick(b, 1);
+  const runner = b.unit('runner')!;
+  assert.equal(runner.team, thief.team);
+  assert.deepEqual(calls(b), [['dw-command-R7', 'A5']]);
+  b.sim.teamFogs[0].grid.fill(0);
+  Object.assign(runner, b.at('B2'));
+  tick(b);
+  assert.ok(!fieldReport(b.rt)!.pins.some((pin) => pin.cell === 'B2'));
+  assert.deepEqual(calls(b), [['dw-command-R7', 'A5']]);
 });
 
 test('R7. The wing survives the opening crosswind and can reach C1 with a single flight order.', () => {
@@ -457,9 +517,11 @@ test('R8. Main-axle repair can survive a War-Rig loss. A real tractor picks up t
   assert.ok(ram);
   assert.equal(ram.type, 'leviathan');
   assert.ok(!ram.weapon);
+  assert.deepEqual(calls(b), []);
   b.strike(ram);
   tick(b);
   assert.ok(b.flag('loose'));
+  assert.deepEqual(calls(b), [['dw-command-R8', undefined]]);
   const tractor = send(b, 'towrig', 'C3');
   tick(b, 5);
   assert.equal(b.unit('ram')!.id, tractor.id);
@@ -467,6 +529,12 @@ test('R8. Main-axle repair can survive a War-Rig loss. A real tractor picks up t
   assert.ok(restored.sim.restoreState(JSON.parse(JSON.stringify(b.sim.serializeState()))));
   const hauler = restored.unit('ram')!;
   assert.equal(hauler.id, tractor.id);
+  advance(b, 7);
+  b.strike('ram');
+  tick(b);
+  assert.ok(b.flag('loose'));
+  assert.deepEqual(calls(b), [['dw-command-R8', undefined]]);
+  assert.deepEqual(calls(restored), calls(b));
   const door = restored.building('door')!;
   Object.assign(hauler, { x: door.x - 7, z: door.z });
   tick(restored);

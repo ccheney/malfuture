@@ -219,6 +219,21 @@ for (const divert of [true, false]) {
   });
 }
 
+test('A7 June warns of a salvo aimed at the Spire, and stays quiet if the decoy takes the shot', () => {
+  for (const decoy of [true, false]) {
+    const b = deploy('A7');
+    order(b, 'raise-dial');
+    b.buildings.find((a) => a.type === 'wonder' && a.team === 0)!.buildProgress = 1;
+    b.sim.recalculateEconomy();
+    tick(b);
+    if (decoy) order(b, 'light-mast');
+    assert.ok(!b.radioSent('A7'));
+    b.reset('rain', 8);
+    tick(b);
+    assert.equal(!!b.radioSent('A7'), !decoy);
+  }
+});
+
 test('A7. Spire sections spend resources. Power loss pauses the charge. A first-stage beam can starve the battery.', () => {
   for (const direct of [true, false]) {
     const b = deploy('A7');

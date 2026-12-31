@@ -16,7 +16,7 @@ function call(b: Battle, side: Side): void {
   if (b.flag('lure') || b.flag('alarm') || !b.owns(side.key)) return;
   if (!b.action('call-' + side.key, 'Recall at ' + side.cell, side.cell)) return;
   b.set('lure', side.key);
-  b.say(side.cell, LINES.echo);
+  b.say(side.cell, LINES.C8);
   b.scan('C2', 18, 17);
   b.scan(side.cell, 25);
   orderWarGroup(b.sim, 2, side.cell, 'attack');

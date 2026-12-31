@@ -28,6 +28,7 @@ function rangeShot(b: Battle) {
   } else {
     b.blast(victim, 8, 219);
     b.strike(victim);
+    if (aim === 'pier') b.radio('A1');
     if (aim === 'ramp') {
       const guard = b.spawn(1, 'B4', ['droid', 'rocket']);
       b.send(
@@ -183,6 +184,7 @@ export const brownout: OperationScript = {
     const victim = b.building(lane);
     const siphon = b.clock('draw', 21);
     if (truck && victim && victim.team === 0) {
+      if (b.visible(truck) || siphon <= 0) b.radio('A2');
       if (b.visible(truck)) b.fx('jam', truck, victim, 8, 1 - siphon / 21);
       if (siphon <= 0) {
         if (!guard) power(b, victim, true);

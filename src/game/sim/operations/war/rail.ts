@@ -197,6 +197,7 @@ function battery(b: Battle, key: string, victim: string | undefined) {
     left = b.clock('wind:' + key, 9);
   if (unit) b.fx('strike', gun, unit, 10, 1 - left / 9);
   if (left <= 0 || !unit) {
+    if (unit && key === 'westGun' && target === 'twin' && !b.flag('sent:car')) b.radio('G4');
     if (unit) b.strike(unit, 1550);
     b.cue('rail');
     b.set('shot:' + key, '');

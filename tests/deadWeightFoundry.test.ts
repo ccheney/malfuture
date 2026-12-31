@@ -8,6 +8,12 @@ import { warSeed } from '../src/game/campaign/deadWeight/scenario.js';
 import { resolveUnitDef } from '../src/game/config.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 
+function radioCalls(b: ReturnType<typeof battle>) {
+  return readFieldLog(b.sim.campaignRuntime!)
+    .filter((entry) => entry.voice)
+    .map((entry) => [entry.cell, entry.voice]);
+}
+
 test('Punch In leaves a quiet range after the demonstration. The first kill breaks the lock and forces a second attack.', () => {
   const b = battle('I1');
   advance(b, 6);
@@ -24,6 +30,23 @@ test('Punch In leaves a quiet range after the demonstration. The first kill brea
   assert.equal(b.cell(b.unit('rear')!), 'E4');
   assert.ok(b.n('clock:lock') < 48);
   assert.equal(b.flag('win'), undefined);
+  assert.deepEqual(radioCalls(b), [['C4', 'dw-command-I1-rockets']]);
+});
+
+test('I1 Venn warns when the beam switches to the bunker before either crawler falls', () => {
+  const b = battle('I1');
+  advance(b, 4);
+  b.strike('lead', 50);
+  advance(b, 0.25);
+  assert.ok(b.flag('engaged'));
+  assert.deepEqual(radioCalls(b), []);
+  advance(b, 0.5);
+  b.strike('lead');
+  advance(b);
+  assert.deepEqual(radioCalls(b), [
+    ['B4', 'dw-command-I1-bunker'],
+    ['C4', 'dw-command-I1-rockets'],
+  ]);
 });
 
 test('The bunker must survive the last volley. Two simultaneous kills count even if the last Striker dies.', () => {
@@ -141,28 +164,114 @@ test('Hot Metal warns of both stolen hulls, tracks visible thieves and honors a 
   assert.equal(tanks(), before + 1);
 });
 
-test('three disconnected scales relay the same call once and preserve their bearings across a reload', () => {
-  const b = battle('I2');
-  advance(b);
-  assert.ok(!b.flag('air'));
-  b.set('pours', 1);
-  advance(b, 5.5);
-  assert.equal(b.flag('air'), 'dw-echo');
+test('Tack reports the first tow when it hooks a tank, once across a reload and a second tow', () => {
+  const b = battle('I2', 'standard', false, warSeed('ironbloom-02'), undefined, true);
+  construct(b);
+  advance(b, 2);
+  construct(b, ['power', 'power']);
+  assert.deepEqual(radioCalls(b), []);
+  advance(b, 23);
+  assert.ok(b.flag('hook:west') && !b.flag('hook:east'));
   const reloaded = battle('I2');
   assert.ok(reloaded.sim.restoreState(JSON.parse(JSON.stringify(b.sim.serializeState()))));
-  const calls = (live: typeof b) =>
-    readFieldLog(live.sim.campaignRuntime!)
-      .filter((x) => x.voice)
-      .map((x) => [x.cell, x.voice]);
   for (const sample of [b, reloaded]) {
-    advance(sample, 17);
-    assert.deepEqual(calls(sample), [
-      ['B3', 'dw-recall'],
-      ['D3', 'dw-echo'],
-      ['C4', 'dw-recall'],
-      ['C4', 'dw-dead-line'],
-    ]);
-    assert.ok(sample.sim.campaignRuntime!.getFlag('dw:result:I2:call'));
+    advance(sample, 5);
+    assert.ok(sample.flag('hook:east'));
+    assert.deepEqual(radioCalls(sample), [['B3', 'dw-command-I2']]);
+  }
+});
+
+test('I3 Tack waits for a magnet pulse that actually catches armor', () => {
+  const b = battle('I3', 'standard', false, warSeed('ironbloom-03'));
+  const tank = force(b).find((u) => u.type === 'tank')!;
+  const magnet = b.building('magnet')!;
+  advance(b, 10.75);
+  assert.deepEqual(radioCalls(b), []);
+  Object.assign(tank, { x: magnet.x + 18, z: magnet.z });
+  advance(b, 0.6);
+  assert.deepEqual(radioCalls(b), [['C3', 'dw-command-I3']]);
+});
+
+test('I6 Tack only reports a visible, wounded Titan when a working belt restores its shell', () => {
+  const b = battle('I6', 'standard', false, warSeed('ironbloom-06'));
+  const titan = b.unit('titan')!;
+  b.scan(titan, 2);
+  advance(b, 1.5);
+  assert.ok(b.visible(titan) && titan.hp === titan.maxHp && titan.overshield);
+  assert.deepEqual(radioCalls(b), []);
+
+  b.strike('titan', 500);
+  advance(b, 3);
+  assert.ok(!b.visible(titan) && titan.hp < titan.maxHp && titan.overshield);
+  assert.deepEqual(radioCalls(b), []);
+
+  b.scan(titan, 16);
+  for (const belt of ['left', 'right']) b.building(belt)!.poweredOff = true;
+  advance(b, 4);
+  assert.ok(b.visible(titan));
+  assert.equal(titan.overshield ?? 0, 0);
+  assert.deepEqual(radioCalls(b), []);
+  b.building('left')!.poweredOff = false;
+  advance(b, 3);
+  assert.ok(titan.overshield);
+  assert.deepEqual(radioCalls(b), [[undefined, 'dw-command-I6']]);
+  advance(b, 6.5);
+  assert.deepEqual(radioCalls(b), [[undefined, 'dw-command-I6']]);
+});
+
+test('I7 Venn needs sight of the barge, the Chitin attacker and the Aurelia infantry it targets', () => {
+  for (const scenario of ['hidden barge', 'hidden attacker', 'hidden infantry', 'tank target']) {
+    const b = battle('I7', 'standard', false, warSeed('ironbloom-07'));
+    const barge = b.unit('barge')!;
+    const attacker = b.units.find((u) => u.team === 2 && u.type === 'rocket')!;
+    const infantry = b.units.find((u) => u.team === 1 && u.type === 'rocket')!;
+    const target = scenario === 'tank target' ? b.units.find((u) => u.team === 1 && u.type === 'tank')! : infantry;
+    // Keep the two combatants in weapons range but outside each other's small recon circles.
+    Object.assign(infantry, { x: attacker.x + 12, z: attacker.z });
+    if (target !== infantry) Object.assign(target, { x: infantry.x, z: infantry.z + 4 });
+    if (scenario !== 'hidden barge') b.scan(barge);
+    if (scenario !== 'hidden attacker') b.scan(attacker, 8, 2);
+    if (scenario !== 'hidden infantry') b.scan(infantry, 8, 2);
+    advance(b, 0.2);
+    b.sim.issueAttack([attacker.id], target.id);
+    advance(b, 0.2);
+    assert.equal(attacker.attackTargetId, target.id);
+    assert.equal(b.visible(barge), scenario !== 'hidden barge');
+    assert.equal(b.visible(attacker), scenario !== 'hidden attacker');
+    assert.equal(b.visible(target), scenario !== 'hidden infantry');
+    assert.deepEqual(radioCalls(b), [], scenario);
+
+    b.scan(barge);
+    b.scan(attacker);
+    if (target !== infantry) b.sim.issueAttack([attacker.id], infantry.id);
+    advance(b, 0.2);
+    assert.deepEqual(radioCalls(b), [[undefined, 'dw-command-I7']], scenario);
+  }
+});
+
+test('I8 May reports the west spotter only when her rescued mill crew takes it out', () => {
+  for (const saved of [true, false, undefined]) {
+    const flags = saved === undefined ? undefined : { 'dw:result:I5:shelter': saved };
+    const b = battle('I8', 'standard', false, warSeed('ironbloom-08'), flags);
+    advance(b, 0.25);
+    assert.equal(!!b.unit('eye0'), !saved);
+    assert.deepEqual(radioCalls(b), saved ? [['B3', 'dw-command-I8-west']] : []);
+  }
+  const late = battle('I8', 'standard', false, warSeed('ironbloom-08'), { 'dw:result:I5:shelter': true });
+  late.strike('eye0');
+  advance(late);
+  assert.deepEqual(radioCalls(late), []);
+});
+
+test('I9 Venn checks in with the reserve battery only if he survived the cab', () => {
+  for (const saved of [true, false, undefined]) {
+    const flags = saved === undefined ? undefined : { 'dw:result:I8:venn': saved };
+    const b = battle('I9', 'standard', false, warSeed('ironbloom-09'), flags);
+    advance(b, 0.25);
+    const guns = b.units.filter((u) => u.team === 0 && u.type === 'siege' && b.cell(u) === 'B1');
+    assert.equal(guns.length, saved ? 4 : 2);
+    assert.equal(!!b.get('breach'), saved !== false);
+    assert.deepEqual(radioCalls(b), saved ? [['B1', 'dw-command-I9']] : []);
   }
 });
 

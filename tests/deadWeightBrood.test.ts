@@ -91,7 +91,7 @@ test('C8 waiting for two spotted engines makes one market salvo hit both', () =>
   assert.equal(b.flag('plan:C8'), 'A');
   assert.deepEqual(
     readFieldLog(b.rt)
-      .filter((e) => e.voice === 'dw-echo')
+      .filter((e) => e.voice === 'dw-command-C8')
       .map((e) => e.cell),
     ['D4']
   );

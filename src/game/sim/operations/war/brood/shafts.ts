@@ -144,6 +144,7 @@ function feedPump(b: Battle, key: string, cell: Cell, bend: Cell): void {
     const gathered = takeOre(b, cell, 13, 72);
     if (!gathered) return;
     b.set('load:' + key, gathered);
+    if (trap && b.visible(tow)) b.radio('C2');
     b.set('route:' + key, 0);
     b.set('loadX:' + key, tow.x);
     b.set('loadZ:' + key, tow.z);
@@ -152,6 +153,7 @@ function feedPump(b: Battle, key: string, cell: Cell, bend: Cell): void {
   b.set('loadX:' + key, tow.x);
   b.set('loadZ:' + key, tow.z);
   if (b.visible(tow)) {
+    if (trap) b.radio('C2');
     b.fx('tow', tow, undefined, 5, 1, !!trap);
     b.mark(key, true, trap ? 'Seeded tow' : 'Crystal tow');
   }
@@ -321,7 +323,10 @@ export const brake: OperationScript = {
         grow(b, tank, 9, CRYSTAL_VOLTAIC);
         if (b.visible(tank)) b.say(tank, 'Voltaic spill under the brake tank.', 'load');
       }
-      if (tank.hp < tank.maxHp && b.visible(tank)) b.fx('warning', tank, undefined, 10, 1, true);
+      if (tank.hp < tank.maxHp && b.visible(tank)) {
+        b.fx('warning', tank, undefined, 10, 1, true);
+        b.radio('C3');
+      }
     }
     if (blocked && waiting && !b.flag('backflow')) {
       const weak = reservoirs.find((key) => {

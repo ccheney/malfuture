@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { advance, battle, order } from './deadWeightArmiesSupport.js';
 import { fieldReport, warMarkers } from '../src/game/campaign/deadWeight/fieldOrders.js';
+import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { OPERATIONS } from '../src/game/campaign/deadWeight/book.js';
 import { warSeed } from '../src/game/campaign/deadWeight/scenario.js';
 import {
@@ -197,6 +198,20 @@ test('State, binary guest and retry keep the original, its socket, split orders 
   assert.equal(b.sim.relics.relics[0].socketBuildingId, yard.id);
 });
 
+test('R9 Coil calls Sunday on the first tow, even if the player releases and reattaches the cable', () => {
+  const b = play('R9');
+  b.spawn(0, 'C3', ['towrig']);
+  advance(b, 0.2);
+  assert.ok(!b.radioSent('R9'));
+  order(b, 'hitch');
+  assert.ok(b.radioSent('R9'));
+  advance(b);
+  order(b, 'throw');
+  advance(b);
+  order(b, 'hitch');
+  assert.equal(readFieldLog(b.rt).filter((e) => e.voice === 'dw-command-R9').length, 1);
+});
+
 test('taking the deep conduit seals active breaches and rules out fresh ones behind the convoy', () => {
   const b = play('R9');
   b.strike('yard');
@@ -233,11 +248,18 @@ test('C9 lets a hostile battery shatter the clamp shield, then ranges the fixed 
   advance(b, 9);
   assert.ok(b.building('clamps')!.shieldHp);
   assert.equal(b.flag('batteryTarget'), 'D2');
+  assert.ok(!b.radioSent('C9'));
   assert.ok(fieldReport(b.rt)?.pins.some((p) => p.cell === 'D2' && p.urgent));
   advance(b, 13);
   assert.ok(!b.get('shield'));
   assert.equal(b.building('clamps')!.shieldHp, 0);
   assert.equal(b.flag('batteryTarget'), 'C3');
+  assert.deepEqual(
+    readFieldLog(b.rt)
+      .filter((e) => e.voice === 'dw-command-C9')
+      .map((e) => e.cell),
+    ['C3']
+  );
   assert.ok(fieldReport(b.rt)?.pins.some((p) => p.cell === 'C3' && p.label.startsWith('Salvo')));
   order(b, 'blind-west');
   advance(b);
@@ -257,6 +279,7 @@ test('C9 can spend the west healing ground to save the enemy pylon. EMP still op
   assert.ok(!aliveBed(b, 'B3', 11));
   advance(b, 17);
   assert.equal(b.owns('shield', 1), true);
+  assert.ok(!b.radioSent('C9'));
   assert.ok(!fieldReport(b.rt)?.threat.includes('West guns'));
   const pylon = b.building('shield')!;
   const clamps = b.building('clamps')!;

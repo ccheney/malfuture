@@ -50,6 +50,7 @@ async function run(base, routes) {
   try {
     const { cdp } = tab;
     const failures = [];
+    const endings = new Map();
     cdp.ws.addEventListener('message', ({ data }) => {
       const { method, params } = JSON.parse(data);
       // The recovery test intentionally leaves a running match in this
@@ -124,6 +125,8 @@ async function run(base, routes) {
       const id = faction + '-0' + index;
       const equip = [2, 5, 8].includes(index);
       await ready(`[data-war-deploy="${id}"]`);
+      const context = await cdp.eval("document.querySelector('.dwd-context')?.textContent.trim()");
+      assert.ok(context, id + ' desk');
       if (equip) {
         if (!shared && plan === 'A') {
           await click('#btn-campaign-visit');
@@ -141,6 +144,11 @@ async function run(base, routes) {
       }
       await click('#btn-campaign-primary');
       await ready('.chud-btn-deploy');
+      const briefing = await cdp.eval("document.querySelector('.dwf-brief .dwf-account')?.textContent.trim()");
+      assert.ok(briefing, id + ' field briefing');
+      const guest = await cdp.eval("!!document.querySelector('.dwf-legend')?.textContent.trim()");
+      if (index === 1) assert.ok(await cdp.eval("document.querySelector('.dwf-context')?.textContent.trim()"));
+      else assert.equal(briefing, context, id + ' desk and field disagree');
       await assertFieldOnly();
       await click('.chud-btn-deploy');
       await ready('.dwf-rail');
@@ -158,6 +166,8 @@ async function run(base, routes) {
         assert.ok((await cdp.eval(sim + '.tick')) >= checkpoint, 'Cold load returned to deployment');
         const lostAt = await cdp.eval(`playFoundryRecovery(${sim}, true)`);
         await watchImpact(lostAt);
+        await ready('.dwf-card.is-result .dwf-deploy');
+        assert.ok(await cdp.eval("!document.querySelector('.dwf-card.is-result .dwf-account')"), 'Revealed ending on defeat');
         await click('.dwf-card.is-result .dwf-deploy');
         await ready('.dwf-rail');
         const retry = await cdp.eval(sim + '.tick');
@@ -168,6 +178,7 @@ async function run(base, routes) {
       if (offscreen) await cdp.eval('window.__MALFUTURE__.jumpCamera(50, 50)');
       const outcome = await cdp.eval(`playDeployedMission(${sim}, '${id}', '${plan}')`);
       assert.equal(outcome.command, code + index + plan);
+      assert.equal(outcome.guest, guest, id + ' briefing must identify the deployed Legend');
       assert.ok(outcome.saves > 0);
       if (equip) assert.equal(outcome.home, plan);
       if (code === 'I' && [1, 2, 7].includes(index)) await watchImpact(outcome.tick);
@@ -186,6 +197,13 @@ async function run(base, routes) {
       }
       await ready('.dwf-card.is-result .dwf-deploy');
       assert.equal(await cdp.eval(sim + '.tick'), outcome.tick, id + ' advanced past its winning shot');
+      const account = await cdp.eval("document.querySelector('.dwf-card.is-result .dwf-account')?.textContent.trim()");
+      assert.ok(account && account !== briefing, id + ' field result');
+      const reward = await cdp.eval("document.querySelector('.dwf-card.is-result .legend-badge')?.textContent");
+      if (index === 9 && !victories.some(([id]) => id === faction)) {
+        assert.match(reward, /Legend unlocked for Skirmish/);
+      } else assert.ok(!reward, id + ' duplicate or premature Legend unlock');
+      if (index === 9) endings.set(faction + plan, account);
       await assertFieldOnly();
       if (recovery) {
         await enterDesk(faction, true);
@@ -223,12 +241,20 @@ async function run(base, routes) {
     for (const [faction, plan] of victories) {
       const result = `[data-war-outcome="${faction}-09-${plan}"]`;
       assert.ok(await cdp.eval(`document.querySelector('${result}')?.textContent.includes('${plan} · ')`));
+      assert.equal(await cdp.eval(`document.querySelector('${result} .dwd-account')?.textContent.trim()`), endings.get(faction + plan));
+      if (shared) assert.notEqual(endings.get(faction + 'A'), endings.get(faction + 'B'));
     }
     await pressKey(cdp, 'Escape', 'Escape', 27);
     if (!shared) {
       await click('#btn-war-pentad');
       await click('#btn-war-pentad-start');
       await waitFor(cdp, `! ${sim}?.campaignRuntime && ${sim}?.teams.length === 5`, 20000, 'The Fifth Claim');
+      const reward = await cdp.eval(`(() => {
+        const s = ${sim};
+        const hero = s.legends.get(0);
+        return hero && [hero.faction, hero.style, s.legends.unit(hero.id)?.team];
+      })()`);
+      assert.deepEqual(reward, [firstFaction, routes[0][1] === 'A' ? 'first' : 'second', 0], 'Starting Legend');
     }
     assert.deepEqual(failures, []);
     if (shared) console.log('Five commands on one profile, ten final victories after reload passed');

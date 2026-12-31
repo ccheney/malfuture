@@ -12,147 +12,170 @@ function call(id: string, faction: CampaignCommandId, speaker: string, text: str
   return { id, faction, speaker, text };
 }
 
+// Keep fresh IDs for the new recordings. Saved dispatches from the previous
+// campaign must never resolve to a different performance.
 export const LINES = {
-  recall: call('dw-recall', 'ironbloom', 'Foreman', 'All crews, return to the lift.'),
-  echo: call('dw-echo', 'chitin', 'Tik', 'All crews, return to the lift.'),
-  deadLine: call(
-    'dw-dead-line',
+  I1Arrival: call(
+    'dw-command-I1-arrival',
+    'ironbloom',
+    'Captain Venn',
+    'Commander, this is Captain Venn. Two targeting crawlers in the yard.'
+  ),
+  I1Bunker: call(
+    'dw-command-I1-bunker',
+    'ironbloom',
+    'Venn',
+    'They’re marking the bunker! I’ve still got people in there!'
+  ),
+  I1Rockets: call(
+    'dw-command-I1-rockets',
+    'ironbloom',
+    'Sergeant Tack',
+    'One crawler down. Both rocket teams are clear.'
+  ),
+  I2: call(
+    'dw-command-I2',
     'ironbloom',
     'Tack',
-    'That’s the foreman from Twin Seep. Three weigh stations, same voice. We cut those wires when we buried him.'
+    'They’ve hooked one of our tanks! Hit that tow rig before it gets to the garage.'
   ),
-  saved: call(
-    'dw-radio-I8-saved',
+  I3: call('dw-command-I3', 'ironbloom', 'Tack', 'Driver, put it in reverse. That magnet’s dragging you in!'),
+  I4: call('dw-command-I4', 'ironbloom', 'Venn', 'Check the track under each car. The loaded one bends the rail.'),
+  I5: call(
+    'dw-command-I5',
     'ironbloom',
-    'Tack',
-    'The mill crew got under the cab, Marshal. They’ve killed the spotters.'
+    'May, mill forewoman',
+    'Command, this is May at the mill. My crew’s in the shelter under that bridge.'
   ),
-} as const;
-
-// Only orders that identify a target, a hazard or a tactical option are
-// carried into deployment. They never gate orders or repeat on a checkpoint.
-export const deploymentCalls: Readonly<Partial<Record<string, FieldLine>>> = {
-  I1: call('dw-dishes', 'ironbloom', 'Venn', 'Marshal. Shoot the ones with the dishes.'),
-  I4: call('dw-commit-I4', 'ironbloom', 'Venn', 'Look at the rail, Tack. The one that sags. Bring that car to me.'),
-  G4: call('dw-open-G4', 'glassbone', 'Prism Tactician', 'There’s a gun on each bank. How long between shots?'),
-  C2: call('dw-commit-C2', 'chitin', 'Tik', 'Let one load go. We can put an entire clutch inside it.'),
+  I6: call('dw-command-I6', 'ironbloom', 'Tack', 'Watch that hole we put in its side. It’s closing up. Cut the belts!'),
+  I7: call(
+    'dw-command-I7',
+    'ironbloom',
+    'Venn',
+    'The swarm’s all over their infantry. We’ve got a clear shot at the barge.'
+  ),
+  I8Cab: call(
+    'dw-command-I8-cab',
+    'ironbloom',
+    'Venn',
+    'Command, Venn here. I’m pinned down in the cab. Don’t wait for me.'
+  ),
+  I8West: call('dw-command-I8-west', 'ironbloom', 'May', 'Captain, it’s May. We took out the west spotter. Sit tight.'),
+  I9: call('dw-command-I9', 'ironbloom', 'Venn', 'Venn to Command. My guns are in position. Give me a target.'),
+  G1: call(
+    'dw-command-G1',
+    'glassbone',
+    'Lieutenant Pell',
+    'That scout’s headed for the switch. Kill him or we lose the stairs.'
+  ),
+  G2: call(
+    'dw-command-G2',
+    'glassbone',
+    'Pell',
+    'One turret down. I’m pulling the guards off the ward to cover the gap.'
+  ),
+  G3: call('dw-command-G3', 'glassbone', 'Pell', 'Payment went through. They just spent it on a tank.'),
+  G4: call('dw-command-G4', 'glassbone', 'Pell', 'West gun took the bait. You’ve got time to move the black car.'),
+  G5: call(
+    'dw-command-G5',
+    'glassbone',
+    'Pell',
+    'The reel’s in the wreckage. Their cleanup team’s coming in with torches.'
+  ),
+  G6: call(
+    'dw-command-G6',
+    'glassbone',
+    'Pell',
+    'The swarm’s on their pier. Now would be a good time to cut the signal.'
+  ),
+  G7: call('dw-command-G7', 'glassbone', 'Pell', 'I’m on the air. Keep them off the mast for fourteen seconds.'),
+  G8: call('dw-command-G8', 'glassbone', 'Pell', 'The mirror’s gone. Get to the drain. I’ll talk you out from there.'),
+  G9: call(
+    'dw-command-G9',
+    'glassbone',
+    'Index duty officer',
+    'We’ve got a lock on the Ironbloom rail gun. Ready to fire on your order.'
+  ),
+  C1: call(
+    'dw-command-C1',
+    'ironbloom',
+    'Ironbloom foreman',
+    'Mine rescue, this is Twin Seep. We’ve got six men trapped below the lift.'
+  ),
+  C2: call('dw-command-C2', 'chitin', 'Tik', 'Leave that truck. It’s carrying our eggs.'),
+  C3: call('dw-command-C3', 'aurelia', 'Aurelia pilot', 'Hold fire! One spark and that whole tank goes up!'),
   C4: call(
-    'dw-commit-C4',
+    'dw-command-C4',
+    'glassbone',
+    'Glassbone guard',
+    'Shut the fan off! They’re coming through the vents behind us!'
+  ),
+  C5: call('dw-command-C5', 'rustborn', 'Rustborn driver', 'Got the gun. Somebody get down to the ford and cover me!'),
+  C6: call(
+    'dw-command-C6',
+    'ironbloom',
+    'Ironbloom spotter',
+    'Shift fire to the channel! They’re crossing on each other’s backs!'
+  ),
+  C7: call('dw-command-C7', 'chitin', 'Long Mother', 'Send the young through the pipe. I’ll breed more here.'),
+  C8: call(
+    'dw-command-C8',
     'chitin',
-    'Long Mother',
-    'Turn the fan. Let the new brood open its eyes inside their walls.'
+    'Tik, using the foreman’s voice',
+    'Rescue, I can hear your drill! Keep coming. We’re right under you!'
   ),
-  A3: call('dw-commit-A3', 'aurelia', 'Orris', 'Charge the brakes. Burn the basin while you can still see the roots.'),
-  R4: call('dw-open-R4', 'rustborn', 'Coil', 'Her boarding hooks can’t catch a folded shop.'),
-  R6: call('dw-open-R6', 'rustborn', 'Sunday', 'They can see our guns from orbit.'),
-};
-
-export const FIELD_LINES: readonly FieldLine[] = [
-  ...Object.values(LINES),
-  ...Object.values(deploymentCalls).filter((line): line is FieldLine => !!line),
-  call(
-    'dw-radio-I1',
-    'ironbloom',
-    'Tack',
-    'I can get her out, Marshal. I need the jack from that thing you just killed.'
-  ),
-  call('dw-radio-I3', 'ironbloom', 'Forty-Seven', 'Stop firing. Read me the numbers off those bodies.'),
-  call('dw-radio-I5', 'ironbloom', 'Venn', 'It’s a shift shelter, Marshal. I know whose shift. Drop the deck.'),
-  call('dw-radio-I6', 'ironbloom', 'Tack', 'The loader’s empty. What’s making it that heavy is underneath it.'),
-  call('dw-radio-I8', 'ironbloom', 'Tack', 'Same shot as the mill, Marshal?'),
-  call(
-    'dw-radio-G1',
-    'glassbone',
-    'Prism Tactician',
-    'I have six thousand witnesses. Every one of them is me. Every one says I did it.'
-  ),
-  call('dw-radio-G2', 'glassbone', 'Pell', 'My father’s on that shelf. He gets cold when you turn it off.'),
-  call(
-    'dw-radio-G3',
-    'rustborn',
-    'Auctioneer',
-    'Lot twelve can surrender in your name in fourteen districts. Thirteen. We’ve lost the west.'
-  ),
-  call(
-    'dw-radio-G4',
-    'glassbone',
-    'Pell',
-    'Hear the wheel skip? Play it again. A wheel can’t skip the same way twice.'
-  ),
-  call(
-    'dw-radio-G5',
-    'glassbone',
-    'The Index',
-    'You signed the release when we put your mother back together. Read it.'
-  ),
-  call(
-    'dw-radio-G6',
-    'glassbone',
-    'Pell',
-    'Something enormous just went past the ward window. We’re on the eighth floor.'
-  ),
-  call('dw-radio-G7', 'glassbone', 'Prism Tactician', 'Give me an open channel. Leave the guns in the background.'),
-  call(
-    'dw-radio-C1',
-    'ironbloom',
-    'Foreman, last live call',
-    'All crews, return to the lift. Leave the drill running. I can hear somebody in there.'
-  ),
-  call('dw-radio-C2', 'chitin', 'Tik', 'When I make the sound of thirst, they bring the water to me.'),
-  call(
-    'dw-radio-C3',
+  C9: call('dw-command-C9', 'ironbloom', 'Ironbloom spotter', 'West battery, shift to Charlie Three. Fire for effect!'),
+  A1: call(
+    'dw-command-A1',
     'aurelia',
-    'Directorate pilot',
-    'Control, that red line you said was a crack just took a corner.'
+    'Lieutenant June',
+    'Berth Six to Command. We’ve got men in the water. Where’s our covering fire?'
   ),
-  call('dw-radio-C4', 'chitin', 'Long Mother', 'They keep their dead in the wind. Bite where it comes out.'),
-  call('dw-radio-C5', 'chitin', 'Tik', 'It has a second skin that stops the sky. I want that one.'),
-  call('dw-radio-C6', 'ironbloom', 'Ironbloom spotter', 'Stop ranging on the big one. The bridge is alive.'),
-  call('dw-radio-C7', 'chitin', 'Long Mother', 'I have lost the taste of my left hand. Grow me another in the pipe.'),
-  call('dw-radio-C8', 'chitin', 'Tik, as the foreman', 'Send another lift.'),
-  call(
-    'dw-radio-A2',
+  A2: call(
+    'dw-command-A2',
     'aurelia',
-    'Orris',
-    'Turn off the pools, Lieutenant. We’ve been piping that sound into the nurseries for thirty years.'
+    'Admiral Orris',
+    'Run the guns or run the factory. I need one collector for the tugs.'
   ),
-  call(
-    'dw-radio-A5',
-    'aurelia',
-    'Orris',
-    'One car may pass without power. I’ll make the arrangements with the passengers.'
-  ),
-  call(
-    'dw-radio-R1',
-    'rustborn',
-    'Coil',
-    'Never buy a gun that big. Let the owner bring it round and show you how it works.'
-  ),
-  call('dw-radio-R4', 'rustborn', 'Sunday', 'You can have the stove when I’m finished with breakfast. Stand back.'),
-  call(
-    'dw-radio-R5',
-    'rustborn',
-    'Coil',
-    'Customer at the back door, Sunday. What’s the biggest thing we can afford to leave on?'
-  ),
-  call(
-    'dw-radio-R7',
+  A3: call('dw-command-A3', 'aurelia', 'June', 'Roots are clear of the rock. Burn crews, you’re up.'),
+  A4: call('dw-command-A4', 'aurelia', 'Orris', 'Marines, take the shop. I need the machinists alive.'),
+  A5: call('dw-command-A5', 'aurelia', 'June', 'Shields are down. Glassbone’s crossing behind the train.'),
+  A6: call('dw-command-A6', 'aurelia', 'June', 'They went for the decoy. I’ve got both batteries on the scope.'),
+  A7: call('dw-command-A7', 'aurelia', 'June', 'Incoming! Get everyone clear of the Spire!'),
+  A8: call('dw-command-A8', 'aurelia', 'June', 'They’ve put the recorder on the shunter. Stop that train!'),
+  A9: call('dw-command-A9', 'aurelia', 'June', 'Couplers open. I’m holding her on the brake, Commander. Your call.'),
+  R1: call('dw-command-R1', 'rustborn', 'Coil', 'Keep him looking at you. Give me a clean shot at that back axle.'),
+  R2: call(
+    'dw-command-R2',
     'rustborn',
     'Sunday',
-    'That old road on your survey. Where’d you say we were living when you sold it?'
+    'Save me enough plate for the kitchen. I’m carrying the kids from the last truck.'
   ),
-  call('dw-radio-R8', 'rustborn', 'Coil', 'Sunday, I can get another axle. I can’t get another you.'),
-  call('dw-radio-R2', 'rustborn', 'Sunday', 'That was a school bus. I still have the little bowls.'),
-  call('dw-radio-I9', 'ironbloom', 'May', 'You take the shot. I’ll be here when you need a door again.'),
-  call(
-    'dw-radio-G9',
-    'glassbone',
-    'The Index',
-    'Before you cut us off, there’s a man here who wants to speak to his son.'
+  R3: call('dw-command-R3', 'rustborn', 'Coil', 'Leave it. The dredge can get it from the south bank.'),
+  R4: call('dw-command-R4', 'rustborn', 'Sunday', 'They’ve got the shop. Coil, I’m still in it!'),
+  R5: call('dw-command-R5', 'rustborn', 'Sunday', 'They’ve turned. Kill the headlights and bring the trucks through.'),
+  R6: call('dw-command-R6', 'rustborn', 'Coil', 'Now, high gun! Put one through the pad.'),
+  R7: call(
+    'dw-command-R7',
+    'rustborn',
+    'Sunday',
+    'They’re taking the cradle! Shoot the truck. We need the frame in one piece.'
   ),
-  call('dw-radio-A9', 'aurelia', 'Orris', 'Director, the people on this bridge can hear you selecting targets.'),
-  call('dw-radio-C9', 'chitin', 'Long Mother', 'Little hunter. Tell me how far up the warmth goes.'),
-];
+  R8: call('dw-command-R8', 'rustborn', 'Coil', 'The ram’s still good. Get a tractor in here!'),
+  R9: call('dw-command-R9', 'rustborn', 'Coil', 'Cable’s tight. Sunday, hold those buses back till I give the word.'),
+} as const;
+
+// Initial contact is only played for a fresh deployment. Other transmissions
+// are attached to their battlefield events and survive checkpoint restores.
+export const deploymentCalls: Readonly<Partial<Record<string, FieldLine>>> = {
+  I1: LINES.I1Arrival,
+  I4: LINES.I4,
+  I5: LINES.I5,
+  I8: LINES.I8Cab,
+  C1: LINES.C1,
+};
+
+export const FIELD_LINES: readonly FieldLine[] = Object.values(LINES);
 const byId = new Map(FIELD_LINES.map((line) => [line.id, line]));
 export function fieldLine(id: string) {
   return byId.get(id);

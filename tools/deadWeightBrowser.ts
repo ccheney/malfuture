@@ -1,6 +1,7 @@
 // Compiled in memory by verify-dead-weight.mjs for its disposable Chrome
 // profile. The shipped app contains no test pilot or victory shortcut.
 import { operationFor, type Plan } from '../src/game/campaign/deadWeight/book.js';
+import { legendAppearance } from '../src/game/campaign/runtime/legendAppearances.js';
 import { SIM_DT } from '../src/game/config.js';
 import type { Field } from '../src/game/sim/operations/types.js';
 import { Battle } from '../src/game/sim/operations/war/battle.js';
@@ -21,7 +22,18 @@ function playDeployedMission(sim: Field, id: string, plan: Plan) {
   if (!b.flag('win') || b.flag('plan:' + op.code) !== plan) {
     throw new Error(id + ' ' + plan + ' at tick ' + sim.tick + ' · ' + (b.flag('reason') || b.flag('report')));
   }
-  return { tick: sim.tick, saves: b.rt.getState().checkpoints.length, command: op.code + plan, home: b.flag('home') };
+  const arrival = b.rt.getFlag('legend:arrival');
+  const expected = legendAppearance(op.commandId, id);
+  if (expected ? typeof arrival !== 'number' || arrival > SIM_DT : arrival !== undefined) {
+    throw new Error(id + ' unexpected Legend arrival at ' + arrival);
+  }
+  return {
+    tick: sim.tick,
+    saves: b.rt.getState().checkpoints.length,
+    command: op.code + plan,
+    home: b.flag('home'),
+    guest: typeof arrival === 'number',
+  };
 }
 
 // Stop on the first crawler's death, then come back through a cold page
@@ -45,7 +57,7 @@ function playFoundryRecovery(sim: Field, retreat: boolean) {
     }
     sim.step(SIM_DT);
   }
-  if (!retreat || !b.flag('lost') || !String(b.flag('reason')).includes('1 of 2 range crawlers fell'))
+  if (!retreat || !b.flag('lost') || !String(b.flag('reason')).includes('1 of 2 targeting crawlers'))
     throw new Error('Expected the surviving crawler to land the ship, got ' + b.flag('reason'));
   return sim.tick;
 }

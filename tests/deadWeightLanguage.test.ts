@@ -6,7 +6,15 @@ import { COMMANDS, OPERATIONS } from '../src/game/campaign/deadWeight/book.js';
 import { FIELD_LINES, fieldLine } from '../src/game/campaign/deadWeight/lines.js';
 import { WAR_VISITS } from '../src/game/campaign/deadWeight/preparations.js';
 import { warMapSpec, warHomeMapSpec } from '../src/game/map/campaign/warMap.js';
-import { localLine, localOperation, warResult } from '../src/i18n/deadWeight.js';
+import {
+  localLine,
+  localOperation,
+  warBriefing,
+  warCast,
+  warOutcome,
+  warResult,
+  warTheater,
+} from '../src/i18n/deadWeight.js';
 import { setActiveCatalog } from '../src/i18n/format.js';
 import { SUPPORTED_LOCALES } from '../src/i18n/types.js';
 import { reportTerm, reportText } from '../src/i18n/warReports.js';
@@ -21,7 +29,8 @@ const hud = catalog('en', 'warField');
 const resultKeys = { C6: 'titan', A1: 'pier', R5: 'garage', A8: 'engines' };
 
 test('the live campaign refers to the same object on every surface and has no archived route targets', () => {
-  const retired = /\b(?:bells?|belle|passenger vote|missing note|last district|friendly relay)\b/i;
+  const retired =
+    /\b(?:bells?|belle|passenger vote|missing note|last district|friendly relay|marshal|ones with the dishes|all crews, return to the lift)\b/i;
   for (const op of OPERATIONS) {
     const map = warMapSpec(op);
     assert.doesNotMatch(JSON.stringify(map).replaceAll(/[-_]/g, ' '), retired, op.code);
@@ -68,6 +77,12 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
         assert.ok(Object.values(local).every((text) => typeof text === 'string' && text.trim().length > 0));
       }
       setActiveCatalog(locale, { ...story, ...desk, ...reports, ...results }, {});
+      assert.equal(warTheater().split('\n').length, 3, locale);
+      // The same quoted order is intercepted in G1 and recovered in G5 in every language.
+      const forged = story['dw.G1.brief'].split('\n')[1];
+      const recording = story['dw.G5.outcome'].split('\n');
+      assert.ok(forged && recording[1].length > forged.length, locale);
+      assert.equal(recording[3], forged, locale);
       for (const k of keys) assert.equal(deskText(k), desk['uiFront.deadWeight.' + k]);
       for (const [key, template] of Object.entries(hud)) {
         // Use different values to catch repeated or misnumbered parameters.
@@ -88,7 +103,13 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
       for (const op of OPERATIONS) {
         const copy = localOperation(op);
         assert.equal(copy.title, story['dw.' + op.code + '.title']);
+        assert.ok(warCast(copy.commandId).trim() && warBriefing(copy).trim(), locale + ' ' + op.code);
+        const distinct = op.index === 9 || ['I5', 'I8', 'G7'].includes(op.code);
+        assert.equal(warOutcome(copy, 'A') !== warOutcome(copy, 'B'), distinct, op.code);
         for (const path of ['A', 'B'] as const) {
+          const account = story['dw.' + op.code + '.outcome' + (distinct ? path : '')];
+          assert.ok(account, op.code + path);
+          assert.equal(warOutcome(copy, path), account);
           const line = warResult(copy, path, {});
           assert.ok(line, op.code + path);
           assert.equal(line, results['dw.report.' + op.code + path], op.code);
@@ -109,7 +130,7 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
 
 interface AudioManifest {
   music: { command: keyof typeof COMMANDS; title: string; durationMs: number }[];
-  audio: { key: string; take: string; durationMs: number; prompt: string }[];
+  audio: { key: string; take: string; durationMs: number; prompt: string; voice_id?: string; actor?: string }[];
 }
 test('the packaged score, field effects and every spoken caption agree with the recording ledger', () => {
   const manifest: AudioManifest = JSON.parse(readFileSync('docs/campaign/dead-weight/audio.json', 'utf8'));
@@ -127,13 +148,26 @@ test('the packaged score, field effects and every spoken caption agree with the 
     assert.equal(m.title, COMMANDS[m.command].title);
     verify(m.command, m.durationMs);
   }
-  for (const { key, prompt, take, durationMs } of manifest.audio) {
+  for (const { key, prompt, take, durationMs, actor } of manifest.audio) {
     assert.ok(take && prompt);
     verify(key, durationMs);
     if (key.startsWith('dw-')) {
       assert.equal(canonical['dw.cue.' + key], prompt, key);
       assert.equal(fieldLine(key)?.text, prompt, key);
+      assert.equal(fieldLine(key)?.speaker, actor, key);
     }
+  }
+  const cast = (id: string) => manifest.audio.find((a) => a.key === 'dw-command-' + id)?.voice_id;
+  assert.ok(cast('C1'));
+  assert.equal(cast('C1'), cast('C8'));
+  assert.notEqual(cast('C2'), cast('C8'));
+  assert.equal(FIELD_LINES.length, 48);
+  for (const op of OPERATIONS) {
+    assert.ok(!op.enemies.includes(op.commandId), op.code);
+    assert.ok(
+      FIELD_LINES.some((line) => line.id.split('-')[2] === op.code),
+      op.code
+    );
   }
   assert.equal(manifest.audio.filter((a) => a.key.startsWith('dw-')).length, FIELD_LINES.length);
   assert.equal(paths.size, FIELD_LINES.length + 11 + 5);

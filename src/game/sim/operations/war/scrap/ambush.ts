@@ -39,6 +39,7 @@ function volley(b: Battle) {
   if (!target) return;
   if (decoy) {
     b.set('baited', true);
+    b.radio('R1', 'D3');
     if (b.once('line')) b.say('D3', 'Barrel on the Technical. Rear axle in the open.', 'tow');
   }
   b.set('paint', true);

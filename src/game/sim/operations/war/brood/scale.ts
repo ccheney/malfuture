@@ -55,7 +55,8 @@ function channel(b: Battle): void {
     ) {
       b.player.credits -= 30;
       b.set('bridge', true);
-      b.say('A4', 'The mud has a spine.', 'burrow');
+      b.say('A4', 'Bridge growing', 'burrow');
+      b.radio('C6', 'A4');
       b.save(2);
     }
   }

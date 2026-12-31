@@ -164,7 +164,7 @@ const live = await runInLocalAudioPage(async function verifyMixer() {
   const realFetch = window.fetch;
   try {
     engine.setLocalFaction('chitin');
-    await play('dw-radio-C1', 'ironbloom');
+    await play('dw-command-C1', 'ironbloom');
     check(
       near(engine.voiceGain.gain.value, 0.46 * 1.18) && near(engine.master.gain.value, 0.63),
       'Unexpected voice or master level'
@@ -186,41 +186,41 @@ const live = await runInLocalAudioPage(async function verifyMixer() {
     await off();
     engine.setMuted(false);
     audio.sync();
-    await play('dw-radio-C3', 'aurelia');
+    await play('dw-command-C3', 'aurelia');
     voiceDisabled = true;
     engine.setVoicesDisabled(voiceDisabled);
     audio.sync();
     await off();
-    audio.onCue(fieldLine('dw-radio-C6'));
+    audio.onCue(fieldLine('dw-command-C6'));
     check(!audio.speaking() && routed.length === 2, 'Muted voice triggered playback');
     voiceDisabled = false;
     engine.setVoicesDisabled(voiceDisabled);
     audio.sync();
-    await play('dw-radio-C6', 'ironbloom');
+    await play('dw-command-C6', 'ironbloom');
     audio.onStop();
     await off();
     engine.setLocalFaction('glassbone');
-    await play('dw-radio-G3', 'rustborn');
+    await play('dw-command-C5', 'rustborn');
     audio.onStop();
     await off();
     engine.setLocalFaction('ironbloom');
-    await play('dw-echo', 'chitin');
+    await play('dw-command-C8', 'chitin');
     audio.onStop();
     await off();
     engine.setLocalFaction('rustborn');
-    await play('dw-radio-G7', 'glassbone');
+    await play('dw-command-C4', 'glassbone');
     audio.onStop();
     await off();
     let pending = Promise.withResolvers(),
       signal;
     window.fetch = async (url, init) => {
-      if (String(url).includes('/campaign/dead-weight/dw-dishes.')) {
+      if (String(url).includes('/campaign/dead-weight/dw-command-I1-arrival.')) {
         signal = init.signal;
         await pending.promise;
       }
       return realFetch(url, init);
     };
-    audio.onCue(fieldLine('dw-dishes'));
+    audio.onCue(fieldLine('dw-command-I1-arrival'));
     await sleep(450);
     check(!!signal && !audio.speaking(), 'Pending request should not duck music');
     pending.resolve();
@@ -228,7 +228,7 @@ const live = await runInLocalAudioPage(async function verifyMixer() {
     audio.onStop();
     await off();
     pending = Promise.withResolvers();
-    audio.onCue(fieldLine('dw-dishes'));
+    audio.onCue(fieldLine('dw-command-I1-arrival'));
     await sleep(300);
     audio.endTransmission();
     check(signal.aborted, 'Expired transmission was not aborted');

@@ -1,4 +1,5 @@
 import { readFieldLog } from '../game/campaign/deadWeight/dispatchLog.js';
+import type { Memento } from '../game/legendRoster.js';
 import { reportText } from '../i18n/warReports.js';
 import type { CampaignSessionController, CampaignSessionHost, CampaignLiveSimHandle } from './campaignSession.js';
 import type { CampaignLaunchRequest } from './frontCampaign.js';
@@ -10,7 +11,7 @@ import { warSeed, departure, warScenario, type WarFlags } from '../game/campaign
 import { warCarryover } from '../game/campaign/deadWeight/records.js';
 import { buildWarHomeScenario } from '../game/campaign/deadWeight/home.js';
 import { fieldReport } from '../game/campaign/deadWeight/fieldOrders.js';
-import { deploymentCalls, fieldLine, type FieldLine } from '../game/campaign/deadWeight/lines.js';
+import { deploymentCalls, fieldLine, LINES, type FieldLine } from '../game/campaign/deadWeight/lines.js';
 import { mapCampaignDifficultyToAi } from '../game/campaign/finale/pentadSkirmish.js';
 import { loadCampaignMap } from '../game/map/campaign/loader.js';
 import { warHomeMapSpec, loadWarMap } from '../game/map/campaign/warMap.js';
@@ -65,7 +66,9 @@ export function createWarSession(host: WarHost): WarSession {
   let paused = false,
     playing = false,
     generation = 0;
-  let ending: { playback: MissionAftermath; won: boolean; flags: WarFlags; plan: Plan; seconds: number } | undefined;
+  let ending:
+    | { playback: MissionAftermath; won: boolean; flags: WarFlags; plan: Plan; seconds: number; reward?: Memento }
+    | undefined;
   let volumes = host.getAudioSettings?.() ?? {};
   let subtitles = host.isSoundCaptionsEnabled?.() ?? false;
   let lastReport = '',
@@ -77,7 +80,7 @@ export function createWarSession(host: WarHost): WarSession {
     lastLog = '',
     heardThrough = -1,
     airEnd = 0;
-  // Radio follows playback time. At high simulation speeds the next relay
+  // Radio follows playback time. At high simulation speeds a new report
   // can arrive while a previous voice is still on the air.
   const pending: { line: FieldLine; cell?: SurveyGridCoord }[] = [];
   const output = () => (volumes.muted ? 0 : (volumes.master ?? 1));
@@ -126,14 +129,16 @@ export function createWarSession(host: WarHost): WarSession {
     const engine = sim?.campaignRuntime;
     return !engine
       ? []
-      : readFieldLog(engine).map((item) => {
-          const line = item.voice && fieldLine(item.voice);
-          if (line) {
-            const cue = localLine(line);
-            return { ...item, message: cue.speaker + ' · ' + cue.text };
-          }
-          return { ...item, message: reportText(item.message) };
-        });
+      : readFieldLog(engine)
+          .filter((item) => !item.voice || fieldLine(item.voice))
+          .map((item) => {
+            const line = item.voice && fieldLine(item.voice);
+            if (line) {
+              const cue = localLine(line);
+              return { ...item, message: cue.speaker + ' · ' + cue.text };
+            }
+            return { ...item, message: reportText(item.message) };
+          });
   }
   function teardown() {
     ++generation;
@@ -324,13 +329,13 @@ export function createWarSession(host: WarHost): WarSession {
     const plan: Plan = flags['dw:plan:' + op.code] === 'B' ? 'B' : 'A';
     const seconds = sim.time ?? 0;
     ending = { playback: new MissionAftermath(sim, flags['dw:cue']), won, flags, plan, seconds };
-    if (won) progress.victory(op, request, plan, flags, seconds);
+    if (won) ending.reward = progress.victory(op, request, plan, flags, seconds);
   }
   function revealResult() {
     if (!ending || !op || !sim) return;
     host.setPaused(true);
     audio.onStop();
-    const { won, flags, plan, seconds } = ending;
+    const { won, flags, plan, seconds, reward } = ending;
     const token = generation;
     // The result includes the actual save status, even when the store fell back
     // to this session. A return to the desk invalidates the pending result.
@@ -343,7 +348,8 @@ export function createWarSession(host: WarHost): WarSession {
         seconds,
         progress.canRetry,
         !progress.temporary,
-        won ? warResult(op, plan, flags) : ''
+        won ? warResult(op, plan, flags) : '',
+        reward
       );
     });
   }
@@ -391,8 +397,14 @@ export function createWarSession(host: WarHost): WarSession {
     if (call && wall >= airEnd && !audio.speaking()) {
       call = '';
       audio.endTransmission();
-      const next = pending.shift();
-      if (next) transmit(next.line, next.cell);
+      while (pending.length) {
+        const next = pending.shift()!;
+        // A fast attack can resolve these warnings during the opening call.
+        if (next.line === LINES.I1Bunker && rt.getFlag('dw:retreat')) continue;
+        if (next.line === LINES.I8West && rt.getFlag('dw:resolution')) continue;
+        transmit(next.line, next.cell);
+        break;
+      }
     }
     if (!sim.gameOver) playCue(rt.getFlag('dw:cue'));
     const checkpoint = Number(rt.getFlag('dw:saved'));

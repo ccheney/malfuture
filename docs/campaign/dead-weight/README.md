@@ -8,6 +8,10 @@ To play from a checkout, run `bun install` and `bun run dev`, then open the loca
 
 ## Pick an opening
 
+Aurelia’s troopship lands at Sunken Harbor. Nine hundred kilometers inland, the impact hits Ironbloom’s foundry. The fleet used the Singularity Core at Pentad to move the shock. Each command faces a different part of the same war.
+
+Ironbloom fights to keep the foundry standing. Glassbone hunts down the enemy who copied your voice to clear the landing. Chitin feeds on the crystal exposed underground and hunts all four surface armies. Admiral Orris gives you command of Aurelia’s landing forces. As Rustborn, you have six buses to get out of the fleet’s sights.
+
 | Command | A tactic to try |
 | --- | --- |
 | Ironbloom Syndicate | Block a targeting beam with armor while your other guns flank the escorts. |
@@ -30,7 +34,7 @@ To play from a checkout, run `bun install` and `bun run dev`, then open the loca
 
 ## How to read a battle
 
-A transmission uses the faction filter of the unit sending it. In **Hot Metal**, listen for the difference between the foreman and the Chitin imitation. Both say the same words. The caption identifies the speaker and the station even when voices are muted.
+In **Hot Metal**, Sergeant Tack calls for help when an enemy rig hooks a tank. If you keep the rigs away, you’ll never hear that call. Every transmission uses the sender’s faction filter. As Chitin, listen to the Ironbloom foreman in the mine, then to Tik impersonating a trapped crew when you use Recall in the eighth operation. Captions identify the speaker even with voices muted.
 
 - **A and B** describe tactics. The battlefield records what actually happened. Saving the press, reversing a loader and keeping a decoy alive can all change later fights.
 - **Space** pauses combat with the default bindings. A field action marked **Queued for resume** takes effect on the next simulation step. You can still move the camera and give unit orders. Closing **Orders** preserves a tactical pause.
@@ -47,7 +51,7 @@ A transmission uses the faction filter of the unit sending it. In **Hot Metal**,
 
 Each command saves separately. After operations 1, 4 and 7 you can visit home, choose equipment at the desk or skip. Each refit belongs to the next operation. A replay cannot replace your first victory. **Continue from replay** carries that alternate result forward. Open **Service record** to review operation times, victories and district choices.
 
-Either final victory earns the command’s Legend and a memento. **The Fifth Claim** opens a separate five-army skirmish. Its outcome leaves the campaign record alone.
+Either final victory earns the command’s Legend and a memento. Open **The Fifth Claim** at the desk to fight the other four factions in a separate five-army skirmish. Each army fights for itself. The full skirmish tech tree is available through normal construction and research. The result leaves the campaign record alone.
 
 Returning from an older campaign preserves chapter access, difficulty and earned Legends. Checkpoints from retired missions stay in the old record. Start at the beginning or choose an unlocked chapter with standard forces. If storage is unavailable or a newer save needs protection, the desk warns when progress can only be held for this session.
 
@@ -55,4 +59,4 @@ Returning from an older campaign preserves chapter access, difficulty and earned
 
 - [The forty-five battles](operations.md) lists both plans for each operation.
 - [Implementation and verification](verification.md) covers the simulation, saves, playback and tests.
-- [Recording ledger](audio.json) lists the five scores, eleven effects and 44 radio calls. The English recordings have captions in English, German, Spanish, Japanese, Korean, Russian, Ukrainian and Simplified Chinese.
+- [Recording ledger](audio.json) lists the five scores, eleven effects and 48 radio calls. The English recordings have captions in English, German, Spanish, Japanese, Korean, Russian, Ukrainian and Simplified Chinese.

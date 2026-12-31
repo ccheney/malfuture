@@ -45,6 +45,7 @@ function raid(b: Battle, tower: SimBuildingState | undefined, stage: number) {
   if (!target) return;
   const left = b.clock('rain', 34);
   if (left <= 8) {
+    if (target === tower && left >= 4) b.radio('A7', b.cell(target));
     b.fx('strike', battery, target, 11, 1 - left / 8, left < 0.46);
     b.pin(b.cell(target), 'Salvo ' + seconds(left), 'primary', true, target);
   }
@@ -304,6 +305,7 @@ function escape(b: Battle) {
       true
     );
     b.say('C5', 'Flight recorder aboard the shunter. Beat the thieves to the rails.', 'rail');
+    b.radio('A8', 'C5');
   }
   const car = b.unit('shunter');
   if (car) {

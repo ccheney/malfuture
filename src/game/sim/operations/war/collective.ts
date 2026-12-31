@@ -23,6 +23,7 @@ const theVoice: OperationScript = {
     if (!b.units.some((u) => u.team === 0 && armed(u)))
       return b.fail('The last skimmer is burning. ' + dead + ' of 2 guns silenced.');
     const calling = runner && !dark && !b.disabled('long') && !b.flag('call');
+    if (calling && b.now > 13 && b.visible(runner)) b.radio('G1');
     if (calling && b.now > 13 && b.travel('spotter', ['D3', 'E3']) && b.once('call')) {
       b.set('call', true);
       b.say('E3', 'Runner reached the switching yard. Stair marked for fire.', 'volley');
@@ -105,6 +106,7 @@ const surgery: OperationScript = {
     if (down === 2) return b.win(b.flag('mined') ? 'A' : 'B');
     if (down) b.save(1);
     for (const [k, c, amp] of rootFeeds) {
+      if (!b.owns('amp-' + k)) b.radio('G2', amp);
       if (b.disabled(k)) continue;
       const feed = b.get(k)!;
       const organic = aliveBed(b, feed, 10);
@@ -176,6 +178,7 @@ const auction: OperationScript = {
       b.strike('lot0');
       b.spawn(1, 'C3', ['tank']);
       b.say('C3', 'Voice rack purchased. Enemy tank at C3.', 'tow');
+      b.radio('G3', 'C3');
       orderWarGroup(b.sim, 1, 'C3', 'defend');
     }
     // The sale moves if the lift buyer goes silent. A successful raid at

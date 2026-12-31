@@ -163,6 +163,7 @@ export class WarProgress {
   }
   victory(op: WarOperation, req: CampaignLaunchRequest, plan: Plan, flags: WarFlags, seconds: number) {
     if (!this.store) return;
+    const prior = this.store.commands[op.commandId].legendMemento;
     const won = recordWarVictory(this.store, {
       missionId: op.id,
       commandId: op.commandId,
@@ -175,6 +176,7 @@ export class WarProgress {
     });
     this.commit(won.store);
     this.stop?.();
+    if (op.index === 9 && !prior) return won.store.commands[op.commandId].legendMemento;
   }
   close() {
     this.stop?.();

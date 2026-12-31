@@ -41,7 +41,10 @@ function openingClash(b: Battle) {
   if (b.flag('batteryTarget') !== cell) {
     b.set('batteryTarget', cell);
     b.reset('heavy', ranging ? 16 : 13);
-    if (!ranging) b.say('C3', 'West guns shifting to the socket.', 'rail');
+    if (!ranging) {
+      b.say('C3', 'West guns shifting to the socket.', 'rail');
+      b.radio('C9', 'C3');
+    }
   }
   const left = b.clock('heavy', 16);
   if (left <= 8) {

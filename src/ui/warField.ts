@@ -1,7 +1,18 @@
 import { warSurvey } from './warSurvey.js';
+import { legendBadge } from './legendHud.js';
+import { LEGENDS, type Memento } from '../game/legendRoster.js';
+import { legendAppearance } from '../game/campaign/runtime/legendAppearances.js';
 import { reportText as say, localReport } from '../i18n/warReports.js';
 import type { FieldEntry } from '../game/campaign/deadWeight/dispatchLog.js';
-import { warCommand, localOperation, warMode } from '../i18n/deadWeight.js';
+import {
+  warBriefing,
+  warCast,
+  warCommand,
+  localOperation,
+  warMode,
+  warOutcome,
+  warTheater,
+} from '../i18n/deadWeight.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import { type Plan, type WarOperation } from '../game/campaign/deadWeight/book.js';
 import type { FieldReport } from '../game/campaign/deadWeight/fieldOrders.js';
@@ -256,9 +267,10 @@ export class WarField {
         warCommand(op.commandId).name + '  /  ' + word('operation') + ' ' + num(op.index) + '  /  ' + warMode(op.mode)
       ),
       title,
-      node('p', 'dwf-objective', op.objective),
-      node('p', 'dwf-copy', op.situation)
+      node('p', 'dwf-objective', op.objective)
     );
+    if (op.index === 1) text.append(node('p', 'dwf-copy dwf-context', warTheater()));
+    text.append(node('p', 'dwf-account', warBriefing(op)), node('p', 'dwf-copy', op.situation));
     for (const id of ['A', 'B'] as const) {
       const line = node('div', 'dwf-plan');
       line.append(node('b', '', id), node('span', '', op.plans[id]));
@@ -286,7 +298,6 @@ export class WarField {
     );
     go.classList.add('chud-btn-deploy');
     footer.append(button(this.pageScope, word('desk'), this.events.desk), go);
-    text.append(footer);
     const plot = node('section', 'dwf-plot');
     plot.append(
       small(op.location + '  /  ' + op.battle),
@@ -305,12 +316,27 @@ export class WarField {
       }
       plot.append(load);
     }
+    if (legendAppearance(op.commandId, op.id)) {
+      const guest = LEGENDS[op.commandId];
+      const section = node('section', 'dwf-previous dwf-legend');
+      section.append(small(say('Starting Legend') + ' · ' + say(guest.name)), node('div', '', say(guest.trait)));
+      plot.append(section);
+    }
+    if (op.index === 1 || kind === 'orders') {
+      const command = node('section', 'dwf-previous');
+      command.append(small(word('command')), node('div', '', warCast(op.commandId)));
+      plot.append(command);
+    }
     if (this.events.previous) {
       const recap = node('section', 'dwf-previous');
       recap.append(small(word('previous')), node('div', '', this.events.previous));
       plot.append(recap);
     }
-    this.modal.append(text, plot);
+    const layout = node('div', 'dwf-layout');
+    layout.tabIndex = 0;
+    layout.setAttribute('aria-labelledby', title.id);
+    layout.append(text, plot);
+    this.modal.append(layout, footer);
     go.focus({ preventScroll: true });
     this.modal.scrollTop = 0;
   }
@@ -347,7 +373,8 @@ export class WarField {
     elapsed: number,
     canRetry: boolean,
     saved: boolean,
-    report: string
+    report: string,
+    reward?: Memento
   ) {
     this.clear();
     this.page = 'result';
@@ -364,6 +391,8 @@ export class WarField {
       title,
       node('p', 'dwf-objective', won ? report || op.objective : say(reason))
     );
+    if (won) this.modal.append(node('p', 'dwf-account', warOutcome(op, plan)));
+    if (won && saved && reward) legendBadge(this.modal, op.commandId, { [op.commandId]: reward }, true);
     if (!won && this.current) this.modal.append(node('p', 'dwf-cost', this.current.metric));
     if (!saved) this.modal.append(node('p', 'dwf-cost', word('noSave')));
     if (!won) this.appendLog(this.modal);
@@ -377,7 +406,8 @@ export class WarField {
       if (canRetry) footer.append(retry);
     }
     this.modal.append(footer);
-    (won ? desk : canRetry ? retry : restart).focus();
+    (won ? desk : canRetry ? retry : restart).focus({ preventScroll: true });
+    this.modal.scrollTop = 0;
   }
   live() {
     this.root.classList.remove('is-settling');

@@ -49,6 +49,7 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
       b.add('draw:' + cell, ore);
       if (b.once('roots:' + cell)) {
         b.scan(cell, 14);
+        if (!rich) b.radio('A3', cell);
         b.say(
           cell,
           rich ? 'Top layer gone. The tanks are leaking.' : 'Feeding roots exposed. Centurions can burn them.',
@@ -210,6 +211,7 @@ function boarding(b: Battle) {
       b.reset('service', 16);
     }
     const auditors = b.troops(yard, 14).filter((u) => u.type === 'engineer');
+    if (arrived && auditors.length && b.visible(yard)) b.radio('A4', cell);
     const progress = b.hold('board', arrived && auditors.length > 0, 4, 0.6);
     if (progress >= 4) return commission(b, cell, false);
     b.targets('motor');

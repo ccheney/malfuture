@@ -339,6 +339,24 @@
   color: #ecf3fc;
   font-size: clamp(16px, 1.25vw, 22px);
 }
+.dwd-context,
+.dwd-account {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: #edf4fb;
+  font: 500 clamp(14px, 1.06vw, 18px)/1.46 var(--font-ui);
+}
+.dwd-context {
+  max-width: 55ch;
+  padding: 8px 12px;
+  border-inline-start: 2px solid var(--dw-amber);
+  background: linear-gradient(90deg, #07101bd9, #07101b85);
+}
+.dwd-account {
+  max-width: 68ch;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--dw-seam);
+}
 .dwd .dwd-op {
   font: 700 clamp(24px, 2.65vw, 50px)/1.02 var(--font-display);
   letter-spacing: -0.02em;

@@ -61,6 +61,7 @@ function breach(b: Battle, side: Bank): void {
     if (b.once('pipe:' + side.key)) {
       b.save(1);
       b.say(side.pump, 'The broken pipe reaches the opposite bank.', 'breach');
+      b.radio('C7', side.pump);
       grow(b, side.pump, 10);
     }
   } else b.mark(side.key);

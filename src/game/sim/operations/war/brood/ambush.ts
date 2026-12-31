@@ -89,6 +89,7 @@ export const ducts: OperationScript = {
     }
     if (b.owns('fan')) {
       if (b.once('nest')) {
+        b.radio('C4', 'A2');
         outpost(b, 'A2');
         grow(b, 'A2', 10);
         b.save(1);
@@ -249,6 +250,7 @@ function salvage(b: Battle): void {
     b.set('claimed', true);
     b.set('route:salvage', 0);
     b.say('E5', 'Rustborn has the gun. Stop the winch before the ford.', 'tow');
+    b.radio('C5');
     b.save(2);
   }
 }

@@ -1,4 +1,4 @@
-import { deskOperation as operationFor, localVisit, warCommand } from '../i18n/deadWeight.js';
+import { deskOperation as operationFor, localVisit, warCommand, warOutcome } from '../i18n/deadWeight.js';
 import { type WarOperation } from '../game/campaign/deadWeight/book.js';
 import { WAR_VISITS, type WarVisit } from '../game/campaign/deadWeight/preparations.js';
 import type { WarVictory } from '../game/campaign/deadWeight/history.js';
@@ -9,7 +9,7 @@ import { reportText } from '../i18n/warReports.js';
 import { LEGENDS } from '../game/legendRoster.js';
 import { formatDurationClock } from '../i18n/format.js';
 import { action, node, num, tag } from './deadWeightDeskParts.js';
-import { commandOperations, recordLine } from './deadWeightDeskModel.js';
+import { commandOperations, planOf, recordLine } from './deadWeightDeskModel.js';
 import { deskText as word } from './deadWeightDeskText.js';
 import { formatCampaignDifficultyLabel } from './campaignMenuShared.js';
 
@@ -51,6 +51,8 @@ export function buildWarArchive(options: WarArchiveOptions): HTMLElement {
       victoryStats(primary ? word('first') : word('latest'), result),
       node('p', 'dwd-copy', recordLine(result, op))
     );
+    const plan = planOf(result, op);
+    if (plan) row.append(node('p', 'dwd-account', warOutcome(op, plan)));
     if (!primary && op.index < 9) {
       const next = commandOperations(command)[op.index];
       if (profile.unlockedMissionIds.includes(next.id)) {
@@ -102,6 +104,7 @@ export function buildWarArchive(options: WarArchiveOptions): HTMLElement {
         if (result) {
           outcome.dataset.warOutcome = missionId + '-' + plan;
           outcome.append(victoryStats(plan + ' · ' + word('completed'), result));
+          outcome.append(node('p', 'dwd-account', warOutcome(operationFor(missionId)!, plan)));
         } else outcome.append(node('span', 'dwd-muted', plan + ' · ' + word('unearned')));
         row.append(outcome);
       }

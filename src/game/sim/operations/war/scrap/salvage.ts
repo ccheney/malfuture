@@ -25,6 +25,7 @@ function towChain(b: Battle) {
   if (load && plant && distance(plant, rig) < 16) {
     const paid = b.sim.depositRawScrap(0, load, { silent: true, worldX: plant.x, worldZ: plant.z });
     if (paid > 0) {
+      b.radio('R2');
       b.set('load', Math.max(0, load - paid));
       if (paid >= load) {
         b.say(plant, 'Load banked. Furnace running.', 'forge');

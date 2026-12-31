@@ -13,6 +13,7 @@ function consumePlatform(b: Battle, key: string) {
   b.sim.recalculateEconomy();
   b.add('shots', 1);
   b.say(site, 'Grid dark. Glassbone is crossing the exposed flank.', 'static');
+  b.radio('A5');
   const attack = b.spawn(2, key === 'loop' ? 'D1' : 'A3', ['scout', 'droid', 'droid']);
   b.send(
     attack.map((u) => u.id),
@@ -220,6 +221,7 @@ function plume(b: Battle, port: SimBuildingState, divert: boolean) {
     b.blast(hit, 13, 1450);
   }
   const sources = guns.filter((k) => !b.disabled(k));
+  if (divert && sources.length === 2) b.radio('A6');
   for (const k of sources) {
     const gun = b.get(k)!;
     b.scan(gun, divert ? 43 : 31, 13);

@@ -120,6 +120,7 @@ function custody(b: Battle) {
     const truck = b.health(b.pawn('runner', 'A5', 'Stolen cradle', thief.team, 'logistics', 'prize', false), 1550);
     saveLocation(b, 'case', truck);
     b.say('A5', 'The cradle is moving. Kill the tow before it reaches the depot.', 'tow');
+    b.radio('R7', 'A5');
   }
 }
 

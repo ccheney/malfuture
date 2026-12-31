@@ -55,6 +55,7 @@ export const landTheFleet = finalBattle({
     if (ship && couplers === 2 && b.once('detached')) {
       b.set('detached', true);
       b.say('E2', 'Both couplers open. The range house still has the safety brake.', 'breach');
+      b.radio('A9', 'E2');
     }
     if (ship && (!b.flag('detached') || b.flag('choice') !== 'B'))
       b.fx('tow', ship, 'E2', 8, b.flag('detached') ? 0.3 : 0.8, true);
@@ -177,6 +178,7 @@ export const grandTheftOrbit = finalBattle({
       ) {
         b.set('haul', free.id);
         b.cue('tow');
+        b.radio('R9', b.cell(load));
         b.save(1);
       }
       const collar = seizeControl(b, 'collar', 'C1', 'Landing collar');

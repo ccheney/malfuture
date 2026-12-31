@@ -88,21 +88,18 @@ function radio(locale: 'en' | 'ja' = 'en') {
 test('every field recording connects once to its speaker’s shared faction vocoder at the announcer rate', async () => {
   const r = radio();
   const intercepts = new Map([
-    ['dw-radio-G3', 'rustborn'],
-    ['dw-radio-C1', 'ironbloom'],
-    ['dw-radio-C3', 'aurelia'],
-    ['dw-radio-C6', 'ironbloom'],
-    ['dw-dishes', 'ironbloom'],
-    ['dw-recall', 'ironbloom'],
-    ['dw-echo', 'chitin'],
-    ['dw-dead-line', 'ironbloom'],
-    ['dw-radio-I8-saved', 'ironbloom'],
+    ['dw-command-C1', 'ironbloom'],
+    ['dw-command-C3', 'aurelia'],
+    ['dw-command-C4', 'glassbone'],
+    ['dw-command-C5', 'rustborn'],
+    ['dw-command-C6', 'ironbloom'],
+    ['dw-command-C9', 'ironbloom'],
   ]);
   try {
     const inputs = new Set<AudioNode>();
     for (const line of FIELD_LINES) {
       const { id, faction } = line;
-      const command = OPERATIONS.find((op) => op.code === id.slice(-2))?.commandId;
+      const command = OPERATIONS.find((op) => op.code === id.split('-')[2])?.commandId;
       assert.equal(faction, intercepts.get(id) ?? command, id);
       const route = r.engine.factionVoiceOutput(faction)!;
       inputs.add(route.bus);
@@ -130,7 +127,7 @@ test('every field recording connects once to its speaker’s shared faction voco
 test('radio resumes at the pitch-adjusted sample and releases the music duck on mute, stop or replacement', async () => {
   const r = radio('ja');
   try {
-    r.audio.onCue(fieldLine('dw-echo')!);
+    r.audio.onCue(fieldLine('dw-command-C8')!);
     r.audio.onPause(true);
     await turn();
     assert.equal(r.sources.length, 0);
@@ -144,7 +141,7 @@ test('radio resumes at the pitch-adjusted sample and releases the music duck on 
     r.elapse(12);
     r.audio.onPause(false);
     assert.equal(r.sources[1].offset, 0.46);
-    r.audio.onCue(fieldLine('dw-recall')!);
+    r.audio.onCue(fieldLine('dw-command-C1')!);
     assert.ok(r.sources[1].stopped);
     await turn();
     assert.ok(r.audio.speaking());
@@ -152,9 +149,9 @@ test('radio resumes at the pitch-adjusted sample and releases the music duck on 
     r.audio.sync();
     assert.ok(r.sources[2].stopped && !r.audio.speaking());
     assert.ok(!r.engine.announcing);
-    r.audio.onCue(fieldLine('dw-echo')!);
+    r.audio.onCue(fieldLine('dw-command-C8')!);
     assert.equal(r.urls.length, 2);
-    assert.ok(r.audio.durationMs('dw-echo'));
+    assert.ok(r.audio.durationMs('dw-command-C8'));
   } finally {
     r.close();
   }
@@ -165,15 +162,15 @@ test('a late decode cannot speak after a checkpoint retry, and missing audio sti
   try {
     const decode = Promise.withResolvers<AudioBuffer>();
     r.context.decodeAudioData = () => decode.promise;
-    r.audio.onCue(fieldLine('dw-recall')!);
+    r.audio.onCue(fieldLine('dw-command-C1')!);
     await turn();
     r.audio.onStop();
     decode.resolve({ duration: 3 } as AudioBuffer);
     await turn();
     assert.equal(r.sources.length, 0);
     r.engine.ctx = null;
-    r.audio.onCue(fieldLine('dw-echo')!);
-    assert.equal(r.audio.durationMs('dw-echo'), warTakes['dw-echo']);
+    r.audio.onCue(fieldLine('dw-command-C8')!);
+    assert.equal(r.audio.durationMs('dw-command-C8'), warTakes['dw-command-C8']);
     assert.equal(r.urls.length, 1);
     assert.ok(!r.audio.speaking());
   } finally {
@@ -190,7 +187,7 @@ test('a radio call that expires during download cannot play after its caption cl
     return pending.promise;
   };
   try {
-    r.audio.onCue(fieldLine('dw-dishes')!);
+    r.audio.onCue(fieldLine('dw-command-I1-arrival')!);
     assert.ok(signal && !signal.aborted && !r.audio.speaking());
     r.audio.endTransmission();
     assert.ok(signal.aborted);

@@ -66,7 +66,10 @@ function pour(b: Battle, index: number, shop: Cell) {
   const winch = towAt(b, ring, 24);
   const hostile = b.enemy(ring, 18).some(armed);
   const free = !!die && die.team === 0;
-  if (fallen && b.once('lost:' + key)) b.say(shop, 'A die went into the river. South dredge has its cable.', 'tow');
+  if (fallen && b.once('lost:' + key)) {
+    b.say(shop, 'A die went into the river. South dredge has its cable.', 'tow');
+    b.radio('R3');
+  }
   const rigged = b.flag('hooked:' + key);
   if (!rigged) {
     const crew = armedAt(b, ring, 21);

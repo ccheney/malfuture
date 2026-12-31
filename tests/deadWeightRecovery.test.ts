@@ -75,6 +75,12 @@ test('deploy gives control immediately and nearby radio calls play in order acro
   const frames = (count: number) => {
     for (let i = 0; i < count; i++) controller.syncFrame(live, 0.25);
   };
+  const nextCall = (pattern: RegExp) => {
+    const count = voices.length;
+    for (let i = 0; i < 40 && voices.length === count; i++) frames(1);
+    assert.equal(voices.length, count + 1);
+    assert.match(caption()!, pattern);
+  };
   try {
     await controller.launch(missionRequest(fresh.commands.ironbloom, game.op));
     assert.equal(controller.isOverlayBlockingInput(), true);
@@ -84,23 +90,24 @@ test('deploy gives control immediately and nearby radio calls play in order acro
     assert.equal(controller.isOverlayBlockingInput(), false);
     advance(game, 0.2);
     frames(1);
-    assert.match(caption()!, /Shoot the ones with the dishes/);
-    // Trigger a relay and a simultaneous imitation before the initial order ends.
-    game.say('B3', LINES.recall);
-    game.say('D3', LINES.echo);
+    assert.match(caption()!, /Commander, this is Captain Venn/);
+    // A crawler dies before the queued bunker warning can play.
+    game.radio('I1Bunker');
+    game.set('retreat', true);
+    // Queue an intercept and its imitation before the initial order ends.
+    game.say('B3', LINES.C1);
+    game.say('D3', LINES.C8);
     game.cue('load');
     frames(1);
     controller.setPaused(true);
     frames(32);
     assert.deepEqual(voices, ['ironbloom']);
     controller.setPaused(false);
-    frames(11);
-    assert.match(caption()!, /B3 · Foreman/);
-    frames(10);
-    assert.match(caption()!, /Tik/);
+    nextCall(/B3 · Ironbloom foreman/);
+    nextCall(/Tik/);
     assert.deepEqual(voices, ['ironbloom', 'ironbloom', 'chitin']);
     advance(game);
-    game.say('C4', fieldLine('dw-radio-G3')!);
+    game.say('C4', fieldLine('dw-command-G3')!);
     frames(1);
     controller.teardown();
     frames(40);

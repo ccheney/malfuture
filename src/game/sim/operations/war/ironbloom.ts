@@ -1,4 +1,4 @@
-import { armed, percent, seconds, type Battle, type Cell, type OperationScript } from './battle.js';
+import { armed, live, percent, seconds, type Battle, type Cell, type OperationScript } from './battle.js';
 import { belt, erupt, grow, scorch, titan } from './brood/colony.js';
 import { orderWarGroup } from '../warEnemy/index.js';
 import { punchIn, hotMetal } from './foundry.js';
@@ -33,6 +33,7 @@ const paidInFull: OperationScript = {
           magnet
         );
         b.say('C3', 'Magnet dragging the armor.', 'tow');
+        b.radio('I3', 'C3');
       }
     }
     if (magnet && magnet.team !== 0) b.fx('tow', 'C3', undefined, 28, 1 - b.n('clock:period:pull') / 8);
@@ -316,6 +317,22 @@ const secondShift: OperationScript = {
       if (b.now > (cell === 'D4' ? 57 : 93) && !(cell === 'D4' && b.past('I6', 'dry')))
         erupt(b, 'kiln:' + cell, 2, cell, ['tank', 'droid', 'droid', 'droid'], 'C5');
     }
+    if (!b.radioSent('I7') && b.visible(air)) {
+      for (const attacker of b.units) {
+        if (
+          attacker.team !== 2 ||
+          !live(attacker) ||
+          typeof attacker.attackTargetId !== 'number' ||
+          !b.visible(attacker)
+        )
+          continue;
+        const target = b.sim.unitById.get(attacker.attackTargetId);
+        if (target?.team === 1 && ['droid', 'rocket'].includes(target.type) && live(target) && b.visible(target)) {
+          b.radio('I7');
+          break;
+        }
+      }
+    }
     if (withdrawing && !b.visible(air)) b.pin('D1', 'Return line', 'primary', true);
     else b.mark('barge', true);
     b.mark('port');
@@ -330,7 +347,7 @@ const secondShift: OperationScript = {
   },
 };
 
-const friendlyFire: OperationScript = {
+const capturedGuns: OperationScript = {
   deploy(b) {
     for (const [i, cell] of (['B3', 'C3', 'E3'] as const).entries()) {
       b.post('gun' + i, cell, 'False battery ' + (i + 1), 1, 'artillery');
@@ -354,8 +371,12 @@ const friendlyFire: OperationScript = {
     )
       return b.fail('The breach engines and repair yard fell.');
     if (b.flag('rescuedCrew') && b.once('crew')) {
+      const west = b.get('eye0');
       b.strike('eye0');
-      b.say('B3', 'Shelter crew cut the west spotter.', 'static');
+      if (west && !b.get('eye0') && !b.flag('resolution')) {
+        b.say('B3', 'Shelter crew cut the west spotter.', 'static');
+        b.radio('I8West', 'B3');
+      }
     }
     const eyes = ['eye0', 'eye1', 'eye2'];
     for (const [i, c] of (['B3', 'C3', 'E3'] as const).entries()) {
@@ -426,5 +447,5 @@ export const foundry: Record<string, OperationScript> = {
   I5: fourBridges,
   I6: weightOfAShip,
   I7: secondShift,
-  I8: friendlyFire,
+  I8: capturedGuns,
 };

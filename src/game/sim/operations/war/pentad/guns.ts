@@ -162,6 +162,7 @@ export const deadAir = finalBattle({
     if (!east) b.targets('shore');
     b.mark('hospital');
     const stable = holder && !!receiver && !receiver.poweredOff && receiver.empTimer <= 0;
+    if (stable) b.radio('G9', 'C1');
     return {
       A: {
         label: 'Crush Ironbloom',

@@ -122,6 +122,7 @@ function rescue(b: Battle) {
     const crash = lastLocation(b, 'ram', 'C3');
     scatter(b, crash, 120);
     b.say(crash, 'Rig down. Recover the ram with a tractor.', 'hit');
+    b.radio('R8');
   }
   const spot = lastLocation(b, 'ram', 'C3');
   const tractor = towAt(b, spot, 20);

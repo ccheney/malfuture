@@ -1789,7 +1789,7 @@ export const serializationMethods = {
         u.vetXp = typeof su.vetXp === 'number' && Number.isFinite(su.vetXp) ? Math.max(0, su.vetXp) : 0;
         this._recalcUnitStats(u);
         u.maxHp = su.maxHp || u.maxHp;
-        u.hp = clamp(su.hp, 1, u.maxHp);
+        u.hp = Number.isFinite(su.hp) && su.hp > 0 ? Math.min(su.hp, u.maxHp) : 1;
         if ((su.droneMax ?? 0) > 0) u.droneMax = su.droneMax!;
         if (su.droneReserve !== undefined) u.droneReserve = su.droneReserve;
         if (su.droneDeployed !== undefined) u.droneDeployed = su.droneDeployed;

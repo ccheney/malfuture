@@ -7,6 +7,7 @@ import { AMBIENCE_ONESHOT_URLS, SOUND_BED_URLS } from '../src/engine/ambienceAud
 import { resolveAssetUrl, setAssetRoot, setAssetVersions } from '../src/engine/assetUrl.js';
 import { ASSET_VERSIONS } from '../src/engine/assetVersions.js';
 import { SFX_MANIFEST } from '../src/engine/audio.js';
+import { warTakes } from '../src/engine/campaign/warTakes.js';
 import { CORP_BILLBOARD_LOGOS } from '../src/engine/corpBillboardAtlas.js';
 import { SIGNAGE_POSTERS, SOLARPUNK_SIGNAGE_POSTERS } from '../src/engine/htmlSignageAtlas.js';
 import { DISCOVERY_STINGERS, MAP_INTRO_STINGERS, TRACK_MAP } from '../src/engine/music.js';
@@ -138,7 +139,11 @@ test('a web build versions every sound, track and picture the game loads by name
   const voices = globSync('sfx/voices/*/{aurelia,chitin,glassbone,ironbloom,rustborn}/*.mp3', { cwd: ASSETS });
   assert.ok(voices.length > 1800);
   const campaign = globSync('campaign/{dead-weight,gallery}/*.{webp,mp3}', { cwd: ASSETS });
-  assert.equal(campaign.length, 120, '60 field recordings and 60 mission or district images');
+  assert.equal(
+    campaign.length,
+    Object.keys(warTakes).length + 60,
+    'all field recordings and 60 mission or district images'
+  );
   const addresses = [
     ...Object.values(SFX_MANIFEST).flatMap((entry) => entry.urls),
     ...Object.values(SOUND_BED_URLS),

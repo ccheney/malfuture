@@ -5,7 +5,6 @@ import type { Field } from '../types.js';
 import { applyWarPreparation, stepWarPreparation } from '../warPreparation.js';
 import { deployWarEnemies, stepWarEnemies } from '../warEnemy/index.js';
 import { Battle, armed, live, type OperationScript } from './battle.js';
-import { fieldRadio } from './radio.js';
 import { muster, fund } from './deployment.js';
 
 import { signal } from './signal.js';
@@ -76,7 +75,6 @@ export function stepWar(sim: Field, dt: number) {
   scripts[op.code].step(b);
   if (!b.ended) stepWarEnemies(sim, op, dt);
   checkForRout(b);
-  fieldRadio(b);
   if (sim.tick === 2) b.save(0);
   b.finish();
   return true;

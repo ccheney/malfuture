@@ -22,6 +22,16 @@ const local = (key: string, source: string) => t('dw.' + key, undefined, source)
 const artist = (who: string) => (who ? local('speaker.' + slug(who), who) : '');
 export const warMode = (mode: WarOperation['mode']) => local('mode.' + mode, mode);
 export const localLine = (cue: FieldLine) => ({ speaker: artist(cue.speaker), text: local('cue.' + cue.id, cue.text) });
+export const warTheater = () => local('vesper', '');
+export const warCast = (id: CampaignCommandId) => local(id + '.cast', '');
+export const warBriefing = (op: WarOperation) => local(op.code + '.brief', '');
+
+/** Resolve the ending from the plan actually played, including an archived replay.
+ * Most field actions share a debrief. The tactical report separately records losses. */
+export function warOutcome(op: WarOperation, plan: Plan) {
+  const key = op.code + '.outcome';
+  return local(key + plan, '') || local(key, '');
+}
 
 export function warCommand(id: CampaignCommandId): WarCommand {
   const c = COMMANDS[id];

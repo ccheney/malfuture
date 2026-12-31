@@ -130,6 +130,7 @@ export function titan(b: Battle, key: string, feeds: number): void {
     const restored = spendRepairAlloy(b.sim, beast.team, Math.min(24 * feeds, cap - shell), 0.12, 3);
     if (restored > 0 || shell > 0) {
       b.sim.caches.grantOvershield(beast, shell + restored, 3.5);
+      if (b.op.code === 'I6' && restored > 0 && beast.hp < beast.maxHp && b.visible(beast)) b.radio('I6');
     }
   }
   if (beast.team === 0 || b.visible(beast)) b.fx('shield', beast, undefined, 16, feeds * 0.5, green && feeds > 0);

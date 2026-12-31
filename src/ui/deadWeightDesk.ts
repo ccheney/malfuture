@@ -3,6 +3,8 @@ import { getLocalizedFactionShort } from '../i18n/catalogFormat.js';
 import {
   deskOperation as operationFor,
   preparationFor as homeForChapter,
+  warBriefing,
+  warCast,
   warMode,
   warCommand,
 } from '../i18n/deadWeight.js';
@@ -499,6 +501,8 @@ export class DeadWeightDesk {
     this.detail.style.setProperty('--dwd-art', campaignBackdrop(this.command));
     const top = node('div', 'dwd-headline');
     top.append(tag(word('operation') + ' ' + num(op.index) + ' / 09'), node('h1', 'dwd-route', faction(this.command)));
+    const context = op.index === 1 ? warCast(this.command) : warBriefing(op);
+    if (context) top.append(node('p', 'dwd-context', context));
     const lead = node('div', 'dwd-caption');
     const previous = preceding(profile, op.index);
     const migrated = !!this.data.legacyCampaign && profile.unlockedMissionIds.length > 1;
@@ -521,6 +525,7 @@ export class DeadWeightDesk {
       node('p', 'dwd-objective', op.objective)
     );
     this.detail.replaceChildren(top, lead);
+    this.detail.scrollTop = 0;
     const branch = previous?.replay;
     const current = warHistory(profile, op.index);
     const request = missionRequest(profile, op, this.fork);

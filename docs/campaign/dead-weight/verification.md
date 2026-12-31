@@ -2,7 +2,7 @@
 
 Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. A victory starts saving on the decisive tick. Damage and mission time stop there. An offscreen finishing hit gets a short camera pan with the current zoom and heading. Reduced motion skips the travel. Visible targets keep the player’s framing, and targets hidden by fog stay hidden. The result waits for the save status and the final visible blast, collapse or aircraft impact. Captures and escapes with no destruction take only a moment. The service record stores both final plans, mission times and the district choices.
 
-## Checks on the mission-only build
+## Previous checks on the mission-only build
 
 | Scope | Result | What the check establishes |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ bun run tauri:build --no-bundle
 | Opposition | [Enemy commands](../../../src/game/sim/operations/warEnemy/index.ts), [sight](../../../src/game/sim/operations/warEnemy/intel.ts), [supply](../../../src/game/sim/operations/warEnemy/supply.ts) | The campaign issues its own orders instead of running the skirmish commander. Check sight per army, spending, reserves and what happens after the enemy loses its factory. |
 | Battlefield controls | [Field report](../../../src/game/campaign/deadWeight/fieldOrders.ts), [HUD](../../../src/ui/warField.ts), [order handling](../../../src/game/sim/netCommands.ts), [payload checks](../../../src/net/netSync.ts) | The HUD reads the report. Only a current, available order can occupy the pending slot. Simulate the underlying event again after pause and on retry. Moving targets must disappear from live tracking under fog. |
 | Singularity Core | [Custody](../../../src/game/sim/operations/war/pentad/custody.ts), [orders](../../../src/game/sim/operations/war/pentad/transfer.ts), [tests](../../../tests/deadWeightFinales.test.ts) | Keep one physical device. Test a drop, enemy recovery, a contested socket, interrupted power, cancellation and both final commitments. Campaign custody cannot be spent on production. |
-| Field audio | [Recordings](../../../src/game/campaign/deadWeight/lines.ts), [triggers](../../../src/game/sim/operations/war/radio.ts), [mixer](../../../src/engine/campaign/warSound.ts), [vocoder](../../../src/engine/audio/vocoder.ts) | Route each take by the transmitting faction, including hostile intercepts and mimicry. Radio follows playback time and captions survive mute. A restored checkpoint must stay silent until the next new event. |
+| Field audio | [Recordings and deployment calls](../../../src/game/campaign/deadWeight/lines.ts), [mission triggers](../../../src/game/sim/operations/war/), [mixer](../../../src/engine/campaign/warSound.ts), [vocoder](../../../src/engine/audio/vocoder.ts) | Route each take by the transmitting faction, including hostile intercepts and mimicry. Radio follows playback time and captions survive mute. A restored checkpoint must stay silent until the next new event. |
 | Returning to the desk | [Session](../../../src/ui/warSession.ts), [writes](../../../src/ui/warProgress.ts), [records](../../../src/game/campaign/deadWeight/records.ts), [migration](../../../src/game/campaign/profileMigrations.ts) | Verify the first win, replay, alternate carryover, legacy access and both final plans after a cold reload. Preserve progress if a write fails. |
 
 ### Save and replay boundaries
@@ -118,7 +118,9 @@ bun run tauri:build --no-bundle
 
 ## Radio and archival boundaries
 
-The [recording ledger](audio.json) and [durations](../../../src/engine/campaign/warTakes.ts) cover the packaged field files. Thirty-six voice takes already played during missions. Eight short tactical takes now play as control passes to the player in I1, I4, G4, C2, C4, A3, R4 and R6. Players can read the same essential information in orders with sound off.
+The [recording ledger](audio.json) and [durations](../../../src/engine/campaign/warTakes.ts) cover 48 English transmissions. Five open fresh deployments in I1, I4, I5, I8 and C1. The other 43 depend on battlefield events. Check the tow in I2, the west spotter in I8, the live receiver in G9 and the swarm’s choice of target in R5. Run the alternate plan where the event never occurs and check for silence. Orders and victory reports carry the story even when a player misses a call.
+
+Each recording has a new ID. Old checkpoint logs must never start a new performance for a retired ID. Combat alerts and sounds can still play when a radio condition fails. In C8 the lure is itself the alert, so its translation must match the caption.
 
 Keep archived catalogs, translated transcripts, authored mission logic, voice performances and staging styles on the tool side of the build. A profile can still identify an old checkpoint or choice. The game never needs to mount a film to recognize that record. Use the [screening room](../../../tools/campaign/README.md) for new shots.
 

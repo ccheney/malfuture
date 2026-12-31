@@ -3,27 +3,27 @@ export const commands = {
   ironbloom: {
     name: 'Ironbloom Syndicate',
     title: 'Strike Pay',
-    role: 'Forge-Marshal',
+    role: 'Garrison commander',
   },
   glassbone: {
     name: 'Glassbone Collective',
     title: 'The Voice on the Order',
-    role: 'Prism Tactician',
+    role: 'District commander',
   },
   chitin: {
     name: 'Chitin Covenant',
     title: 'Everything Above Us',
-    role: 'Swarm Oracle',
+    role: 'Brood commander',
   },
   aurelia: {
     name: 'Aurelia Directorate',
     title: 'The Price of Water',
-    role: 'Orbital Director',
+    role: 'Landing commander',
   },
   rustborn: {
     name: 'Rustborn Nomads',
     title: 'Salvage Rights',
-    role: 'Scrapjack',
+    role: 'Convoy commander',
   },
 } as const;
 
@@ -38,7 +38,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Detachment',
     battle: 'Counterattack',
-    objective: 'Destroy both targeting crawlers before the second landing.',
+    objective: 'Destroy both targeting crawlers before Aurelia lands a second ship.',
     situation:
       'Block the beam with a tank to delay the landing. Destroy either crawler to bring in two rocket teams at C4.',
     plans: {
@@ -75,7 +75,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Breakout',
-    objective: 'Destroy the north garage and its road guns before both casting beds fall.',
+    objective: 'Destroy the garage and its road guns. Keep at least one casting bed working.',
     situation: 'Each stolen hull reinforces the blockade. After the first pour, expect a tow rig at your power plant.',
     plans: {
       A: 'Stack guns behind a single bed. Break out with the first hull, or rush the garage before the first pour.',
@@ -111,7 +111,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Interdiction',
-    objective: 'Disable the shears before the third die melts.',
+    objective: 'Knock out the shears before the third die melts.',
     situation:
       'A magnet drags wrecks toward the shears, including your own tanks. A fast technical circles behind your armor every time a tow hooks up.',
     plans: {
@@ -148,7 +148,7 @@ export const chapters = [
     enemies: ['glassbone'],
     mode: 'Turnaround',
     battle: 'Armored train',
-    objective: 'Silence the gun train and take the black car’s firing record.',
+    objective: 'Silence the gun train. Get the firing record out of the black car.',
     situation:
       'Glassbone sends an empty twin down the other rail. The loaded train bends the track. When its gun dies, Gyro-Nodes leave cover to erase the record.',
     plans: {
@@ -185,7 +185,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Build',
     battle: 'Siege',
-    objective: 'Take back the rolling mill and turn its guns on the beachhead.',
+    objective: 'Turn the mill guns on Aurelia’s beachhead. Dropping the bridge will crush the shelter.',
     situation: 'The bridge lifts under heavy armor. Hover units can still cross the pool.',
     plans: {
       A: 'Seize the powerhouse from the stair. The shelter’s crew can cut the spotters’ power in chapter 8.',
@@ -221,7 +221,7 @@ export const chapters = [
     enemies: ['chitin'],
     mode: 'Build',
     battle: 'Counterbattery',
-    objective: 'Disable both infected loaders and kill the Hive-Titan at the spillway.',
+    objective: 'Cut off both loaders and kill the Titan. Hold North Scale.',
     situation:
       'Chitin is pulling Viridian inland on the belts. Each belt keeps a flank of the pack healing. Its first retreat exposes a line of burrows behind your guns.',
     plans: {
@@ -258,7 +258,7 @@ export const chapters = [
     enemies: ['aurelia', 'chitin'],
     mode: 'Build',
     battle: 'Air war',
-    objective: 'Break the air assault on Triad and destroy the airborne command barge.',
+    objective: 'Hold at least one kiln and bring down Aurelia’s command barge.',
     situation:
       'Aurelia lands strike crews on your gun roofs. Chitin breaks through the casting floor and attacks whoever owns it, including the invaders.',
     plans: {
@@ -290,12 +290,12 @@ export const chapters = [
     code: 'I8',
     commandId: 'ironbloom',
     index: 8,
-    title: 'Friendly Fire',
+    title: 'Captured Guns',
     location: 'The west approach',
     enemies: ['glassbone', 'aurelia'],
     mode: 'Build',
     battle: 'Breach',
-    objective: 'Disable all three guns, breach the west wall and either open or destroy the cab.',
+    objective: 'Silence all three guns, breach the west wall and decide whether to get Venn out.',
     situation: 'Spotters direct fire at A3. Disable two and secure C2 to open the cab.',
     plans: {
       A: 'Knock out the spotters and pry the cab open to secure a reserve battery for chapter 9.',
@@ -332,7 +332,7 @@ export const chapters = [
     enemies: ['aurelia', 'chitin'],
     mode: 'Build',
     battle: 'Final assault',
-    objective: 'Take the Singularity Core from the west vault and stop Aurelia’s flagship from firing again.',
+    objective: 'Get the Singularity Core out of the west vault. Stop the flagship from firing on Triad.',
     situation: 'Opening the vault starts the targeting pass. Cut power to the firing circuit to stall it.',
     plans: {
       A: 'Seize the range controls at E5 and order return fire.',
@@ -363,12 +363,12 @@ export const chapters = [
     code: 'G1',
     commandId: 'glassbone',
     index: 1,
-    title: 'I Heard You Die',
+    title: 'False Clearance',
     location: 'Blackout Megaplex',
     enemies: ['ironbloom'],
     mode: 'Detachment',
     battle: 'Ambush',
-    objective: 'Silence both Ironbloom guns at A1 and D2.',
+    objective: 'Silence the guns at A1 and D2.',
     situation: 'Intercept the scout before it calls a barrage on the stairs at E3.',
     plans: {
       A: 'Use a bike to turn the turrets, then send both skimmers through the rear stair.',
@@ -404,7 +404,7 @@ export const chapters = [
     enemies: ['chitin'],
     mode: 'Build',
     battle: 'Containment',
-    objective: 'Cut the two root feeds before the brood hollows out the memory vault.',
+    objective: 'Cut both roots feeding the swarm. Keep the vault at C3 intact.',
     situation:
       'Buried feeders push green toward each amplifier. Wounded Stalkers pull back to mend. Their next charge uses the lane your harvesters abandoned.',
     plans: {
@@ -441,7 +441,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Economic raid',
-    objective: 'Bank two of the three stolen voice racks before Rustborn melts them.',
+    objective: 'Secure two of the three racks before the Rustborn melt them down.',
     situation: 'The first rack costs 1350 Vitrix. Buying it brings an enemy tank to C3.',
     plans: {
       A: 'Out-harvest the buyers and purchase a rack to lure the convoy past your beams.',
@@ -477,7 +477,7 @@ export const chapters = [
     enemies: ['ironbloom'],
     mode: 'Turnaround',
     battle: 'Deception',
-    objective: 'Get the black car clear of Ironbloom’s rail guns with its firing record intact.',
+    objective: 'Get the black car off the line with its record intact.',
     situation:
       'Ironbloom learns which train is loaded by watching the rails sag. Once the first gun fires, a Spider crew hunts the switches. You can take the gun line.',
     plans: {
@@ -514,7 +514,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Build',
     battle: 'Infiltration',
-    objective: 'Steal the master recording and destroy the Directorate’s duplication works.',
+    objective: 'Recover the original and destroy the duplication works.',
     situation: 'The defenders follow the loudest signal. Use the repeater at B2 to draw them away from E2.',
     plans: {
       A: 'Build a prism crossfire at Dispatch and make the defenders come to the relay.',
@@ -550,7 +550,7 @@ export const chapters = [
     enemies: ['chitin', 'aurelia'],
     mode: 'Build',
     battle: 'Sea raid',
-    objective: 'Sink the sonar platforms steering the swarm toward your hospital.',
+    objective: 'Sink both sonar platforms before Chitin tears out the hospital foundations.',
     situation:
       'Aurelia is baiting Chitin across the drowned district. Each broken emitter frees its pack to hunt the nearest live machinery. The sea lanes change with the tide.',
     plans: {
@@ -587,7 +587,7 @@ export const chapters = [
     enemies: ['rustborn', 'ironbloom'],
     mode: 'Build',
     battle: 'Signal warfare',
-    objective: 'Broadcast the forged order or its uncut original through the rail transmitter.',
+    objective: 'Hold the transmitter on the air for fourteen seconds. Choose which recording to send.',
     situation: 'Keep armed units near the mast at A1 and the turntable at C3 to stop the rigs stripping them.',
     plans: {
       A: 'Destroy both rigs. Guard the powered mast for 14 seconds to send the original. In chapter 9 the guns aim at the Index relay.',
@@ -619,12 +619,12 @@ export const chapters = [
     code: 'G8',
     commandId: 'glassbone',
     index: 8,
-    title: 'The Last Witness',
+    title: 'The Targeting Archive',
     location: 'The public baths',
     enemies: ['aurelia', 'chitin'],
     mode: 'Detachment',
     battle: 'Sabotage',
-    objective: 'Wreck Aurelia’s targeting archive and escape its purge with the socket codes.',
+    objective: 'Wreck the targeting archive. Get the codes out through the mirror at B3 or the drain at E3.',
     situation: 'Breaking the valve at D2 clears the drain at E3 but cuts off the mirror at B3.',
     plans: {
       A: 'Use echoes to draw fire, then recall the demolition party before the purge.',
@@ -661,7 +661,7 @@ export const chapters = [
     enemies: ['ironbloom', 'aurelia'],
     mode: 'Build',
     battle: 'Final assault',
-    objective: 'Capture the Singularity Core socket and break the fleet’s ability to target Glassbone.',
+    objective: 'Take the Singularity Core socket and stop the strike on the hospital.',
     situation: 'Each fire-control room you take blocks one rail gun. Watch for the Auditor at E5.',
     plans: {
       A: 'Take the receiver at C1. Keep it powered to strike Ironbloom.',
@@ -698,7 +698,7 @@ export const chapters = [
     enemies: ['ironbloom'],
     mode: 'Detachment',
     battle: 'Hunt',
-    objective: 'Kill the drill crews and destroy the lift that brought them down.',
+    objective: 'Kill the drill crews and destroy their lift.',
     situation:
       'Ironbloom reels its damaged tanks onto bare rock. Behind them, a cutting head scrapes away the green crystal that knits your Stalkers back together.',
     plans: {
@@ -735,7 +735,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Ambush',
-    objective: 'Destroy the Rustborn well rig and turn its bore into a feeding shaft.',
+    objective: 'Destroy the well rig. Grow a feeding shaft in the bore.',
     situation:
       'Tow crews have learned to uproot the field. They drag live crystal to the white pump. Every load they deliver buys armor for the rig.',
     plans: {
@@ -772,7 +772,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Build',
     battle: 'Interdiction',
-    objective: 'Rupture the Directorate’s three brake reservoirs before the fleet draws a full charge.',
+    objective: 'Rupture all three brake reservoirs before the bank fills.',
     situation:
       'Shielded harvesters vacuum the basin dry. A damaged reservoir sprays Voltaic crystals. A gunshot there can cost you an entire pack.',
     plans: {
@@ -809,7 +809,7 @@ export const chapters = [
     enemies: ['glassbone'],
     mode: 'Turnaround',
     battle: 'Infiltration',
-    objective: 'Turn the air system against Glassbone and wipe out its underground command post.',
+    objective: 'Break into the ventilation system and wipe out the command post.',
     situation:
       'The Collective seals ducts behind your first pack. Its beams split through tight groups. A captured fan turns the lobby into a nest and opens production.',
     plans: {
@@ -847,7 +847,7 @@ export const chapters = [
     enemies: ['aurelia', 'rustborn'],
     mode: 'Build',
     battle: 'Evolution',
-    objective: 'Kill the Aurelia siege walker and consume its shielding works.',
+    objective: 'Kill the walker or the rig carrying its cannon. Consume the shielding works.',
     situation:
       'Rustborn tears the walker apart for resale even while it fires. Its cannon tracks the largest group. Newly molting Stalkers cannot scatter.',
     plans: {
@@ -884,7 +884,7 @@ export const chapters = [
     enemies: ['ironbloom'],
     mode: 'Build',
     battle: 'Siege reversal',
-    objective: 'Destroy North Scale before the flood takes your last deep nest.',
+    objective: 'Destroy North Scale before the last nest drowns.',
     situation:
       'The loaders feed your Hive-Titan. Rail-Howitzers hit them from dry terraces. A captured loader runs backward, drawing the green out of your attack lane.',
     plans: {
@@ -922,7 +922,7 @@ export const chapters = [
     enemies: ['glassbone', 'aurelia'],
     mode: 'Build',
     battle: 'Split front',
-    objective: 'Grow a breach on both banks and destroy the two pump stations.',
+    objective: 'Open a breach on each bank. Destroy both pumps.',
     situation:
       'Glassbone freezes a channel to isolate one brood. Aurelia burns the other. Tik’s Living District can keep one crippled front fighting while the other eats through a pump.',
     plans: {
@@ -959,7 +959,7 @@ export const chapters = [
     enemies: ['rustborn', 'ironbloom'],
     mode: 'Build',
     battle: 'Encirclement',
-    objective: 'Catch both drilling armies in the caldera and destroy their bore engines.',
+    objective: 'Destroy both bore engines before either one escapes.',
     situation: 'Use Tik’s recall at a breach to lure the drills and tow crews into mortar range.',
     plans: {
       A: 'Fire Spore-Mortars on the first drill, or risk waiting for both to enter the trap.',
@@ -996,7 +996,7 @@ export const chapters = [
     enemies: ['aurelia', 'ironbloom', 'glassbone', 'rustborn'],
     mode: 'Build',
     battle: 'Final assault',
-    objective: 'Take the Singularity Core. Infest the flagship or rupture the vein.',
+    objective: 'Take the Singularity Core. Infest the ship or rupture the vein beneath the enemy lines.',
     situation: 'Disable the pylon at D2 to strip the clamps’ shields. Broken heat sinks grow fresh roots.',
     plans: {
       A: 'Infest the clamps at E3. If they break, anchor the wreck with a Mite.',
@@ -1032,7 +1032,7 @@ export const chapters = [
     enemies: ['ironbloom'],
     mode: 'Detachment',
     battle: 'Beach assault',
-    objective: 'Destroy the foundry guns shelling Berth Six and land the second assault company.',
+    objective: 'Silence the shore guns. Get Second Company ashore at Berth Six.',
     situation: 'Protect the launch at B5. Send a scout to B4 to pull guards away from the guns at C1 and D1.',
     plans: {
       A: 'Feint at the near ramp and take the guns from behind with Outrider Coupes.',
@@ -1068,7 +1068,7 @@ export const chapters = [
     enemies: ['glassbone'],
     mode: 'Build',
     battle: 'Power defense',
-    objective: 'Keep one collector online and destroy the raiding force’s forward factory.',
+    objective: 'Keep one collector online and destroy the Glassbone factory.',
     situation:
       'Glassbone bleeds power from one flank and raids the other. The same generators can feed your gun line or rush the reinforcements that will end the attacks.',
     plans: {
@@ -1105,7 +1105,7 @@ export const chapters = [
     enemies: ['chitin'],
     mode: 'Build',
     battle: 'Extraction',
-    objective: 'Charge a bank of brake cells and fire the basin sterilizers.',
+    objective: 'Charge the brake cells and fire the sterilizers.',
     situation:
       'Chitin cracks reservoirs to open a path to the refinery. Your intake exposes roots for the burn crews. Overdrawing leaves your flank on volatile ground.',
     plans: {
@@ -1142,7 +1142,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Turnaround',
     battle: 'Capture',
-    objective: 'Seize the moving Rustborn yard and use its works to sink the salvage flotilla.',
+    objective: 'Capture the workshop or salvage its lathe. Sink all three barges.',
     situation: 'Board the yard during a service stop. Once you control the workshop, sink all three barges.',
     plans: {
       A: 'Break the bridge motor at D4 or wait for a service stop. Keep an Auditor within 14 m of the open yard for four seconds.',
@@ -1179,7 +1179,7 @@ export const chapters = [
     enemies: ['ironbloom', 'glassbone'],
     mode: 'Build',
     battle: 'Mobile defense',
-    objective: 'Power the rail cannon and punch through the Ironbloom blockade.',
+    objective: 'Break the blockade and reopen the rail line.',
     situation:
       'The cannon takes current from whichever platform it passes. Glassbone strikes the dark side. Ironbloom advances behind blast walls when your shield domes blink out.',
     plans: {
@@ -1217,7 +1217,7 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Orbital duel',
-    objective: 'Establish orbital sight and neutralize the Thunderhead batteries hunting the launchpad.',
+    objective: 'Get eyes on the ridge and knock out both Thunderhead batteries.',
     situation:
       'Rustborn watches for the booster’s landing plume. Every catch invites a salvo at the pad. Recovered hardware buys a second pass over the concealed guns.',
     plans: {
@@ -1254,7 +1254,7 @@ export const chapters = [
     enemies: ['chitin', 'ironbloom'],
     mode: 'Build',
     battle: 'Wonder race',
-    objective: 'Complete the Sovereign Spire and use its beam to cut the siege ring.',
+    objective: 'Complete the Spire and break the siege.',
     situation:
       'Ironbloom fires on the highest powered structure. Chitin eats the buried grid. Each completed stage adds range and exposes another power line.',
     plans: {
@@ -1292,7 +1292,7 @@ export const chapters = [
     enemies: ['rustborn', 'glassbone'],
     mode: 'Turnaround',
     battle: 'Airborne raid',
-    objective: 'Recover the flight recorder and either loop the broadcast or disable the antenna.',
+    objective: 'Recover the flight recorder. Loop the false broadcast or destroy the antenna.',
     situation: 'Hold the office at C1 for six seconds. Destroy the cutter at E5 and secure the engines for mission 9.',
     plans: {
       A: 'Land at the office and open the outer pad. Keep the forged broadcast live to draw defenders away.',
@@ -1328,7 +1328,7 @@ export const chapters = [
     enemies: ['ironbloom', 'chitin'],
     mode: 'Build',
     battle: 'Final assault',
-    objective: 'Claim the Singularity Core and land the fleet through Ironbloom’s coastal batteries.',
+    objective: 'Secure the Singularity Core and get the transports down. Decide the fate of the flagship.',
     situation:
       'Send the transports to C2 for ground reinforcements. If the flagship falls, take the emergency clamp there.',
     plans: {
@@ -1365,7 +1365,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Detachment',
     battle: 'Ambush',
-    objective: 'Wreck the armored recovery column and steal its first working siege gun.',
+    objective: 'Stop the column and take the siege gun.',
     situation: 'The siege gun outranges your weapons. It has to turn the entire truck to aim.',
     plans: {
       A: 'Bait the barrel around the hairpin with a Technical. Harpoon the rear vehicle to block the road.',
@@ -1402,7 +1402,7 @@ export const chapters = [
     enemies: ['glassbone'],
     mode: 'Build',
     battle: 'Salvage race',
-    objective: 'Destroy the Glassbone reclaimers and smelt 300 Alloy from contested wrecks.',
+    objective: 'Destroy the reclaimers and smelt 300 Alloy from the wreckage.',
     situation:
       'Your loaned rig feeds a field smelter. Each extra wreck on the chain pays a bonus. A snapped tow spills the loose scrap. Only processed salvage counts, even after you spend it.',
     plans: {
@@ -1440,7 +1440,7 @@ export const chapters = [
     enemies: ['ironbloom'],
     mode: 'Build',
     battle: 'Industrial raid',
-    objective: 'Melt three Ironbloom dies under fire to put a rolling foundry on wheels.',
+    objective: 'Melt three stolen dies. Keep the shears working.',
     situation:
       'Anvils push over the cart bridge. Each poured die arms another foundry gun. The magnet can pull your wrecks into the way.',
     plans: {
@@ -1478,7 +1478,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Mobile',
     battle: 'Naval breakout',
-    objective: 'Break the harbor cordon and destroy the Auditor ship hunting your workshop.',
+    objective: 'Break the cordon and sink the ship before it gets away with the workshop.',
     situation:
       'Aurelia boards every time the yard unfolds. Its hovercraft can cross beneath a raised span. Your guns need the deck down to get a clean line to the ship.',
     plans: {
@@ -1516,7 +1516,7 @@ export const chapters = [
     enemies: ['chitin', 'glassbone'],
     mode: 'Mobile',
     battle: 'Base migration',
-    objective: 'Break the east blockade and disable Glassbone’s clamp works.',
+    objective: 'Break the eastern blockade and shut down the clamp works.',
     situation: 'The swarm follows heat. Keep a plant running to draw it toward the ridge factory.',
     plans: {
       A: 'Fold your works early and take the long sand. Arrive with the workshop intact and the brood behind you.',
@@ -1553,7 +1553,7 @@ export const chapters = [
     enemies: ['aurelia'],
     mode: 'Build',
     battle: 'Counterbattery',
-    objective: 'Destroy the orbital port and take its booster cradle for the road fleet.',
+    objective: 'Destroy the orbital port and take the cradle.',
     situation:
       'Every Aurelia pass marks a different gun line. The returning booster exposes its catch terrace. Fire too early and the dome drinks the barrage. Stay put and the next pass finds you.',
     plans: {
@@ -1591,7 +1591,7 @@ export const chapters = [
     enemies: ['glassbone', 'ironbloom'],
     mode: 'Build',
     battle: 'Demolition',
-    objective: 'Break the encirclement and cut both enemy armies off from their depots.',
+    objective: 'Break the encirclement. Put both enemy supply depots out of action.',
     situation:
       'Glassbone can skim the channels. Ironbloom must cross on steel. Both want your stolen cradle. A destroyed span leaves a pile your rigs can turn into guns.',
     plans: {
@@ -1629,7 +1629,7 @@ export const chapters = [
     enemies: ['chitin', 'ironbloom'],
     mode: 'Turnaround',
     battle: 'Wreck recovery',
-    objective: 'Rebuild the Rust-Crown War-Rig and drive its salvage ram through the mine door.',
+    objective: 'Rebuild the War-Rig and break through the mine door.',
     situation:
       'Chitin guts the first assault. Ironbloom rushes salvage crawlers into the wrecks. Coil can revive an escort while the crew refits the rig.',
     plans: {
@@ -1667,7 +1667,7 @@ export const chapters = [
     enemies: ['aurelia', 'chitin'],
     mode: 'Mobile',
     battle: 'Final assault',
-    objective: 'Seize the Singularity Core and lock your stolen booster cradle onto the flagship’s landing collar.',
+    objective: 'Take the Singularity Core and tow the cradle uphill to the landing collar.',
     situation: 'Tow the cradle from C3 to C1. Drive off enemy crews before they reclaim it.',
     plans: {
       A: 'Break both moorings at A1 and B1. Bring a War-Rig to C1 to claim the foundry.',

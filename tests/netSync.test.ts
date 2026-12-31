@@ -304,6 +304,25 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
   assert.equal(simB.influenceDirty, true, 'restoreState must flag influenceDirty');
 });
 
+test('Save restore preserves positive fractional unit health and bounds invalid health', () => {
+  const live = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const [wounded, dead] = live.units;
+  wounded.hp = 0.65;
+  dead.hp = 0;
+  const save = JSON.parse(JSON.stringify(live.serializeState())) as {
+    units: { id: number; hp: number; maxHp: number }[];
+  };
+  const [empty, over] = save.units.filter((u) => u.id !== wounded.id);
+  empty.hp = 0;
+  over.hp = over.maxHp + 1;
+  const restored = new Simulation(generateMap('rustbasin', live.seed), { enableAI: false });
+  assert.ok(restored.restoreState(save));
+  assert.equal(restored.unitById.get(wounded.id)?.hp, wounded.hp);
+  assert.ok(!restored.unitById.has(dead.id));
+  assert.equal(restored.unitById.get(empty.id)?.hp, 1);
+  assert.equal(restored.unitById.get(over.id)?.hp, over.maxHp);
+});
+
 // 36 (Test #38). P2P NetSession Helpers & Host <-> Guest Simulation Sync Round-Trip
 test('P2P room codes/tokens and Host <-> Guest executeNetCommand, packNetSnapshot, applyNetSnapshot & localTeam round-trip', () => {
   const code = generateRoomCode();

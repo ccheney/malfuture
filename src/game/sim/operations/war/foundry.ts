@@ -17,8 +17,8 @@ import { spawnSiteBuilding } from './sites.js';
 // a player who races the camera can turn this demonstration into a casualty.
 export const punchIn: OperationScript = {
   deploy(b) {
-    b.health(b.pawn('lead', 'E2', 'Range crawler', 1, 'logistics'), 980);
-    b.health(b.pawn('rear', 'D4', 'Pit crawler', 1, 'logistics'), 1040);
+    b.health(b.pawn('lead', 'E2', 'Targeting crawler', 1, 'logistics'), 980);
+    b.health(b.pawn('rear', 'D4', 'Targeting crawler', 1, 'logistics'), 1040);
     b.health(b.post('bunker', 'B4', 'Shift bunker', 0, 'wallgate', 'protect'), 3100);
     b.health(b.post('press', 'C4', 'Die press', 0, 'wallgate', 'support'), 1800);
     b.post('hopper', 'C3', 'Hopper gantry', 1, 'wallgate', 'hazard');
@@ -73,6 +73,7 @@ export const punchIn: OperationScript = {
       const survivor = (a ?? d)!;
       survivor.hp = Math.min(survivor.hp, 650);
       b.spawn(0, 'C4', ['rocket', 'rocket']);
+      b.radio('I1Rockets', 'C4');
       const bay = a ? 'D4' : 'E4';
       b.scan(bay, 60, 10);
       b.say(bay, 'Pit crew free. Vent exposed. Skimmers inbound.', 'flight');
@@ -93,6 +94,7 @@ export const punchIn: OperationScript = {
       const block = b.units.find(
         (u) => live(u) && u.team === 0 && u.type === 'tank' && distanceToLine(u, painter, shelter) < 5.5
       );
+      if (!kills && !block) b.radio('I1Bunker', 'B4');
       if (block && b.clock('interrupt', 0) <= 0) {
         b.reset('interrupt', 10);
         b.reset('lock', Math.min(range, left + 23));
@@ -101,7 +103,7 @@ export const punchIn: OperationScript = {
       }
       if (left <= 0 && !block) {
         b.strike(shelter);
-        return b.fail('Aurelia landed the second hull. ' + kills + ' of 2 range crawlers fell.');
+        return b.fail('Aurelia landed the second ship. You destroyed ' + kills + ' of 2 targeting crawlers.');
       }
     }
     b.targets('lead', 'rear');
@@ -111,7 +113,7 @@ export const punchIn: OperationScript = {
       b.pin('A3', 'Boiler', 'secondary');
     }
     b.show(
-      'Destroy both range crawlers',
+      'Destroy both targeting crawlers',
       kills + '/2 down · Bunker ' + percent(shelter),
       firing
         ? 'Landing in ' + seconds(left) + ' · Tanks break the beam'
@@ -136,6 +138,7 @@ function casting(b: Battle, k: (typeof beds)[number], cell: Cell, powered: boole
       b.set('hook:' + k, true);
       b.set('route:' + rigKey, 0);
       b.say(cell, 'Tow hooked. Cut it before the garage.', 'tow');
+      b.radio('I2', cell);
     }
   }
   // After the hook lands, the rig carries the hull. A blackout on the

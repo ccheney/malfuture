@@ -29,6 +29,7 @@ function boardingParty(b: Battle) {
   if (!b.flag('stolen')) {
     b.set('stolen', true);
     b.say(lost, 'Boarders have our keys. Kill the ship or take the shop back.', 'hit');
+    b.radio('R4');
     b.set('route:ship', 0);
   }
   b.mark('garage', true, 'Recover shop');

@@ -44,6 +44,7 @@ function signal(b: Battle) {
     b.say('C2', 'Saddle cold. The canyon is still connected.', 'burn');
   }
   const target = b.flag('heat:target');
+  if (target === 'E3' && b.flag('heater')) b.radio('R5', 'E3');
   if (typeof target === 'string' && /^[ABCDE][1-5]$/.test(target))
     b.pin(target as Cell, 'Pack target', 'primary', true);
 }

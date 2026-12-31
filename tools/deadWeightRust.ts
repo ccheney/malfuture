@@ -83,9 +83,9 @@ function migration(bait: boolean): Orders {
     if (bait) {
       if (!act(b, 'broadcast-heat') && !act(b, 'take-factory')) act(b, 'battery');
       if (!b.flag('stole') && b.get('ridge')) return march(b, 'E3', [], false);
-      // Hold the stolen factory through the counterattack before bringing the
-      // Brawler south. The two home refits change the convoy's spacing.
-      if (t < 72) return march(b, 'E3', [], true);
+      // Hold the stolen factory through the counterattack. On Hard the
+      // convoy needs a longer regroup before bringing the Brawler south.
+      if (t < (b.hard ? 90 : 72)) return march(b, 'E3', [], true);
     } else {
       const trucks = friendly(b, 'mcv');
       if (t === 21) {

@@ -162,7 +162,10 @@ export function muster(b: Battle) {
   // The I2 grant already includes the chapter stipend. The extra hull never
   // changes the amount available for the first three buildings.
   if (op.code === 'I2' && b.past('I1', 'press')) b.pawn('loan', 'C4', 'Press hull', 0, 'tank', 'support', false);
-  if (op.code === 'I9' && b.past('I8', 'venn')) b.spawn(0, 'B1', ['siege', 'siege', 'rocket', 'rocket']);
+  if (op.code === 'I9' && b.past('I8', 'venn')) {
+    const reserves = b.spawn(0, 'B1', ['siege', 'siege', 'rocket', 'rocket']);
+    if (reserves.length) b.radio('I9', 'B1');
+  }
   if (op.code === 'A2' && b.past('A1', 'pier')) b.post('pier', 'C4', 'Pier gun', 0, 'turret', 'support');
   if (op.code === 'C7' && b.past('C6', 'titan'))
     b.pawn('survivor', 'A4', 'Hive-Titan', 0, 'leviathan', 'support', false);

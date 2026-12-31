@@ -47,11 +47,14 @@ const wrongVoice: OperationScript = {
     if (b.disabled('works')) {
       b.set('halt:1', true);
       if (b.flag('master')) return b.win(b.flag('alarm') ? 'B' : 'A');
+      const crews = ['erase', 'erase2'].filter((k) => b.unit(k));
       if (b.once('fire')) {
-        b.say('E2', 'Master reel in the wreckage. Cleanup crew coming.', 'burn');
+        if (crews.length) {
+          b.say('E2', 'Master reel in the wreckage. Cleanup crew coming.', 'burn');
+          b.radio('G5', 'E2');
+        } else b.say('E2', 'The wreck is still readable.');
         b.save(1);
       }
-      const crews = ['erase', 'erase2'].filter((k) => b.unit(k));
       for (const key of crews) b.travel(key, ['E2'], false, 10);
       const fire = b.hold('erase', crews.some((k) => b.near(k, 'E2', 15)) && !b.troops('E2', 19).some(armed), 42, 1);
       if (fire >= 42) return b.fail('The cleanup team burned the last clean recording.');
@@ -100,7 +103,10 @@ const underWater: OperationScript = {
     if (b.flag('decoy') && pier && pack.some((u) => distance(u, pier) < 32) && b.once('pier')) {
       b.set('diverted', true);
     }
-    if (b.flag('diverted') && among && b.once('pier-visible')) b.say('E3', 'The pack reached the pier.', 'water');
+    if (b.flag('diverted') && among && b.once('pier-visible')) {
+      b.say('E3', 'The pack reached the pier.', 'water');
+      b.radio('G6', 'E3');
+    }
     if (down > 0) b.save(1);
     if (down > 0 && b.once('freed')) {
       const key = b.disabled('east') ? 'east' : 'west';
@@ -212,6 +218,7 @@ const openChannel: OperationScript = {
           b.set('hold:send', 0);
         } else {
           const t = b.hold('send', online && !b.enemy(mast, 14).some(armed), 14, 0.8);
+          if (t === b.dt) b.radio('G7', at);
           b.fx('load', mast, undefined, 14, t / 14);
           if (t >= 14) return b.win(file);
           b.mark('mast', true);
@@ -257,6 +264,7 @@ const lastWitness: OperationScript = {
       scorch(b, 'D3', 38);
       b.blast('D3', 24, 540, 0);
       b.say('E3', 'Steam released. Drain clear.', 'water');
+      b.radio('G8', 'E3');
       orderWarGroup(b.sim, 2, 'D2', 'attack');
     }
     for (const [k, c] of [

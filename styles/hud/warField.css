@@ -50,18 +50,37 @@
   background: radial-gradient(ellipse at center, #10223073, #020811eb);
 }
 .dwf-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1.24fr) minmax(320px, 1fr);
-  gap: clamp(20px, 3vw, 52px);
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   max-height: 94vh;
-  width: min(1120px, 94vw);
+  width: min(1180px, 94vw);
   overflow: auto;
   padding: clamp(24px, 3vw, 48px);
   background: linear-gradient(130deg, #142330, #09111c 70%);
   border: 1px solid #44596a;
   border-top: 3px solid var(--command);
   box-shadow: 0 18px 120px #02060cc9;
+}
+.dwf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(320px, 1fr);
+  gap: clamp(20px, 3vw, 52px);
+  align-items: start;
+  min-height: 0;
+  overflow: auto;
+  padding-inline-end: 6px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.dwf-layout:focus-visible {
+  outline: 1px solid var(--command);
+  outline-offset: 4px;
+}
+.dwf-layout + .dwf-footer {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
 }
 .dwf-card.is-result {
   display: block;
@@ -84,6 +103,19 @@
   font-size: clamp(18px, 1.45vw, 24px);
   font-weight: 650;
   line-height: 1.28;
+}
+.dwf-account,
+.dwf-context {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.dwf-account {
+  border-inline-start: 2px solid var(--command);
+  margin: 0 0 16px;
+  padding-inline-start: 14px;
+  font-size: 1.04em;
+  line-height: 1.45;
+  color: #e3edf5;
 }
 .dwf-copy,
 .dwf-cost,
@@ -129,11 +161,11 @@
 }
 @media (min-width: 841px) {
   .dwf-plot:has(.dwf-previous) .dwf-survey {
-    max-width: clamp(310px, 57vh, 100%);
+    max-width: min(100%, max(275px, 52vh));
     margin-inline: auto;
   }
   .dwf-plot:has(.dwf-load) .dwf-survey {
-    max-width: clamp(310px, 49vh, 100%);
+    max-width: min(100%, max(265px, 47vh));
     margin-inline: auto;
   }
 }
@@ -356,8 +388,8 @@
   }
 }
 @media (max-width: 840px) {
-  .dwf-card {
-    grid-template-columns: 1fr;
+  .dwf-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
   .dwf-plot {
     width: min(100%, 440px);
