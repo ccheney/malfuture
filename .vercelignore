@@ -8,3 +8,7 @@ tests
 node_modules
 dist
 src-tauri
+assets/campaign/broadcasts
+assets/music/campaign
+assets/sfx/campaign
+assets/sfx/voices/en/campaign

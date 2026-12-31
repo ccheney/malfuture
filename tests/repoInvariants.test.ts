@@ -346,14 +346,15 @@ test('web and desktop builds include field media and leave authoring assets in t
     const dir = join(assetsDir, folder);
     const media = walkFiles(dir).filter((file) => !file.endsWith('provenance.json'));
     assert.ok(media.length > 0, folder);
+    const current = ['campaign/dead-weight', 'campaign/gallery', 'campaign/refits'].includes(folder);
     for (const file of [dir, ...media]) {
       const path = relative(ROOT, file).split(sep).join('/');
+      // The production upload should contain the same campaign media as the built game.
       assert.equal(
         ignored.some((rule) => rule && (path === rule || path.startsWith(rule + '/'))),
-        false,
+        !current,
         path
       );
-      const current = ['campaign/dead-weight', 'campaign/gallery', 'campaign/refits'].includes(folder);
       assert.equal(shouldCopyStaticAsset(file, assetsDir), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, null, true), current, path);
       assert.equal(shouldCopyStaticAsset(file, assetsDir, 'en'), current, path);
