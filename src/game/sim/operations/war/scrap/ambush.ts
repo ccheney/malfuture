@@ -1,7 +1,7 @@
 import { armed, distance, live, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { armedAt, bind, friendly, lastLocation, nearest, saveLocation, scatter, towAt } from './equipment.js';
 
-const bypass = 'Escort down. The gun is detouring through E3.';
+const bypass = 'With the escort down, the gun is taking a detour through E3.';
 
 // The gun commits to a position before it fires. A Technical can pull its
 // barrel off the tow team. No shot tracks the player after the warning.
@@ -40,7 +40,7 @@ function volley(b: Battle) {
   if (decoy) {
     b.set('baited', true);
     b.radio('R1', 'D3');
-    if (b.once('line')) b.say('D3', 'Barrel on the Technical. Rear axle in the open.', 'tow');
+    if (b.once('line')) b.say('D3', 'The gun is tracking our Technical, leaving the rear axle exposed.', 'tow');
   }
   b.set('paint', true);
   saveLocation(b, 'paint', target);
@@ -68,7 +68,7 @@ export const findersKeepers: OperationScript = {
     const garage = b.building('winch')?.team === 0;
     const gun = b.unit('gun');
     const hook = friendly(b, 'towrig')[0];
-    if (!garage && !hook) return b.fail('Both winches are gone. No way to haul the gun.');
+    if (!garage && !hook) return b.fail('With both winches gone, we couldn’t haul the gun out.');
     if (gun) saveLocation(b, 'gun', gun);
     const wreck = lastLocation(b, 'gun', 'D4');
     const pressure = b.troops('D3', 45).length > 0 || (gun && gun.hp < gun.maxHp) || !escort || !tail || !bridge;
@@ -95,7 +95,7 @@ export const findersKeepers: OperationScript = {
         b.strike(tail);
         scatter(b, tail, 80);
         if (gun) b.sim.issueStop(gun.id);
-        b.say('D3', 'Rear axle across the road. Cut down the escort.', 'tow');
+        b.say('D3', 'The rear axle is blocking the road. Hit the escort now!', 'tow');
         b.save(1);
       }
     }
@@ -110,7 +110,7 @@ export const findersKeepers: OperationScript = {
       b.blast('D2', 26, 3000, 0);
       if (gun && distance(gun, b.at('D2')) > 26) b.strike(gun, 510);
       scatter(b, 'D2', 110);
-      b.say('D2', 'Deck down. We can rebuild the gun from its wreck.', 'breach');
+      b.say('D2', 'The bridge dropped the gun, but we can rebuild it from the wreck.', 'breach');
       b.save(1);
     }
     if (gun && live(gun)) {
@@ -132,7 +132,7 @@ export const findersKeepers: OperationScript = {
     } else {
       if (b.once('wrecked')) {
         scatter(b, wreck, 85);
-        b.say(wreck, 'Barrel intact. Clear the line for the winch.', 'hit');
+        b.say(wreck, 'Clear a path for the winch so we can recover the intact barrel.', 'hit');
         b.save(2);
       }
       b.pin(b.cell(wreck), 'Gun wreck', 'extract', true, wreck);
@@ -168,7 +168,7 @@ export const findersKeepers: OperationScript = {
       b.flag('blocked')
         ? 'Road blocked'
         : !gun
-          ? 'Barrel intact. Clear the line for the winch.'
+          ? 'Clear a path for the winch so we can recover the intact barrel.'
           : b.flag('detour')
             ? bypass
             : marching
@@ -179,8 +179,8 @@ export const findersKeepers: OperationScript = {
         : !hook
           ? 'Garage winch needs a gun crew at the wreck.'
           : seized
-            ? 'Tow-Rig within 21 m. A gun crew can use the garage line.'
-            : 'A Technical at D3 draws the next shell. Clear the marked impact.'
+            ? 'Bring a Tow-Rig within 21 m or have a gun crew use the garage winch.'
+            : 'A Technical at D3 can draw the next shot. Pull clear once they mark the ground.'
     );
   },
 };

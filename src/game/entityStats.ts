@@ -86,7 +86,7 @@ export function sapperRepairDetails(): string {
       wonderRate: REPAIR_CONFIG.wonderSapperRate,
       wonderHp: Math.round(1 / REPAIR_CONFIG.wonderAlloyPerHp),
     },
-    'Structures · {rate} HP/s, 1 Alloy per {hp} HP. Wonders · {wonderRate} HP/s, 1 Alloy per {wonderHp} HP. The Sapper’s owner pays.'
+    'Sappers repair structures at {rate} HP/s for 1 Alloy per {hp} HP and Wonders at {wonderRate} HP/s for 1 Alloy per {wonderHp} HP. The Sapper’s owner pays.'
   );
 }
 
@@ -99,7 +99,7 @@ export function wonderRepairDetails(factionId: string): string {
       drone: formatNumber((BUILDINGS.repairbay.healRate ?? 0) * REPAIR_CONFIG.wonderDroneMult),
       hp: Math.round(1 / REPAIR_CONFIG.wonderAlloyPerHp),
     },
-    'The wrench sends an idle {name} ({rate} HP/s). Depot drones repair independently at {drone} HP/s each. Both cost 1 Alloy per {hp} HP.'
+    'The wrench sends an idle {name} to restore {rate} HP/s, while each depot drone repairs another {drone} HP/s on its own. Either method costs 1 Alloy per {hp} HP.'
   );
 }
 
@@ -815,7 +815,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.badge.repairDronesOfflineTitle',
             undefined,
-            'All onboard self-repair micro-drones have been destroyed.'
+            'All onboard repair drones have been destroyed.'
           ),
         },
         'repair'
@@ -836,7 +836,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.badge.repairDronesTitle',
             undefined,
-            'Destroyable size-scaled micro-drones that slowly repair this unit out of combat.'
+            'Onboard drones repair this unit between fights. Larger units carry more drones, and enemies can shoot them down.'
           ),
         },
         'repair'
@@ -1037,7 +1037,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           ? t(
               'uiHud.stats.rangeMinTitle',
               { min: minRange, max: effRange, base: baseRange },
-              `Weapon range ${minRange}u–${effRange}u (min blind spot ${minRange}u; base max ${baseRange}u)`
+              `Range ${minRange}u–${effRange}u · Cannot hit targets closer than ${minRange}u · Base maximum ${baseRange}u`
             )
           : t('uiHud.stats.rangeTitle', { base: baseRange }, `Weapon range in world units (base ${baseRange}u)`),
     });
@@ -1238,7 +1238,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.badge.relicCarrierTitle',
             undefined,
-            'Carrying a Singularity Core slows movement & reveals position'
+            'Carrying a Singularity Core slows you down and reveals your position'
           ),
         },
         'aura'
@@ -1534,7 +1534,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
         title: t(
           'uiHud.stats.slotEffTitle',
           { rank },
-          `Facility rank #${rank} (highest-tier facilities claim top efficiency slots first)`
+          `Facility #${rank}. Higher tiers get the most efficient slots first.`
         ),
       });
       stats?.push({
@@ -1546,8 +1546,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
         delta: hopperDelta > 0 ? `+${hopperDelta}` : '',
         state: hopperDelta > 0 ? 'buff' : 'normal',
         title: isRef
-          ? t('uiHud.stats.hopperRefTitle', undefined, 'Raw Vitrix logistics buffer capacity provided by this facility')
-          : t('uiHud.stats.hopperExtTitle', undefined, 'Raw Scrap logistics buffer capacity provided by this facility'),
+          ? t('uiHud.stats.hopperRefTitle', undefined, 'How much Raw Vitrix this facility can hold before processing')
+          : t('uiHud.stats.hopperExtTitle', undefined, 'How much Raw Scrap this facility can hold before processing'),
       });
       if (purityMult > 1.005) {
         const purityPct = Math.round(purityMult * 100);
@@ -1558,8 +1558,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           delta: `+${purityPct - 100}%`,
           state: 'buff',
           title: isRef
-            ? t('uiHud.stats.purityRefTitle', undefined, 'Refined Credits yielded per unit of Raw Vitrix')
-            : t('uiHud.stats.purityExtTitle', undefined, 'Smelted Alloy yielded per unit of Raw Scrap'),
+            ? t('uiHud.stats.purityRefTitle', undefined, 'Credits earned per unit of Raw Vitrix')
+            : t('uiHud.stats.purityExtTitle', undefined, 'Alloy smelted per unit of Raw Scrap'),
         });
       }
       if (!isRef) {
@@ -1586,7 +1586,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.smeltTitle',
             { vtxPerAlloy: SMELTER_VTX_PER_ALLOY, pct: Math.round(SMELTER_VTX_RESERVE_FRAC * 100) },
-            `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more`
+            `When Raw Scrap runs out and VTX storage is at least ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full, the smelter turns ${SMELTER_VTX_PER_ALLOY} VTX into 1 Alloy`
           ),
         });
       }
@@ -2140,7 +2140,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.badge.acidSurgeTitle',
             { pct: chitinAcidSurgePct },
-            `Immune to Acid Seep Surge; +${chitinAcidSurgePct}% max HP while surge is active`
+            `Immune to Acid Seep Surges, with +${chitinAcidSurgePct}% max HP during a surge`
           ),
         },
         'shield'
@@ -2161,7 +2161,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
           title: t(
             'uiHud.stats.badge.pathBlockedTitle',
             undefined,
-            'Worker cannot find a clear path to its Refinery, Smelter, or resource node. Clear obstacles or place a Wall Gate.'
+            'This worker can’t reach its refinery, smelter or resource. Clear the route or add a Wall Gate.'
           ),
         },
         'hazard'

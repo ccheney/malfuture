@@ -192,7 +192,7 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
       ['uiHud.edict.stat.powerEff', 'POWER EFF', '-10%', null, 'neg'],
     ],
     usageNoteKey: 'uiHud.edict.martial_overdrive.note',
-    usageNote: 'Ideal for decisive pushes or emergency base defense.',
+    usageNote: 'Use the extra speed to break through a line or rush troops back to base.',
   },
   {
     id: 'silent_grid',
@@ -207,7 +207,7 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
       ['uiHud.edict.stat.cooldown', 'COOLDOWN', `${DIRECTIVES.silent_grid.cooldown}s`, null, 'neutral'],
     ],
     usageNoteKey: 'uiHud.edict.silent_grid.note',
-    usageNote: 'Activate before queuing costly tech or staging stealth flanks.',
+    usageNote: 'Switch it on before expensive research or a sneak attack on a flank.',
   },
   {
     id: 'scorched_earth',
@@ -222,7 +222,7 @@ const DIRECTIVES_META: ReadonlyArray<DirectiveMeta> = Object.freeze([
       ['uiHud.edict.stat.cooldown', 'COOLDOWN', `${DIRECTIVES.scorched_earth.cooldown}s`, null, 'neutral'],
     ],
     usageNoteKey: 'uiHud.edict.scorched_earth.note',
-    usageNote: 'Devastating during fortified sieges and close-quarters armor brawls.',
+    usageNote: 'Hit fortified positions harder and turn wrecks into a hazard for nearby armor.',
   },
 ]);
 
@@ -1603,7 +1603,7 @@ export class HudV2 extends CachedDomController {
     let footerText = t(
       'uiHud.edict.footerReady',
       { note: usageNote, cooldown: meta.cooldown },
-      `${usageNote} Click to activate (shares ${meta.cooldown}s cooldown with other Edicts).`
+      `${usageNote} All Edicts share a ${meta.cooldown}s cooldown.`
     );
     let progressHtml = '';
 
@@ -1617,7 +1617,7 @@ export class HudV2 extends CachedDomController {
       footerText = t(
         'uiHud.edict.footerRunning',
         { active: remActive, cooldown: remCd },
-        `RUNNING NOW — ${remActive} active time remaining (${remCd} total cooldown).`
+        `Active for another ${remActive}. Edicts recharge in ${remCd}.`
       );
       progressHtml = `
         <div class="hudv2-tip-progress is-active">
@@ -1640,7 +1640,7 @@ export class HudV2 extends CachedDomController {
       footerText = t(
         'uiHud.edict.footerOtherActive',
         { name: otherName, active: remActive, cooldown: remCd },
-        `${otherName} is currently running (${remActive} left). Ready in ${remCd}.`
+        `${otherName} stays active for ${remActive}. This Edict will be ready in ${remCd}.`
       );
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
@@ -1658,7 +1658,7 @@ export class HudV2 extends CachedDomController {
       badgeText = t('uiHud.edict.badgeCd', { time: remCd }, `CD · ${remCd}`);
       badgeTone = 'is-cooldown';
       footerClass = 'info-card-req';
-      footerText = t('uiHud.edict.footerCooldown', { cooldown: remCd }, `COOLDOWN — Edicts recharge in ${remCd}.`);
+      footerText = t('uiHud.edict.footerCooldown', { cooldown: remCd }, `Edicts recharge in ${remCd}.`);
       progressHtml = `
         <div class="hudv2-tip-progress is-cooldown">
           <div class="hudv2-tip-progress-head">
@@ -1775,12 +1775,12 @@ export class HudV2 extends CachedDomController {
                 t(
                   'uiHud.doctrine.defaultDesc',
                   { tech: techName },
-                  `Permanent faction specialization selected from ${techName}.`
+                  `Choose a specialization at your ${techName} that lasts for the rest of the match.`
                 ),
               t(
                 'uiHud.doctrine.lockedInNote',
                 { tech: techName },
-                `Mutually exclusive ${techName} doctrine active for the remainder of the match.`
+                `Your ${techName} is committed to this doctrine for the rest of the match.`
               )
             );
           },
@@ -2654,7 +2654,7 @@ export class HudV2 extends CachedDomController {
                   t(
                     'uiHud.doctrine.clickToLock',
                     { tech: techName },
-                    `Click to lock in this ${techName} doctrine (mutually exclusive for this match).`
+                    `Choose this doctrine at your ${techName} for the rest of the match. You can only pick one.`
                   )
                 );
               },
@@ -2947,7 +2947,7 @@ export class HudV2 extends CachedDomController {
               title: t(
                 'uiHud.strategy.sleeperSpringTip',
                 { name: sleeperName },
-                `Manually detonate ${sleeperName} to release micro-drones & EMP pulse`
+                `Detonate ${sleeperName} to release micro-drones and an EMP pulse`
               ),
               disabled: false,
               payload: { sleeperId: primary.id, sleeperIds },
@@ -2956,7 +2956,7 @@ export class HudV2 extends CachedDomController {
             hint = t(
               'uiHud.strategy.sleeperHint',
               undefined,
-              'Armed stealth ambush: springs when an enemy comes close or on command.'
+              'This hidden trap springs when an enemy gets close or when you give the order.'
             );
           }
         }
@@ -2999,7 +2999,7 @@ export class HudV2 extends CachedDomController {
             title: t(
               'uiHud.strategy.compoundLockdownTip',
               undefined,
-              'Fortify structure (+60% armor DR for 12s, pauses training)'
+              'Fortify this structure for 12s (+60% damage reduction, training paused)'
             ),
             disabled: isLocked || lockCd > 0.05,
             payload: { buildingId: primary.id, buildingIds },
@@ -3075,7 +3075,7 @@ export class HudV2 extends CachedDomController {
                 : t(
                     'uiHud.strategy.advanceWonderShortTip',
                     { nextStage: stage + 1, price, missing: missingText },
-                    `Stage ${stage + 1} costs ${price}: ${missingText} short`
+                    `Stage ${stage + 1} costs ${price}. You’re ${missingText} short.`
                   ),
               disabled: Boolean(selectedWonder.advancing) || !canAfford,
               payload: { buildingId: wonderId, stage, vtxCost: vtx, alloyCost: alloy },
@@ -3085,12 +3085,12 @@ export class HudV2 extends CachedDomController {
               ? t(
                   'uiHud.strategy.wonderHintAfford',
                   { stage, nextStage: stage + 1, price },
-                  `Stage ${stage} of 3. Stage ${stage + 1} costs ${price}. Stage 3 starts the victory countdown.`
+                  `Stage ${stage} of 3 · Spend ${price} to reach Stage ${stage + 1}. Completing Stage 3 starts the victory countdown.`
                 )
               : t(
                   'uiHud.strategy.wonderHintShort',
                   { stage, nextStage: stage + 1, price, missing: missingText },
-                  `Stage ${stage} of 3. Stage ${stage + 1} costs ${price} (${missingText} short). Stage 3 starts the victory countdown.`
+                  `Stage ${stage} of 3 · Stage ${stage + 1} costs ${price}, so you’re ${missingText} short. Completing Stage 3 starts the victory countdown.`
                 );
           }
         }
@@ -3130,7 +3130,7 @@ export class HudV2 extends CachedDomController {
               title: t(
                 'uiHud.strategy.sabotageTip',
                 undefined,
-                'Sabotage enemy production facility (stalls queues 15s & siphons credits)'
+                'Steal credits and halt production at an enemy facility for 15s'
               ),
               disabled: false,
               payload: { sapperId, buildingId },
@@ -3151,11 +3151,7 @@ export class HudV2 extends CachedDomController {
               label: t('uiHud.strategy.adjBadge', { pct }, `ADJ +${pct}%`),
               className: 'badge badge-adjacency',
               tone: 'viridian',
-              title: t(
-                'uiHud.strategy.adjBadgeTip',
-                undefined,
-                'Adjacency District Bonus from neighboring Power / Support structures'
-              ),
+              title: t('uiHud.strategy.adjBadgeTip', undefined, 'Bonus from adjacent power or support structures'),
             });
           }
           const maxShield = Number(b.maxShieldHp ?? 0);

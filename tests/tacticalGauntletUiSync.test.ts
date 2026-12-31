@@ -112,13 +112,10 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
 
       // Solo remains 1P-locked when 2P Co-op is disabled
       assert.equal(dom.get('lobby-preview-name').textContent, 'Operation Cryo Pass');
-      assert.match(dom.get('lobby-preview-desc').textContent, /canyon assault/i);
+      assert.match(dom.get('lobby-preview-desc').textContent, /Leviathan.*Canyon Citadel/i);
       assert.match(dom.get('gauntlet-loadout-desc').textContent, /^Squad of 10: 2 Skimmers/);
-      assert.equal(
-        dom.get('gauntlet-difficulty-desc').textContent,
-        'The Hostile Garrison is commanded by the Hard AI.'
-      );
-      assert.equal(dom.get('gauntlet-players-desc').textContent, 'You run the whole operation alone.');
+      assert.equal(dom.get('gauntlet-difficulty-desc').textContent, 'The Hard AI commands the Hostile Garrison.');
+      assert.equal(dom.get('gauntlet-players-desc').textContent, 'You command the entire squad on your own.');
       assert.equal(dom.get('lobby-gauntlet-hint').textContent, 'Operation Cryo Pass · 1P Solo');
       const soloOpts = dialogs.getSkirmishOptions() as {
         gauntletPlayers?: number;

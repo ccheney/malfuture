@@ -24,7 +24,7 @@ function rangeShot(b: Battle) {
   if (left > 0) return;
   if (b.flag('bypass')) {
     b.strike(origin, 632);
-    b.say(b.cell(origin), 'Range reversed. They’re shelling their own line.', 'hit');
+    b.say(b.cell(origin), 'We’ve turned their guns on their own line.', 'hit');
   } else {
     b.blast(victim, 8, 219);
     b.strike(victim);
@@ -37,7 +37,13 @@ function rangeShot(b: Battle) {
         true
       );
     }
-    b.say(victim, aim === 'pier' ? 'Pier gun lost. The launch is next.' : 'Ramp gone. They have the range.', 'hit');
+    b.say(
+      victim,
+      aim === 'pier'
+        ? 'They took out the pier gun and are lining up on the launch.'
+        : 'They’ve hit the ramp and zeroed in on us.',
+      'hit'
+    );
   }
   b.add('volley', 1);
   b.reset('volley', b.hard ? 23 : b.gentle ? 38 : 29);
@@ -55,7 +61,7 @@ export const landing: OperationScript = {
     b.scan('D2', 12);
   },
   step(b) {
-    if (!b.owns('launch')) return b.fail('Launch and second company lost.');
+    if (!b.owns('launch')) return b.fail('The assault launch went down with Second Company aboard.');
     const down = b.count(batteries);
     if (down === 2) {
       const intact = b.owns('pier');
@@ -80,14 +86,14 @@ export const landing: OperationScript = {
           'B4',
           true
         );
-      b.say('B4', 'Gun guard moving south. B1 leads behind their barrels.', 'static');
+      b.say('B4', 'The guard is heading south. Go through B1 to get behind the guns.', 'static');
       b.scan('B1', 14);
     }
     if (b.flag('feint') && !b.flag('bypass') && b.troops('B1', 18).some((u) => u.type === 'scout')) {
       b.set('bypass', true);
       const spotter = b.buildings.find((p) => p.team === 1 && p.hp > 0 && p.type === 'power');
       if (spotter) b.strike(spotter);
-      b.say('B1', 'Rear sight in our hands. The next shot goes back at the guns.', 'static');
+      b.say('B1', 'We’ve taken the rear sight, so their next shot goes back at them.', 'static');
     }
     if (!b.flag('water') && b.troops('D2', 17).some((u) => u.type === 'skimmer')) {
       b.set('water', true);
@@ -99,7 +105,7 @@ export const landing: OperationScript = {
           b.strike(gun, 186);
         }
       }
-      b.say('D2', 'Skimmers hit the firing circuits. Fifteen seconds to hit the gun line.', 'water');
+      b.say('D2', 'Our skimmers knocked out the firing circuits. Hit the guns in the next fifteen seconds!', 'water');
     }
     rangeShot(b);
     b.targets(...batteries);
@@ -112,7 +118,7 @@ export const landing: OperationScript = {
       'Next salvo ' + seconds(b.n('clock:volley')) + ' · Pier ' + percent(b.get('pier')),
       b.flag('bypass')
         ? 'Their guns are ranging on each other.'
-        : 'Outriders draw the guard to B4. Skimmers can run D2.'
+        : 'Draw the guard to B4 with an Outrider or send skimmers through D2.'
     );
   },
 };
@@ -149,7 +155,9 @@ function redirect(b: Battle, defending: boolean) {
   }
   b.say(
     'C4',
-    defending ? 'Collector banks braced. The works are cold.' : 'Guns dark. Sending the relief column east.',
+    defending
+      ? 'We’ve shut down production to reinforce the collectors.'
+      : 'We’ve cut power to the guns to send reinforcements east.',
     'load'
   );
   b.reset('shift', 34);
@@ -167,7 +175,7 @@ export const brownout: OperationScript = {
     b.scan('E1', 13, 12);
   },
   step(b) {
-    if (!collectors.some((key) => b.owns(key))) return b.fail('Both collector housings lost.');
+    if (!collectors.some((key) => b.owns(key))) return b.fail('Losing both collector housings cut power to the tugs.');
     const left = b.clock('shift', 0);
     const cooldown = 'Switching in ' + seconds(left);
     if (b.flag('grid') !== 'hold' && b.action('harden', 'Harden collectors', 'B2', !left, cooldown)) redirect(b, true);
@@ -194,8 +202,8 @@ export const brownout: OperationScript = {
           guard
             ? 'Surge stopped at the collector.'
             : rush
-              ? 'Empty line. Their siphon missed.'
-              : 'Collector tripped. Send a ground crew.',
+              ? 'They tapped an empty line and came up dry.'
+              : 'Send a ground crew to restart the collector.',
           'static'
         );
       }
@@ -242,7 +250,7 @@ export const brownout: OperationScript = {
           : rush
             ? 'Armor released · Guns offline'
             : 'Power feeds both flanks.',
-      'B2 hardens the housings. D2 diverts power to the counterattack.'
+      'Use B2 to reinforce the housings or D2 to power the counterattack.'
     );
   },
 };

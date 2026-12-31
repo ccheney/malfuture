@@ -94,10 +94,12 @@ export function warResult(
   plan: Plan,
   flags: Readonly<Record<string, string | number | boolean>>
 ): string {
-  const report = local('report.' + op.code + plan, '');
+  const keyForPlan = 'report.' + op.code + plan;
+  const report = local(keyForPlan, '');
   const key = materialResults[op.code];
   const held = key ? flags['dw:result:' + op.code + ':' + key] : undefined;
   if (typeof held !== 'boolean') return report;
-  const consequence = local('report.' + op.code + (held ? '.held' : '.lost'), '');
-  return [report, consequence].filter(Boolean).join(' ');
+  // Each language can fit the consequence into the sentence where it belongs.
+  // Records without asset information still use the plan alone.
+  return local(keyForPlan + (held ? '.held' : '.lost'), report);
 }

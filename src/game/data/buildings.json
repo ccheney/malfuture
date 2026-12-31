@@ -18,7 +18,7 @@
     "alloyStorage": 600,
     "prereq": [],
     "buildable": false,
-    "desc": "Core command hub. Supplies +40 Power, +500 VTX cap, +600 Alloy cap, +0.5 Alloy/s orbital drop-tether, and projects a 22-tile base influence zone. Upgradeable to Tier 4 for higher pop cap; pack into an MCV [U] to relocate."
+    "desc": "The yard supplies 40 Power and 0.5 Alloy/s, holds 500 VTX and 600 Alloy, and supports construction within 22 tiles. Upgrade it through Tier 4 for a higher population cap or pack it into an MCV [U] to relocate."
   },
   "power": {
     "id": "power",
@@ -38,7 +38,7 @@
     "storage": 0,
     "prereq": ["yard"],
     "buildable": true,
-    "desc": "Generates +100 Grid Power. Low power halves build & defense speed."
+    "desc": "The plant generates 100 Power to keep production lines and defenses running at full speed."
   },
   "refinery": {
     "id": "refinery",
@@ -59,7 +59,7 @@
     "prereq": ["yard"],
     "buildable": true,
     "spawnsHarvester": true,
-    "desc": "Refines raw Vitrix into Credits (20/s base, upgradable to T3, +1500 VTX cap). Includes 1 free Bulk Harvester."
+    "desc": "A free Bulk Harvester brings in raw Vitrix for up to 20 Credits/s. The refinery holds 1500 VTX and upgrades to Tier 3."
   },
   "silo": {
     "id": "silo",
@@ -81,7 +81,7 @@
     "prereq": ["refinery"],
     "buildable": true,
     "volatileOnDeath": true,
-    "desc": "Adds +5000 VTX credit capacity (upgradable to +10000 at Tier 2). Volatile bio-mineral blast on destruction."
+    "desc": "The silo stores 5000 VTX, or 10000 at Tier 2. Leave room around it in case it explodes."
   },
   "extractor": {
     "id": "extractor",
@@ -104,7 +104,7 @@
     "buildable": true,
     "alloyRate": 0,
     "spawnsSalvager": true,
-    "desc": "Smelts raw Scrap into Alloy (5/s base, upgradable to T3, +300 Alloy cap). Spare capacity smelts overflow VTX into Alloy (4 VTX : 1 Alloy, up to 1/s) while VTX storage is 90% full or more. Includes 1 free Salvage Crawler."
+    "desc": "A free Salvage Crawler delivers Scrap for up to 5 Alloy/s at base level. The smelter holds 300 Alloy and upgrades to Tier 3. At 90% VTX storage or higher, spare capacity converts 4 VTX to 1 Alloy at up to 1 Alloy/s."
   },
   "alloysilo": {
     "id": "alloysilo",
@@ -126,7 +126,7 @@
     "alloyStorage": 5000,
     "prereq": ["refinery"],
     "buildable": true,
-    "desc": "Reinforced salvage ingot vault. Adds +5000 Alloy storage capacity (upgradable to +10000 at Tier 2)."
+    "desc": "The vault holds 5000 Alloy and doubles its capacity to 10000 at Tier 2."
   },
   "droidbay": {
     "id": "droidbay",
@@ -170,7 +170,7 @@
     "buildable": true,
     "isWall": true,
     "continuousPlace": true,
-    "desc": "Cheap heavy perimeter wall. Bulldozes terrain obstacles, shelters nearby defenders (-30% damage, +15% range), and upgrades to T2/T3 Citadel Walls."
+    "desc": "The wall clears obstacles and shelters nearby defenders, who take 30% less damage and gain 15% more range. Upgrade the line to Tier 2 or, with Ironbloom, Tier 3."
   },
   "wallgate": {
     "id": "wallgate",
@@ -194,7 +194,7 @@
     "isWall": true,
     "isGate": true,
     "continuousPlace": false,
-    "desc": "Allied pass-through fortress gate. Opens automatically for friendly forces & harvesters while locking out enemies. Click onto a wall to convert."
+    "desc": "Convert a wall segment into a gate that opens for friendly troops and harvesters and locks enemies out."
   },
   "wallturret": {
     "id": "wallturret",
@@ -228,7 +228,7 @@
       "canHitAir": true,
       "bonusVsVehicle": 1.2
     },
-    "desc": "Fortified perimeter bastion segment crowned with a long-range autocannon turret. Best placed sparingly at key wall angles."
+    "desc": "A long-range autocannon mounted on a wall can cover several approaches from a corner."
   },
   "turret": {
     "id": "turret",
@@ -265,7 +265,7 @@
         }
       }
     },
-    "desc": "Twin autocannon perimeter defense. Targets ground and air."
+    "desc": "Twin autocannons engage troops on the ground and aircraft overhead."
   },
   "factory": {
     "id": "factory",
@@ -307,7 +307,7 @@
     "prereq": ["droidbay"],
     "buildable": true,
     "requiresPower": true,
-    "desc": "LEO satellite & radar uplink. Unlocks Orbital Sat-Scan, Orbital Launchpad, Drone Helipad, Swarm Hive Turret, Aegis EMP Pylon, Counter-Battery Artillery & Sapper Droids."
+    "desc": "The orbital link unlocks Orbital Sat-Scan, the Orbital Launchpad, Drone Helipad, Swarm Hive Turret, Aegis EMP Pylon, Counter-Battery Artillery and Sapper Droids."
   },
   "launchpad": {
     "id": "launchpad",
@@ -328,7 +328,7 @@
     "prereq": ["refinery", "radar"],
     "buildable": true,
     "requiresPower": true,
-    "desc": "Reusable two-stage Starship & Mechazilla spaceport. Build a reusable Starship stack once, load 5 Starshield satellites per launch, catch both stages, and sweep FoW across 2 passes."
+    "desc": "A single Starship stack carries 5 Starshield satellites per launch. While they scout through the Fog of War over 2 passes, Mechazilla catches both stages for reuse."
   },
   "hive": {
     "id": "hive",
@@ -373,7 +373,7 @@
       "bonusVsVehicle": 1.2,
       "bonusVsDroid": 1.25
     },
-    "desc": "Autonomous VLS swarm turret (80-drone reserve). Launches returning micro-drone sorties and fabricates replacements over time."
+    "desc": "The turret sends micro-drones out from a reserve of 80, recovers survivors and builds replacements between sorties."
   },
   "emptower": {
     "id": "emptower",
@@ -408,7 +408,7 @@
       "bonusVsAir": 2.2,
       "bonusVsDroid": 1.8
     },
-    "desc": "High-power microwave dome tower. Vaporizes incoming drone swarms/missiles & EMP-stuns machines."
+    "desc": "The microwave field destroys incoming swarms and missiles and stuns enemy machines."
   },
   "artillery": {
     "id": "artillery",
@@ -442,7 +442,7 @@
       "bonusVsVehicle": 1.35,
       "bonusVsSiege": 1.5
     },
-    "desc": "Long-range counter-battery artillery emplacement (23.5 range, 6.0 min blind spot). Ground-only; punishes unescorted siege units and armor columns."
+    "desc": "The gun can shell approaching siege walkers and tanks at 6.0 to 23.5 range. It needs cover against aircraft and enemies inside its minimum range."
   },
   "repairbay": {
     "id": "repairbay",
@@ -470,7 +470,7 @@
     "droneHp": 65,
     "droneSpeed": 18,
     "droneHoverHeight": 2.4,
-    "desc": "Dispatches 6 destroyable repair drones (44 HP/s each, costs Alloy) across your entire base area of influence to repair vehicles, walls, and structures. Destroyed drones slowly regenerate."
+    "desc": "Six repair drones use Alloy to repair vehicles, walls, and structures anywhere in your base at 44 HP/s each. The depot gradually replaces drones lost to enemy fire."
   },
   "sam": {
     "id": "sam",
@@ -503,7 +503,7 @@
       "airOnly": true,
       "bonusVsAir": 1.85
     },
-    "desc": "Homing missile battery. Targets aircraft only."
+    "desc": "The battery fires homing missiles at aircraft only."
   },
   "helipad": {
     "id": "helipad",
@@ -524,7 +524,7 @@
     "prereq": ["factory", "radar"],
     "buildable": true,
     "trains": "vehicle",
-    "desc": "Flight deck for gunships, interceptors and troop dropships."
+    "desc": "The flight deck launches gunships, interceptors and troop dropships."
   },
   "tech": {
     "id": "tech",
@@ -544,7 +544,7 @@
     "storage": 0,
     "prereq": ["factory", "radar"],
     "buildable": true,
-    "desc": "Tier-3 research core. Unlocks Maglev Rail-Tanks, Purge Droids, Siege Striders, Prism Obelisk & Catalyst Cannon."
+    "desc": "Tier 3 research unlocks Maglev Rail-Tanks, Purge Droids, Siege Striders, the Prism Obelisk and Catalyst Cannon."
   },
   "obelisk": {
     "id": "obelisk",
@@ -606,7 +606,7 @@
         }
       }
     },
-    "desc": "High-energy Vitrix beam tower. Offline during low power."
+    "desc": "The tower fires a concentrated Vitrix beam while your grid has enough power."
   },
   "superweapon": {
     "id": "superweapon",
@@ -628,7 +628,7 @@
     "buildable": true,
     "requiresPower": true,
     "volatileOnDeath": true,
-    "desc": "Orbital Vitrix accelerator. Unlocks devastating Catalyst Strike every 90s."
+    "desc": "The cannon can call in a Catalyst Strike every 90s."
   },
   "geotap": {
     "id": "geotap",
@@ -652,7 +652,7 @@
     "requiresGeovent": true,
     "creditsPerSec": 12,
     "alloyRate": 1.5,
-    "desc": "Geothermal fissure extractor. Generates +240 Grid Power plus steady VTX and Alloy trickle when placed on a geothermal vent."
+    "desc": "On a geothermal vent, the tap generates 240 Power and a steady supply of VTX and Alloy."
   },
   "sleeper": {
     "id": "sleeper",
@@ -694,7 +694,7 @@
       "canHitAir": true,
       "ambushBonusMult": 1.5
     },
-    "desc": "Concealed ambush bunker. Remains stealthed until hostiles approach or SPRING is triggered, dealing +50% opening ambush damage."
+    "desc": "The bunker stays hidden until enemies approach or you trigger SPRING. Its opening shots deal 50% more damage."
   },
   "relay_pylon": {
     "id": "relay_pylon",
@@ -724,7 +724,7 @@
         "alloyCost": 40
       }
     },
-    "desc": "Compact grid extender (+35 Power, 16-tile build radius). Chains forward outposts and boosts adjacent defense fire rate."
+    "desc": "The relay generates 35 Power, lets you build within 16 tiles and speeds up nearby defenses."
   },
   "aegis_dome": {
     "id": "aegis_dome",
@@ -762,7 +762,7 @@
         "shieldRegen": 48
       }
     },
-    "desc": "Projects a 7-tile hexagonal energy shield dome (2600 barrier HP, regenerates 38/s) absorbing enemy bombardment and Catalyst Strikes."
+    "desc": "A hexagonal energy shield covers a 7-tile radius against bombardment and Catalyst Strikes. The base barrier has 2600 HP and regenerates 38 HP/s before faction bonuses."
   },
   "wonder": {
     "id": "wonder",
@@ -789,6 +789,6 @@
     "wonderStages": 3,
     "stageCost": 2200,
     "stageAlloyCost": 750,
-    "desc": "Monumental 3-stage Wonder structure (+1000 VTX/Alloy cap). Completing Stage 3 radiates faction-wide buffs and starts Wonder Victory."
+    "desc": "The spire adds 1000 VTX and 1000 Alloy storage. Finish all 3 stages to give your forces faction bonuses and start the Wonder victory countdown."
   }
 }

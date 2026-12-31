@@ -127,11 +127,7 @@ function getSubtle(): PqcSubtleCrypto {
   const subtle = globalThis.crypto?.subtle as unknown as PqcSubtleCrypto | undefined;
   if (!subtle) {
     throw new Error(
-      t(
-        'uiFront.net.pqc.httpsRequired',
-        undefined,
-        'Secure connections are unavailable in this browser (open the game over HTTPS)'
-      )
+      t('uiFront.net.pqc.httpsRequired', undefined, 'Open the game over HTTPS so your browser can connect securely.')
     );
   }
   return subtle;

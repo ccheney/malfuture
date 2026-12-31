@@ -441,13 +441,13 @@ export function renderSavesAndReplays(
       this.savesReplayStatus.textContent = t(
         'uiFront.saves.replayRecording',
         undefined,
-        'Recording this match — ready to export.'
+        'You can export this replay while the match is still being recorded.'
       );
     } else if (exportReady) {
       this.savesReplayStatus.textContent = t(
         'uiFront.saves.replayReadyExport',
         undefined,
-        'Match replay ready to export (.malfreplay).'
+        'You can now export the replay as a .malfreplay file.'
       );
     } else {
       this.savesReplayStatus.textContent = t('uiFront.saves.noReplayLoaded', undefined, 'No active replay loaded.');
@@ -599,7 +599,7 @@ export function setPublishReplayState(
     void this._copyTextToClipboard(
       state.url,
       statusEl,
-      t('uiFront.publish.publishedCopied', undefined, 'Published & share link copied to clipboard!')
+      t('uiFront.publish.publishedCopied', undefined, 'Replay published. The link is on your clipboard.')
     );
   } else if (resultEl && !state.url) {
     resultEl.hidden = true;

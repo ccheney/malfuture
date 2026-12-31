@@ -1,16 +1,46 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'vite-plus/test';
 import { dispatchAudioCues } from '../src/app/audioBridge.js';
 import { operationFor } from '../src/game/campaign/deadWeight/book.js';
 import type { FieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { loadWarMap } from '../src/game/map/campaign/warMap.js';
 import { contactNotice, surveySector } from '../src/game/campaign/deadWeight/survey.js';
+import { setActiveCatalog } from '../src/i18n/format.js';
+import { SUPPORTED_LOCALES } from '../src/i18n/types.js';
+import { reportText } from '../src/i18n/warReports.js';
 import { splitJumpSuffix } from '../src/ui/alertStack.js';
 import { WarField } from '../src/ui/warField.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
 const operation = operationFor('rustborn-01')!;
 const map = loadWarMap(operation, 343);
+
+test('old checkpoint logs and current reports both translate their changing field values', () => {
+  // A resumed mission can contain both versions of a notice in one log.
+  const messages = [
+    'A winch works faster. A destroyed die can be dredged from B5.',
+    'A winch is faster, but you can dredge up a destroyed die at B5.',
+    'Last gun lost. The remaining crawler had 74% hull.',
+    'When we lost our last gun, the surviving crawler still had 74% hull.',
+  ];
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      const reports = JSON.parse(readFileSync('src/i18n/locales/' + locale + '/warField.json', 'utf8'));
+      setActiveCatalog(locale, reports, {});
+      for (const message of messages) {
+        const text = reportText(message);
+        if (locale === 'en') assert.equal(text, message);
+        else assert.notEqual(text, message, locale);
+        assert.ok(text.includes(message.includes('B5') ? 'B5' : '74'), locale);
+        assert.doesNotMatch(text, /\{v\d+\}/);
+      }
+    }
+  } finally {
+    setActiveCatalog('en', {});
+  }
+});
+
 test('field notices distinguish visible fronts without disclosing a hidden contact or breaking the jump key', () => {
   for (const cell of Object.values(map.campaign.cells)) {
     const { x, z } = cell.worldCenter;

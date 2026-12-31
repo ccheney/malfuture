@@ -1708,7 +1708,7 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
             });
           }
           if (typeof sim.pushAlert === 'function') {
-            sim.pushAlert('corrosion', 'CORROSION! Unit taking Vitrix radiation!', u.x, u.z, lt, {
+            sim.pushAlert('corrosion', 'Vitrix radiation is corroding this unit!', u.x, u.z, lt, {
               key: 'alert.corrosion',
             });
           }

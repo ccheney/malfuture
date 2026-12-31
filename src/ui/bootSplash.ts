@@ -35,14 +35,14 @@ export { drawWorldGraphDiagram, extractWorldGraphDiagramData, resolveThemeAccent
 // These tips show on the boot splash, before a faction is chosen, so they keep the generic
 // unit and building names on purpose (#125); in-match text uses the faction lore names.
 export const BOOT_TACTICAL_TIPS: readonly string[] = Object.freeze([
-  'Vitrix crystal veins are finite — expand early toward contested Voltaic & Starfire fields.',
-  'Alloy Smelters spawn a free Salvage Crawler; escort Crawlers to mid-map scrap yards.',
-  'Upgrade your Construction Yard (Tier I–IV) to expand Population Cap up to 120.',
-  'Distant Megacity districts glow faintly through unexplored Fog-of-War storm clouds.',
-  'Use Stealth Bio-Parks to conceal ambush squads and flank enemy Salvage Crawlers.',
-  'Right-click with Salvage Crawlers on world scrap fields or battlefield wreckage to haul Alloy.',
-  'Press [Space] to pause & mute, [T] for the Tech Tree, and [H] to snap to your Yard.',
-  'Host or join 2–6 player online skirmishes from the lobby.',
+  'Vitrix runs out. Expand toward Voltaic and Starfire fields before your rivals claim them.',
+  'Each Alloy Smelter comes with a free Salvage Crawler. Give it an escort for the trip to the central scrap yards.',
+  'Upgrade your Construction Yard from Tier I to Tier IV to raise your population cap to 120.',
+  'Even through the storm clouds of the Fog of War, you can see the faint glow of distant Megacity districts.',
+  'Hide a squad in a Stealth Bio-Park to catch enemy Salvage Crawlers on the flank.',
+  'With a Salvage Crawler selected, right-click a scrap field or a wreck to haul Alloy back to base.',
+  'Press [Space] to pause and mute, [T] to open the Tech Tree or [H] to jump to your Yard.',
+  'From the lobby you can host or join an online skirmish for 2–6 players.',
 ]);
 
 const EMBER_COLORS = ['#2cf6ff', '#f5b93b', '#c842ff', '#9eff38', '#7ef9ff'];

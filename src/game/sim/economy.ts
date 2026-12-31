@@ -1002,7 +1002,7 @@ export const economyMethods = {
       const siloName = getDefName(BUILDINGS.silo, this._getTeamFactionId(team)) || 'Silos';
       this.pushAlert(
         'storage',
-        `${siloName}s needed! Credit storage full.`,
+        `You need a ${siloName} to store more credits.`,
         alertPos?.x ?? 0,
         alertPos?.z ?? 0,
         team,
@@ -1057,7 +1057,7 @@ export const economyMethods = {
       const alertPos = hasWorldPos ? { x: worldX, z: worldZ } : findTeamEconomyAnchor(this, team, 'extractor');
       this.pushAlert(
         'alloy_storage',
-        `${alloySiloName} needed! Alloy storage full.`,
+        `You need more Alloy storage (${alloySiloName}).`,
         alertPos?.x ?? 0,
         alertPos?.z ?? 0,
         team,

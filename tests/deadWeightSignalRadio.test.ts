@@ -95,7 +95,7 @@ test('G5 the wreck is recoverable without a false cleanup warning after both tea
     assert.equal(b.ended, false);
     assert.equal(b.flag('saved'), 1);
     assert.equal(
-      readFieldLog(b.rt).some((entry) => entry.message.includes('Cleanup crew coming')),
+      readFieldLog(b.rt).some((entry) => entry.message.startsWith('Their cleanup crew')),
       survivor
     );
     assert.deepEqual(calls(b), survivor ? [['dw-command-G5', 'E2']] : []);

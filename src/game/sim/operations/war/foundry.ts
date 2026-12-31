@@ -32,7 +32,7 @@ export const punchIn: OperationScript = {
       shelter = b.building('bunker');
     const kills = Number(!a) + Number(!d);
     if (!shelter || shelter.team !== 0)
-      return b.fail('The shift bunker collapsed. ' + kills + ' of 2 crawlers destroyed.');
+      return b.fail('We destroyed ' + kills + ' of 2 crawlers before the shift bunker collapsed.');
     if (kills === 2) {
       const intact = b.owns('press') && !!b.get('hopper');
       b.result('press', intact);
@@ -41,20 +41,21 @@ export const punchIn: OperationScript = {
     const gun = b.units.some((u) => u.team === 0 && armed(u));
     if (!gun)
       return b.fail(
-        'Last gun lost. ' +
-          (kills ? 'The remaining crawler had ' + percent(a ?? d) + ' hull.' : 'Both targeting crawlers survived.')
+        kills
+          ? 'When we lost our last gun, the surviving crawler still had ' + percent(a ?? d) + ' hull.'
+          : 'We lost our last gun while both targeting crawlers were still active.'
       );
     const roof = b.building('roof');
     if (a && roof && b.now < 4.5) b.fx('laser', a, roof, 5, b.now / 4.5);
     else if (roof && b.once('roof')) {
       b.strike(roof);
-      b.say('D2', 'Range shot. Scale house flattened.', 'hit');
+      b.say('D2', 'Their ranging shot flattened the scale house.', 'hit');
     }
     const playerMoved = b.units.some((u) => u.team === 0 && armed(u) && distance(u, b.at('B1')) > 14);
     if ((playerMoved || kills || (a && a.hp < a.maxHp) || (d && d.hp < d.maxHp)) && b.once('commit')) {
       b.set('engaged', true);
       b.scan('D4', 9);
-      b.say('B4', 'Second hull lining up on the shift bunker.', 'load');
+      b.say('B4', 'The second ship is lining up a strike on the shift bunker.', 'load');
     }
     const hopper = b.get('hopper');
     if (
@@ -67,7 +68,7 @@ export const punchIn: OperationScript = {
       for (const unit of b.units)
         if (unit.team === 1 && armed(unit) && distanceToLine(unit, b.at('D2'), b.at('C4')) < 34) b.strike(unit);
       for (let i = 0; i < 4; i++) spawnSiteBuilding(b.sim, 0, 'C3', 'wall', 1, i);
-      b.say('C3', 'Hopper down. The press is buried.', 'breach');
+      b.say('C3', 'The hopper came down on the press.', 'breach');
     }
     if (kills === 1 && b.once('pit')) {
       const survivor = (a ?? d)!;
@@ -76,7 +77,7 @@ export const punchIn: OperationScript = {
       b.radio('I1Rockets', 'C4');
       const bay = a ? 'D4' : 'E4';
       b.scan(bay, 60, 10);
-      b.say(bay, 'Pit crew free. Vent exposed. Skimmers inbound.', 'flight');
+      b.say(bay, 'The pit crew got out, but skimmers are closing on the exposed vent.', 'flight');
       b.reset('lock', 56);
       b.set('retreat', true);
       b.save(1, gun && shelter.hp > 350);
@@ -90,7 +91,8 @@ export const punchIn: OperationScript = {
     const left = b.clock('lock', range, firing);
     if (firing) {
       b.fx('laser', painter, shelter, 8, 1 - left / range, left < 10);
-      if (left < 30 && b.once('lock:' + kills)) b.say('B4', 'Range lock on the bunker. Armor breaks the beam.', 'load');
+      if (left < 30 && b.once('lock:' + kills))
+        b.say('B4', 'A tank in the beam can break their lock on the bunker.', 'load');
       const block = b.units.find(
         (u) => live(u) && u.team === 0 && u.type === 'tank' && distanceToLine(u, painter, shelter) < 5.5
       );
@@ -103,7 +105,7 @@ export const punchIn: OperationScript = {
       }
       if (left <= 0 && !block) {
         b.strike(shelter);
-        return b.fail('Aurelia landed the second ship. You destroyed ' + kills + ' of 2 targeting crawlers.');
+        return b.fail('We destroyed ' + kills + ' of 2 targeting crawlers before Aurelia landed the second ship.');
       }
     }
     b.targets('lead', 'rear');
@@ -118,9 +120,11 @@ export const punchIn: OperationScript = {
       firing
         ? 'Landing in ' + seconds(left) + ' · Tanks break the beam'
         : b.now < 4.5
-          ? 'An empty scale is taking the first shot.'
-          : 'Range shot. Scale house flattened.',
-      hopper ? 'C3 crushes the escort. A3 saves the press.' : 'The wreck screens the road. The press is gone.'
+          ? 'The first shot is aimed at the empty scale house.'
+          : 'Their ranging shot flattened the scale house.',
+      hopper
+        ? 'Drop the hopper at C3 to crush the escort or take the route through A3 to save the press.'
+        : 'The wreck blocks their line of fire, but it buried the press.'
     );
   },
 };
@@ -137,7 +141,7 @@ function casting(b: Battle, k: (typeof beds)[number], cell: Cell, powered: boole
     if (b.travel(rigKey, [bed], false, 11)) {
       b.set('hook:' + k, true);
       b.set('route:' + rigKey, 0);
-      b.say(cell, 'Tow hooked. Cut it before the garage.', 'tow');
+      b.say(cell, 'Cut the tow cable before they reach the garage.', 'tow');
       b.radio('I2', cell);
     }
   }
@@ -152,7 +156,7 @@ function casting(b: Battle, k: (typeof beds)[number], cell: Cell, powered: boole
       b.say('C1', 'A stolen hull is coming back plated.', 'forge');
     } else {
       b.spawn(0, cell, ['tank']);
-      b.say(cell, 'Tow cut. Hull reclaimed.', 'tow');
+      b.say(cell, 'Cutting the tow freed our hull.', 'tow');
     }
     b.set('stolen:' + k, true);
   }
@@ -201,11 +205,11 @@ function emergencyPower(b: Battle) {
     if (b.action('melt-bed', 'Melt west bed for a tank', 'B3')) {
       b.strike('west');
       b.spawn(0, 'B3', ['tank']);
-      b.say('B3', 'Last pour. The west bed is gone.', 'forge');
+      b.say('B3', 'That was the last pour from the west bed.', 'forge');
     }
     return;
   }
-  b.fail('No guns, no power and no second bed to melt.');
+  b.fail('We lost the guns and the power, with no second bed left to melt down.');
 }
 
 export const hotMetal: OperationScript = {
@@ -220,7 +224,7 @@ export const hotMetal: OperationScript = {
   },
   step(b) {
     const alive = beds.filter((k) => b.owns(k)).length;
-    if (!alive) return b.fail('Both casting beds are down. The foundry is lost.');
+    if (!alive) return b.fail('Losing both casting beds put the foundry out of action.');
     const n = b.count(['garage', 'gun1', 'gun2']);
     const turbines = b.buildings.filter(
       (x) => x.team === 0 && x.type === 'power' && x.hp > 0 && x.buildProgress >= 1 && !x.poweredOff
@@ -231,7 +235,7 @@ export const hotMetal: OperationScript = {
     if (n === 3) return b.win(b.flag('both') ? 'B' : 'A');
     const westLive = turbines >= 2 || (turbines === 1 && !b.owns('east'));
     if (turbines === 1 && !b.owns('east') && b.once('reroute'))
-      b.say('B3', 'East bed lost. Shifting power west.', 'forge');
+      b.say('B3', 'We’re shifting power west after losing the east bed.', 'forge');
     casting(b, 'east', 'D3', turbines >= 1);
     casting(b, 'west', 'B3', westLive);
     emergencyPower(b);
@@ -266,7 +270,7 @@ export const hotMetal: OperationScript = {
         );
     }
     b.show(
-      'Break the north garage and both road guns',
+      'Destroy the north garage and both road guns',
       n + '/3 down · ' + alive + ' beds · ' + b.n('pours') + ' cast',
       warnings.join(' · ') || (b.disabled('garage') ? '' : 'The garage plates stolen hulls.'),
       turbines === 0

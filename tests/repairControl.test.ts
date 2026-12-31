@@ -98,7 +98,10 @@ test('repair readouts use the owner’s faction, rates and localized currency ac
     const inspect = (e: typeof wonder | typeof worker) =>
       getEntityInspectorData({}, e as unknown as Parameters<typeof getEntityInspectorData>[1]).description;
     assert.match(inspect(worker), /1 Alloy per 25 HP.*1 Alloy per 10 HP.*owner pays/);
-    assert.match(inspect(wonder), /Arc-Welder Spider.*12 HP\/s.*independently.*4\.4 HP\/s.*1 Alloy per 10 HP/);
+    assert.match(
+      inspect(wonder),
+      /Arc-Welder Spider.*12 HP\/s.*each depot drone.*4\.4 HP\/s on its own.*1 Alloy per 10 HP/
+    );
   } finally {
     await setLocaleForTest(previous);
   }

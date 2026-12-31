@@ -607,7 +607,7 @@ export class FrontMenuController {
         this.briefTag.textContent = t(
           'html.front.tutorialIntro',
           undefined,
-          'New to MALFUTURE? A tactical coach guides you through a live match, from powering your base to fielding your first tank.'
+          'Learn as you play a live skirmish. Your coach will walk you through everything from powering your base to rolling out your first tank.'
         );
       return;
     }

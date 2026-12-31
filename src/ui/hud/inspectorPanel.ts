@@ -383,7 +383,7 @@ function renderLaunchActions(
         ? t(
             'uiHud.launchpad.buildStackTooltip',
             undefined,
-            'Construct permanent Super Heavy + Starship stack with Mechazilla recovery'
+            'Build the permanent Super Heavy and Starship stack with Mechazilla recovery'
           )
         : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
       bt.addEventListener(
@@ -429,7 +429,7 @@ function renderLaunchActions(
         ? t(
             'uiHud.launchpad.buildSatsTooltip',
             { count: LAUNCHPAD_CONFIG.satCount },
-            `Load ${LAUNCHPAD_CONFIG.satCount} Starshield recon satellites into Starship payload bay`
+            `Load ${LAUNCHPAD_CONFIG.satCount} Starshield recon satellites into Starship’s payload bay`
           )
         : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
       bt.addEventListener(
@@ -469,7 +469,7 @@ function renderLaunchActions(
         ? t(
             'uiHud.launchpad.launchTooltip',
             undefined,
-            'Launch Starship into LEO to deploy Starshield and catch both stages via Mechazilla'
+            'Send Starship into low orbit to deploy Starshield. Mechazilla recovers both stages.'
           )
         : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
       bt.addEventListener(
@@ -1725,7 +1725,7 @@ export function buildFactionInspectorActions(
         ? t(
             'uiHud.support.decommissionTip',
             undefined,
-            'Retires this vehicle and returns its Core to a nearby vault. No refund.'
+            'Retire the vehicle without a refund and return its Core to a nearby vault.'
           )
         : t('uiHud.support.vaultRequired', undefined, 'Requires a nearby vault with a free socket.'),
       disabled: !enabled,
@@ -1919,11 +1919,7 @@ function appendRustbornActions(
         keyHint: formatKeyCodeLabel(this._keybinds?.packFacility || DEFAULT_KEYBINDS.packFacility),
         className: 'comic-btn cmd-btn faction-action-btn',
         tone: 'cyan',
-        title: t(
-          'uiHud.factionAction.packRigTooltip',
-          { name: packName },
-          `Pack ${packName} into mobile convoy trailer`
-        ),
+        title: t('uiHud.factionAction.packRigTooltip', { name: packName }, `Pack ${packName} into a convoy trailer`),
         disabled: false,
         accentCyan: true,
         onClick: () => this._dispatchFactionAction(sim, playerTeam, 'packFacility', { buildingId: bId }),
@@ -1975,7 +1971,7 @@ function appendRustbornActions(
         title: t(
           'uiHud.factionAction.harpoonTooltip',
           undefined,
-          'Magnetic Harpoon enemy vehicle (-60% speed, 7.5u range)'
+          'Snare an enemy vehicle with the Magnetic Harpoon (−60% speed, 7.5u range)'
         ),
         disabled: !ready,
         accentCyan: ready && isHarpoonMode,

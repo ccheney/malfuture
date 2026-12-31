@@ -12,7 +12,7 @@ function consumePlatform(b: Battle, key: string) {
   }
   b.sim.recalculateEconomy();
   b.add('shots', 1);
-  b.say(site, 'Grid dark. Glassbone is crossing the exposed flank.', 'static');
+  b.say(site, 'Glassbone is crossing the flank where we lost power.', 'static');
   b.radio('A5');
   const attack = b.spawn(2, key === 'loop' ? 'D1' : 'A3', ['scout', 'droid', 'droid']);
   b.send(
@@ -84,7 +84,7 @@ function fireRail(b: Battle) {
     b.reset('reload', 8);
     b.blast(focus, 8.8, 860, 0);
     b.strike(focus);
-    b.say(b.cell(focus), 'Rail shot through the wall. Armor forward.', 'rail');
+    b.say(b.cell(focus), 'The rail gun breached the wall. Send the tanks through!', 'rail');
     b.save(2);
   }
 }
@@ -126,7 +126,7 @@ export const blackout: OperationScript = {
           for (const tank of escort) {
             b.sim.caches.grantOvershield(tank, 650, 65);
           }
-          b.say(line, 'Relief charge on the hover tanks. Sixty-five seconds of cover.', 'load');
+          b.say(line, 'The hover tanks have sixty-five seconds of extra protection.', 'load');
         }
       }
     }
@@ -237,10 +237,10 @@ function plume(b: Battle, port: SimBuildingState, divert: boolean) {
   b.say(
     hit,
     divert
-      ? 'Salvo hit the empty shelf. The guns are reloading.'
+      ? 'The salvo hit the empty shelf, buying us time while they reload.'
       : cover
-        ? 'Shield held. Ridge marked for counterfire.'
-        : 'The guns ranged the pad. Both batteries exposed.',
+        ? 'The shield held long enough to mark the ridge for counterfire.'
+        : 'Firing on the pad gave away both batteries.',
     'hit'
   );
   b.save(2);
@@ -305,7 +305,7 @@ export const release: OperationScript = {
       b.set('returned', true);
       b.set('divert', true);
       b.result('catch', false);
-      b.say('C4', 'Port lost. Starshields remain on station.', 'hit');
+      b.say('C4', 'Our Starshields are still on station despite the loss of the port.', 'hit');
     }
     const down = b.count(guns);
     if (down === 2 && sight && b.flag('returned')) return b.win(b.flag('divert') ? 'B' : 'A');
@@ -317,7 +317,7 @@ export const release: OperationScript = {
       !b.units.some((u) => u.team === 0 && u.hp > 0 && u.type === 'mcv') &&
       !b.flag('returned')
     )
-      return b.fail('Port and last construction rig destroyed before the return.');
+      return b.fail('We lost the port and our last construction rig before the booster returned.');
     counterfire(b);
     let detail = sight ? 'The surviving Starshields can direct your ground attack.' : 'Rebuild the Starshield Port.';
     if (port) {
@@ -330,7 +330,7 @@ export const release: OperationScript = {
           ? 'Shelf E4 takes the impact.'
           : dome
             ? 'Aegis coverage online.'
-            : 'Catch lane exposed. First seven seconds to divert.';
+            : 'The catch lane is exposed. You have seven seconds to divert.';
       else if (port.rocketStage === 'ready_to_launch') {
         if (
           b.action(

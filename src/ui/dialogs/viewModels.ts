@@ -898,8 +898,8 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
   { category: 'ORDERS', keys: ['Right-Click'], desc: 'Smart Order: Move / Attack / Capture / Harvest / Rally' },
   { category: 'ORDERS', keys: ['Shift + Right-Click'], desc: 'Queue waypoints (Move / Attack-Move / Patrol / Gather)' },
   { category: 'ORDERS', keys: ['Shift + Build Click'], desc: 'Queue 5× Droids or Vehicles' },
-  { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan tactical camera (or Middle-Mouse drag)' },
-  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom height / Nudge yaw ±20° / Reset yaw' },
+  { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan the camera or drag with the middle mouse button' },
+  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom / Rotate ±20° / Reset camera angle' },
   {
     category: 'GROUPS',
     keys: ['1–9', 'Ctrl', 'Shift', 'Alt'],
@@ -938,7 +938,7 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
     keys: ['Space', 'P', 'B', 'M', 'N', 'O', ';'],
     desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug',
   },
-  { category: 'SELECT', keys: ['Double-Click', 'Esc'], desc: 'On open ground: Clear selection' },
+  { category: 'SELECT', keys: ['Double-Click', 'Esc'], desc: 'Clear selection on open ground' },
 ];
 
 /** MANUAL_HOTKEYS with the power, unit and building names of one faction (#125, #140). */

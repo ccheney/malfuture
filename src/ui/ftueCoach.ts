@@ -481,60 +481,60 @@ function factionAdvice(faction: FactionId, armor: boolean): string {
         ? t(
             'uiHud.ftue.advice.ironbloomArmor',
             undefined,
-            'Your tougher tanks can lead the push. A screen of hounds keeps light units off their flanks.'
+            'Lead with your toughest tanks and put hounds on either side to keep light units off their flanks.'
           )
         : t(
             'uiHud.ftue.advice.ironbloom',
             undefined,
-            'Ironbloom hounds are tough for their cost. A pair guarding the haul route can stop an early raid.'
+            'A pair of Ironbloom hounds can stop an early raid on your haul route without costing you much.'
           );
     case 'glassbone':
       return armor
         ? t(
             'uiHud.ftue.advice.glassboneArmor',
             undefined,
-            'Prism shots split into nearby targets. A quick flank attack punishes tightly packed groups.'
+            'Prism shots split between nearby targets, so try catching a tight column from the flank.'
           )
         : t(
             'uiHud.ftue.advice.glassbone',
             undefined,
-            'Glassbone skimmers cross water. A short raid on exposed workers suits their speed and light armor.'
+            'Glassbone skimmers have light armor. Use their speed to cross the water, hit exposed workers and get out.'
           );
     case 'chitin':
       return armor
         ? t(
             'uiHud.ftue.advice.chitinArmor',
             undefined,
-            'A heavy shell holds the front while fast swarms wrap around the sides. Vitrix makes a good retreat route.'
+            'Let your heavy armor draw fire while the swarm attacks from both sides. Keep a route back to Vitrix for the wounded.'
           )
         : t(
             'uiHud.ftue.advice.chitin',
             undefined,
-            'Chitin troops heal on Vitrix. Wounded fighters can recover among the crystals while fresh ones take their place.'
+            'Rotate wounded Chitin fighters back onto Vitrix to heal while fresh troops hold the line.'
           );
     case 'aurelia':
       return armor
         ? t(
             'uiHud.ftue.advice.aureliaArmor',
             undefined,
-            'Hover tanks fire on the move and cross water. A river can be a flanking route or an escape.'
+            'Hover tanks can fire as they cross a river, so you can swing around a flank or cover your retreat without slowing down.'
           )
         : t(
             'uiHud.ftue.advice.aurelia',
             undefined,
-            'Aurelia troops cost more to replace. Fighting near shielded buildings gives them a safer retreat.'
+            'Aurelia troops are expensive to replace. Fight close to shielded buildings so wounded units have somewhere to fall back.'
           );
     case 'rustborn':
       return armor
         ? t(
             'uiHud.ftue.advice.rustbornArmor',
             undefined,
-            'Rustborn recover more from wrecks. Holding the ground after a fight helps pay for the next convoy.'
+            'Rustborn crews get more from every wreck. Hold the ground after a fight and the salvage can pay for your next convoy.'
           )
         : t(
             'uiHud.ftue.advice.rustborn',
             undefined,
-            'Cheap Rustborn crews can guard two routes at once. Salvage workers are worth an escort far from home.'
+            'Rustborn crews cost little enough to guard two routes at once. Send an escort with salvagers working far from home.'
           );
   }
 }
@@ -622,7 +622,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.refinery',
         { worker: unitName('harvester') },
-        'Includes a free {worker}. Short trips from Vitrix crystals mean faster credit income.'
+        'Build close to the crystals so your free {worker} can make more trips and earn credits faster.'
       )
     );
   const power = () =>
@@ -633,13 +633,13 @@ export function evaluateFtueMilestones(
         ? t(
             'uiHud.ftue.advice.lowPower',
             undefined,
-            'Low power slows production. Another generator brings the grid back toward surplus.'
+            'The grid is short on power, so production has slowed. Another generator will help bring it back up to speed.'
           )
         : openingTactic(faction),
       t(
         'uiHud.ftue.advice.power',
         { worker: unitName('harvester'), refinery: buildingName('refinery') },
-        'Your {worker} brings Vitrix to the {refinery} for credits. Power keeps production at full speed.'
+        'Your {worker} delivers Vitrix to the {refinery} for credits. Keep the grid supplied so production runs at full speed.'
       )
     );
   const barracks = () =>
@@ -649,7 +649,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.barracks',
         { unit: unitName('droid') },
-        'Unlocks {unit}. A clear exit facing the front gets reinforcements into the fight faster.'
+        'Leave a clear path to the front so the first {unit} you train here can go straight into battle.'
       )
     );
   const factory = () =>
@@ -659,7 +659,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.factory',
         { worker: unitName('harvester'), tank: unitName('tank') },
-        'Unlocks {worker} and {tank}. A refinery includes one free harvester. Extra vehicles come from here.'
+        'The refinery gives you one free harvester. Build more vehicles here, including the {worker} and the {tank}.'
       ),
       economyTactic(faction)
     );
@@ -674,7 +674,7 @@ export function evaluateFtueMilestones(
     advice: t(
       'uiHud.ftue.advice.yard',
       { yard: buildingName('yard'), cap: tier.popCap, power: tier.powerBonus },
-      '{yard} gains +{power} power and raises the population limit to {cap}. Base defense comes first.'
+      'Secure your base before upgrading your {yard} for +{power} power and a population cap of {cap}.'
     ),
     hint: upgrading ? t('uiHud.ftue.hint.upgrading', { name }, 'UPGRADING · {name}') : '',
     keyCap: formatKeyCodeLabel(kb.homeYard),
@@ -699,18 +699,18 @@ export function evaluateFtueMilestones(
         ? t(
             'uiHud.ftue.advice.relay',
             undefined,
-            'Your escorts fight along the way. Holding the ring uncontested for 3.5 seconds secures steady credits, scrap and Alloy.'
+            'Let your escorts clear the ring. Hold it uncontested for 3.5 seconds to earn steady credits, scrap and Alloy.'
           )
         : target
           ? t(
               'uiHud.ftue.advice.cover',
               undefined,
-              'Infantry take less damage in cover. An attack-move lets them fight on the way in.'
+              'Attack-move into cover so your infantry can shoot on the way in and take less damage once they arrive.'
             )
           : t(
               'uiHud.ftue.advice.scout',
               undefined,
-              'An attack-move scouts ahead and engages enemies along the way. Relays provide steady income.'
+              'Attack-move toward a relay to scout for enemies and fight anyone in your way. Holding the relay brings in steady income.'
             ),
     inProgress: false,
   });
@@ -725,7 +725,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.scrap',
         { worker: unitName('salvager') },
-        'A free {worker} gathers scrap from scrapyards and wrecks. The smelter turns it into Alloy for armor and upgrades.'
+        'Your free {worker} hauls scrap from wrecks and scrapyards to the smelter, where it becomes Alloy for armor and upgrades.'
       )
     )
   );
@@ -738,7 +738,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.defend',
         undefined,
-        'A turret covering the refinery approach can hit ground and air raiders while your army is away.'
+        'A turret on the refinery road can fend off raiders on the ground and in the air while your army is away.'
       ),
       fieldTactic(faction)
     )
@@ -753,7 +753,7 @@ export function evaluateFtueMilestones(
       t(
         'uiHud.ftue.advice.harvest',
         { factory: buildingName('factory') },
-        'Extra harvesters come from the {factory}. Staggered deliveries keep the refinery busy between trips.'
+        'Build another harvester at the {factory} so one can make a delivery while the other is out gathering Vitrix.'
       )
     )
   );
@@ -777,7 +777,7 @@ export function evaluateFtueMilestones(
         advice: t(
           'uiHud.ftue.advice.deploy',
           { mcv: unitName('mcv') },
-          'The {mcv} needs clear ground near Vitrix. Deployment opens the base construction area.'
+          'Deploy your {mcv} on clear ground near Vitrix so you can build your base beside the crystals.'
         ),
         keyCap: formatKeyCodeLabel(kb.packDeploy),
         hint: '',
@@ -1264,7 +1264,7 @@ export class FtueCoachController {
       const finish = t(
         'uiHud.ftue.advice.finish',
         undefined,
-        'Steady reinforcements keep up the pressure. Raids on enemy harvesters weaken their base before the final push.'
+        'Keep sending reinforcements and raid enemy harvesters so your opponent can’t replace losses as fast as you can.'
       );
       this._adviceEl.textContent = mode && mode !== 'skirmish' ? t(`modes.${mode}.desc`, undefined, finish) : finish;
     }

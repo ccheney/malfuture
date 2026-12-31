@@ -11,7 +11,7 @@ function steel(b: Battle) {
     const tank = b.troops('B1', 27).some((u) => u.type === 'tank');
     if (!b.flag('pulling') && b.action('steal-span', 'Hook bridge', 'B1', !!winch, 'Tow-Rig at north span')) {
       b.set('pulling', true);
-      b.say('B1', 'They see the cable. Cover that hook.', 'tow');
+      b.say('B1', 'Cover the hook! They’ve spotted the cable.', 'tow');
     }
     if (b.flag('pulling')) {
       const progress = b.hold('span', !!winch, tank ? 3.5 : 7, 1);
@@ -19,7 +19,7 @@ function steel(b: Battle) {
       if (progress >= (tank ? 3.5 : 7)) {
         b.seize('bridge');
         b.set('stolen', true);
-        b.say('B1', 'The bridge belongs to us. Armor is turning back.', 'tow');
+        b.say('B1', 'Taking the bridge forced their armor to turn back.', 'tow');
       }
     }
     b.mark('bridge', false, 'Lift span');
@@ -39,7 +39,7 @@ function steel(b: Battle) {
       b.set('magnetUsed', true);
       b.reset('coil', 13);
       orderWarGroup(b.sim, 1, 'C2', 'attack');
-      b.say('C2', 'Coil reversed. Pull their rear guard through the field.', 'tow');
+      b.say('C2', 'The magnet’s reversed. Pull their rear guard into the field.', 'tow');
       b.save(1);
     }
     b.mark('magnet');
@@ -67,7 +67,7 @@ function pour(b: Battle, index: number, shop: Cell) {
   const hostile = b.enemy(ring, 18).some(armed);
   const free = !!die && die.team === 0;
   if (fallen && b.once('lost:' + key)) {
-    b.say(shop, 'A die went into the river. South dredge has its cable.', 'tow');
+    b.say(shop, 'The south dredge has a line on the die that fell in the river.', 'tow');
     b.radio('R3');
   }
   const rigged = b.flag('hooked:' + key);
@@ -84,7 +84,7 @@ function pour(b: Battle, index: number, shop: Cell) {
       )
     ) {
       b.set('hooked:' + key, true);
-      b.say(ring, 'Line taut. Keep them off the cable.', 'forge');
+      b.say(ring, 'Keep them off the cable while it’s under tension.', 'forge');
     }
     b.pin(ring, fallen ? 'Dredge ' + cell : 'Die ' + (index + 1), 'primary', false, die);
     return;
@@ -106,7 +106,7 @@ function pour(b: Battle, index: number, shop: Cell) {
   b.sim.depositRawScrap(0, 80, { silent: true });
   const gun = spawnSiteBuilding(b.sim, 0, shop, 'turret', 1, index + 3);
   b.fx('blast', gun, undefined, 6, 1, true);
-  b.say(shop, 'Pour ' + count + ' complete. Another gun on the foundry wall.', 'forge');
+  b.say(shop, 'Pour ' + count + ' put another gun on the foundry wall.', 'forge');
   b.save(count);
 }
 
@@ -123,7 +123,7 @@ export const repossession: OperationScript = {
   },
   step(b) {
     const shop = b.owns('shears') ? 'B3' : b.owns('spare') ? 'B5' : undefined;
-    if (!shop) return b.fail('Both shears lost. ' + b.n('pours') + ' of 3 dies melted.');
+    if (!shop) return b.fail('We melted ' + b.n('pours') + ' of 3 dies before we lost both sets of shears.');
     b.mark(shop === 'B3' ? 'shears' : 'spare');
     steel(b);
     for (let i = 0; i < dies.length; i++) pour(b, i, shop);
@@ -140,14 +140,14 @@ export const repossession: OperationScript = {
     }
     const exposed = b.enemy(shop, 22).some(armed);
     b.show(
-      'Recover and melt three dies. Hold at least one set of shears.',
+      'Keep a set of shears running long enough to melt three stolen dies',
       b.n('pours') + '/3 poured · ' + friendly(b, 'towrig').length + ' tow rigs',
       exposed
         ? 'The shears are under fire.'
         : b.flag('stolen')
           ? 'Bridge in Rustborn hands.'
           : 'Anvils are crossing the cart bridge.',
-      'A winch works faster. A destroyed die can be dredged from ' + shop + '.'
+      'A winch is faster, but you can dredge up a destroyed die at ' + shop + '.'
     );
   },
 };

@@ -154,9 +154,15 @@ describe('Monolith Siege Lobby, HUD & Sync (#198)', () => {
         defenderResources: MONOLITH_SIEGE_CONFIG.defaults.defenderResources,
       });
       // Each rule row says what its selected option does
-      assert.match(harness.get('monolith-duration-desc').textContent, /^Orbital relief lands after 15 minutes/);
+      assert.equal(
+        harness.get('monolith-duration-desc').textContent,
+        'Defenders win if at least one holds out until orbital relief lands after 15 minutes.'
+      );
       assert.match(harness.get('monolith-tier-desc').textContent, /^T3 Yard behind T2 walls/);
-      assert.match(harness.get('monolith-role-desc').textContent, /^Hold the walled Citadel/);
+      assert.match(
+        harness.get('monolith-role-desc').textContent,
+        /^Defenders get at least 3,000 VTX and 700 Alloy.*40%/
+      );
       assert.match(harness.get('lobby-monolith-hint').textContent, /^1 Defender vs 1 Attacker$/);
 
       // Switching from 2P Skirmish keeps 2P (1v1) on monolith_citadel: slot 0 Defender, slot 1 Attacker
@@ -192,7 +198,7 @@ describe('Monolith Siege Lobby, HUD & Sync (#198)', () => {
       assert.equal(opts.slots[1].allianceTeam, 1);
       assert.match(
         harness.get('monolith-role-desc').textContent,
-        /^Storm the Citadel/,
+        /^Attackers start with 1,500 VTX and 200 Alloy.*×1\.40/,
         'the line follows the local side'
       );
       assert.ok(opts.slots.some((s) => s.siegeRole === 'defender'));

@@ -117,8 +117,14 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
             const key = resultKeys[op.code as keyof typeof resultKeys];
             const withAsset = (value: boolean) =>
               warResult(copy, path, { ['dw:result:' + op.code + ':' + key]: value });
-            assert.notEqual(withAsset(true), withAsset(false));
-            assert.ok(withAsset(true).startsWith(line));
+            const base = 'dw.report.' + op.code + path;
+            assert.equal(withAsset(true), results[base + '.held'], locale + ' ' + base);
+            assert.equal(withAsset(false), results[base + '.lost'], locale + ' ' + base);
+            assert.equal(new Set([line, withAsset(true), withAsset(false)]).size, 3);
+            assert.equal(warResult(copy, path, { ['dw:result:' + op.code + ':' + key]: 'unknown' }), line);
+            const alt = path === 'A' ? 'B' : 'A';
+            assert.notEqual(withAsset(true), results['dw.report.' + op.code + alt + '.held']);
+            assert.notEqual(withAsset(false), results['dw.report.' + op.code + alt + '.lost']);
           }
         }
       }

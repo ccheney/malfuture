@@ -481,28 +481,28 @@ export function getKeybindRefusal(
     return t(
       'uiHud.keybind.refusal.functionKey',
       undefined,
-      'Function keys are reserved. Press another key (Esc to cancel).'
+      'Function keys are reserved. Choose another key or press Esc to cancel.'
     );
   }
   if (!isValidBindableKeyCode(code)) {
     return t(
       'uiHud.keybind.refusal.reserved',
       undefined,
-      'Key reserved or unsupported. Press another key (Esc to cancel).'
+      'This key is reserved or unsupported. Choose another key or press Esc to cancel.'
     );
   }
   if (code === 'KeyV' && context.voiceCommandsOn) {
     return t(
       'uiHud.keybind.refusal.voicePtt',
       undefined,
-      'V is push-to-talk while voice commands are on. Press another key (Esc to cancel).'
+      'V is reserved for push-to-talk while voice commands are on. Choose another key or press Esc to cancel.'
     );
   }
   if (context.observing && OBSERVER_KEY_CODES.includes(code)) {
     return t(
       'uiHud.keybind.refusal.observer',
       undefined,
-      'H, [ and ] control the observer view. Press another key (Esc to cancel).'
+      'H, [ and ] control the observer view. Choose another key or press Esc to cancel.'
     );
   }
   return null;

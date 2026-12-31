@@ -28,7 +28,7 @@ function laySpire(b: Battle) {
         if (b.sim.placeBuilding(0, 'wonder', tx, tz)) return;
       }
   }
-  b.say('C3', 'The dial has no clear footprint. Extend the grid or build in the rear.');
+  b.say('C3', 'There’s no room on the dial. Extend the grid or build farther back.');
 }
 
 function raid(b: Battle, tower: SimBuildingState | undefined, stage: number) {
@@ -38,7 +38,7 @@ function raid(b: Battle, tower: SimBuildingState | undefined, stage: number) {
   if (mast && mast.team === 0 && mast.poweredOff && b.action('light-mast', 'Light decoy', 'B3')) {
     mast.poweredOff = false;
     b.sim.recalculateEconomy();
-    b.say(mast, 'Mast above the Spire. The next salvo will hit here.', 'static');
+    b.say(mast, 'The mast stands higher than the Spire, so it’ll draw the next salvo.', 'static');
   }
   const target = lit(mast) ? mast : lit(tower) ? tower : b.building('hall');
   const period = b.flag('starved') ? 87 : 38 - 3 * stage;
@@ -70,7 +70,7 @@ function requisition(b: Battle, stage: number) {
   b.sim.depositCredits(0, price.vtx, hall.x, hall.z);
   b.sim.depositAlloy(0, price.alloy, { silent: true });
   b.set('grant:' + stage, true);
-  b.say(hall, 'Spire section delivered. Advance the tower.', 'forge');
+  b.say(hall, 'Use the new section to raise the Spire.', 'forge');
 }
 function beam(b: Battle, tower: SimBuildingState, stage: number) {
   requisition(b, stage);
@@ -102,7 +102,7 @@ function beam(b: Battle, tower: SimBuildingState, stage: number) {
       b.strike(convoy);
       b.set('firstLight', true);
       b.set('hold:beam', 0);
-      b.say(tower, 'Supply column cut. Their battery is short of rounds.', 'volley');
+      b.say(tower, 'Cutting off their supply column left the battery short of shells.', 'volley');
     }
   }
   if (stage >= 2 && !b.disabled('guns') && b.action('suppress', 'Silence the guns', 'A2', ready, 'Beam charging')) {
@@ -144,7 +144,7 @@ export const takeover: OperationScript = {
   },
   step(b) {
     const tower = spire(b);
-    if (!tower && !b.owns('hall')) return b.fail('The charge hall is gone. No Spire remains on the grid.');
+    if (!tower && !b.owns('hall')) return b.fail('We lost the charge hall and had no Spire left to break the siege.');
     if (b.once('stock')) {
       b.sim.depositAlloy(0, 1160, { silent: true });
       b.say('D2', 'The hall has released its construction reserve.', 'forge');
@@ -202,14 +202,14 @@ export const takeover: OperationScript = {
       stage < 3 ? 'Complete the Sovereign Spire' : 'Fire through the siege ring',
       metric,
       b.player.lowPower
-        ? 'Beam paused. More power needed.'
+        ? 'The beam needs more power to resume firing.'
         : b.disabled('guns')
           ? 'West battery down.'
           : 'Salvo in ' + seconds(b.n('clock:rain', 34)) + ' · Highest live line.',
       stage > 0 && stage < 3 && b.get('hall') && !b.flag('grant:' + stage)
         ? 'Charge hall · Next shipment ' + seconds(b.n('clock:freight:' + stage, stage === 1 ? 15 : 27))
         : b.flag('starved')
-          ? 'Shell train lost. The battery must ration shots.'
+          ? 'The battery has to ration shells after losing the train.'
           : 'A Spire on C3 can destroy the supply column at stage one.'
     );
   },
@@ -238,7 +238,7 @@ function reserve(b: Battle) {
   const crews = b.units.some((u) => u.team === 0 && live(u) && (!u.flying || u.passengers?.length));
   const works = b.buildings.some((a) => a.team === 0 && a.hp > 0 && ['droidbay', 'yard'].includes(a.type));
   if (!crews && !fresh.length && !works && !b.flag('authority'))
-    b.fail('The last boarding crew is gone. No one can recover the flight recorder.');
+    b.fail('We lost the last crew that could board the wreck and recover the flight recorder.');
 }
 function boardingParty(b: Battle) {
   reserve(b);
@@ -247,7 +247,7 @@ function boardingParty(b: Battle) {
     outpost(b, 'A2', 3);
     powerUp(b, 'A2');
     b.spawn(0, 'A2', ['engineer', 'rocket', 'droid', 'droid']);
-    b.say('A2', 'Outer pad ours. Relief company on the ground.', 'flight');
+    b.say('A2', 'Reinforcements have landed on the pad we captured.', 'flight');
     b.save(1);
   }
   const liveBand = !b.disabled('antenna');
@@ -289,7 +289,7 @@ function boardingParty(b: Battle) {
   if (b.owns('motors') && b.once('engines')) {
     b.set('evacuated', true);
     b.spawn(0, 'E5', ['gunship', 'engineer']);
-    b.say('E5', 'Spare engines airborne. One more tow for the landing.', 'flight');
+    b.say('E5', 'The spare engines are airborne and can make one more tow.', 'flight');
     b.save(1);
   }
 }
@@ -304,7 +304,7 @@ function escape(b: Battle) {
       'C5',
       true
     );
-    b.say('C5', 'Flight recorder aboard the shunter. Beat the thieves to the rails.', 'rail');
+    b.say('C5', 'Cut off the shunter before the thieves escape with the flight recorder.', 'rail');
     b.radio('A8', 'C5');
   }
   const car = b.unit('shunter');
@@ -320,7 +320,7 @@ function escape(b: Battle) {
   const us = b.troops(point, 15).some((u) => !u.flying),
     them = b.enemy(point, 14).some((u) => !u.flying);
   const secondsLeft = 16 - b.hold('lift', them && !us, 16, 1);
-  if (secondsLeft <= 0) return b.fail('The boarding party escaped with the recorder from the wreck.');
+  if (secondsLeft <= 0) return b.fail('The boarding party took the recorder from the wreck and escaped.');
   if (b.hold('salvage', us, 3, 1) >= 3) b.set('authority', true);
   b.pin(b.cell(point), 'Recorder wreck', 'primary', true, point);
   if (b.visible(point)) b.fx('load', point, undefined, 15, b.n('hold:salvage') / 3);
@@ -350,7 +350,7 @@ export const bailout: OperationScript = {
         b.seize('office');
         b.set('authority', true);
         b.save(2);
-        b.say(office, 'June has the original. Deny the counterfeit band.', 'static');
+        b.say(office, 'June has the original. Stop the false transmission.', 'static');
       } else {
         b.mark('office', true, 'Recover order');
         if (b.visible(office)) b.fx('load', office, undefined, 16, open / 6);

@@ -179,7 +179,7 @@ const URBAN_FORTRESS_KITS: readonly string[] = [
 export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   wasteland: {
     id: 'wasteland',
-    brief: 'Sun-bleached frontier highways, breaker yards, and buried orbital wreckage.',
+    brief: 'Sun-bleached highways lead past breaker yards where pieces of orbital wreckage still jut from the sand.',
     ground: ['#704c3a', '#4a3830', '#966346'],
     zoneMix: {
       scrap_wastes: 1.55,
@@ -215,7 +215,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   },
   megacity: {
     id: 'megacity',
-    brief: 'Dense corporate arcologies, elevated transit arteries, and neon freight hubs.',
+    brief: 'Elevated freight lines wind between packed towers and neon loading bays.',
     ground: ['#3e434f', '#282c36', '#566173'],
     zoneMix: {
       market_fringe: 1.55,
@@ -245,7 +245,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   },
   acid_marsh: {
     id: 'acid_marsh',
-    brief: 'Contaminated delta channels, bio-conservatories, and chemical sluice stations.',
+    brief: 'Sluice gates control the flow of acid through the delta’s conservatories and chemical works.',
     ground: ['#324a3e', '#23342c', '#4e6f56'],
     zoneMix: {
       waterfront: 1.55,
@@ -280,7 +280,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   },
   voltaic_caldera: {
     id: 'voltaic_caldera',
-    brief: 'Basalt power grids, flare stacks, capacitor ridges, and storm-charged substations.',
+    brief: 'Substations on the basalt ridges take the brunt of the storms rolling over the flare stacks.',
     ground: ['#363844', '#262730', '#5a5046'],
     zoneMix: {
       energy_belt: 1.6,
@@ -310,7 +310,7 @@ export const ARCHETYPE_THEMES: Record<string, MapTheme> = {
   },
   solarpunk: {
     id: 'solarpunk',
-    brief: 'Sunlit biophilic garden terraces, turquoise freshwater canals, and Art Nouveau eco-districts.',
+    brief: 'Freshwater canals run between sunlit gardens and curved Art Nouveau terraces.',
     ...SOLARPUNK_COMMONS_LOOK,
   },
 };
@@ -450,7 +450,7 @@ const PRESET_MAP_THEMES_SHARED_BADLANDS: Omit<MapTheme, 'id' | 'brief' | 'propTy
 export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   rustbasin: {
     id: 'rustbasin',
-    brief: 'Overgrown terracotta canyon ridges flanking a luminous acid-seep valley and highway wrecks.',
+    brief: 'Vines have taken over the red ridges and the wrecks along the valley’s acid seeps.',
     ground: ['#744c38', '#4c382f', '#9c6648'],
     zoneMix: {
       scrap_wastes: 1.55,
@@ -485,7 +485,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   bridgehead: {
     id: 'bridgehead',
-    brief: 'Fortified highway causeways spanning a glowing Vitrix chasm under border checkpoints.',
+    brief: 'Border checkpoints guard the highway bridges high above a glowing Vitrix seam.',
     ground: ['#5a453c', '#3c302c', '#7c6252'],
     zoneMix: {
       border: 1.55,
@@ -521,7 +521,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   caldera: {
     id: 'caldera',
-    brief: 'Volatile central Voltaic crater ringed by geothermal flare stacks and basalt switchyards.',
+    brief: 'Geothermal flares burn beside the switchyards on the rim of the Voltaic crater.',
     ground: ['#3c3a46', '#282732', '#645448'],
     zoneMix: {
       energy_belt: 1.65,
@@ -559,7 +559,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   triad_foundry: {
     id: 'triad_foundry',
-    brief: 'Three heavy smelter districts converging on a dense central megacity foundry plaza.',
+    brief: 'The furnaces of three smelter districts face a single plaza at the heart of the city.',
     ground: ['#46444c', '#2e2d34', '#6b5548'],
     zoneMix: {
       industrial_fringe: 1.65,
@@ -594,7 +594,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   hex_crossing: {
     id: 'hex_crossing',
-    brief: 'Tri-axis transit boulevards radiating around a hexagonal Vitrix power nexus.',
+    brief: 'Three broad avenues feed the six-sided Vitrix station at the center of the crossing.',
     ground: ['#3c4554', '#262d38', '#526074'],
     zoneMix: {
       energy_belt: 1.45,
@@ -629,7 +629,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   slag_delta: {
     id: 'slag_delta',
-    brief: 'Three-branching acid estuary dividing chemical tank farms and marsh monitoring rigs.',
+    brief: 'Monitoring rigs stand in the marsh between three acid channels and the chemical tanks.',
     ground: ['#364c40', '#24352c', '#526e58'],
     zoneMix: {
       waterfront: 1.6,
@@ -664,7 +664,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   quadrant_megaplex: {
     id: 'quadrant_megaplex',
-    brief: 'Four fortified megacity quadrants linked by orthogonal neon freight boulevards.',
+    brief: 'A grid of neon freight routes links four fortified districts.',
     ground: ['#3b404d', '#252933', '#525b6e'],
     zoneMix: {
       market_fringe: 1.65,
@@ -698,7 +698,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   fourway_overpass: {
     id: 'fourway_overpass',
-    brief: 'Cruciform acid canals crossed by four elevated highway causeways and sluice controls.',
+    brief: 'Four elevated roads cross the sluice gates where two acid canals meet.',
     ground: ['#354846', '#243230', '#4f6d66'],
     zoneMix: {
       waterfront: 1.5,
@@ -733,7 +733,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   vitrix_basin: {
     id: 'vitrix_basin',
-    brief: 'Four outer command plateaus overlooking a sunken Vitrix quarry and super-deposit.',
+    brief: 'Four command posts look down into a quarry rich with Vitrix.',
     ground: ['#494246', '#302b2f', '#6d5e58'],
     zoneMix: {
       crystal_blight: 1.55,
@@ -769,26 +769,26 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   pentad_concourse: {
     ...PRESET_MAP_THEMES_SHARED_CONCOURSE,
     id: 'pentad_concourse',
-    brief: 'Five perimeter arcology wards orbiting a pentagonal boulevard and dense metro transit plazas.',
+    brief: 'A five-sided boulevard runs through the station plazas of five arcology districts.',
     propTypeFloor: 120,
     sky: { time: 0.22, lockNight: false, weatherBias: 'clear', haze: '#747da0' },
   },
   pentagon_caldera: {
     ...PRESET_MAP_THEMES_SHARED_CALDERA,
     id: 'pentagon_caldera',
-    brief: 'Five elevated basalt command ridges overlooking a volatile pentagonal Voltaic crater.',
+    brief: 'Five basalt ridges rise around a crater full of unstable Voltaic crystal.',
     propTypeFloor: 118,
     sky: { time: 0.29, lockNight: false, weatherBias: 'windstorm', haze: '#78829a' },
   },
   fivefold_estuary: {
     ...PRESET_MAP_THEMES_SHARED_ESTUARY,
     id: 'fivefold_estuary',
-    brief: 'Five-armed glowing acid estuary bridged by five highway causeways into a central refinery island.',
+    brief: 'Five causeways cross separate arms of the acid estuary to reach the refinery island.',
     propTypeFloor: 118,
   },
   pentad_ringline: {
     id: 'pentad_ringline',
-    brief: 'Five corporate arcology wards orbiting an elevated pentagonal Maglev Freight Loop and five Waystations.',
+    brief: 'The elevated Maglev line stops at one Waystation in each of the five districts.',
     ground: ['#3a3e4c', '#242733', '#545b70'],
     zoneMix: {
       market_fringe: 1.65,
@@ -823,30 +823,30 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   canyon_pentad: {
     ...PRESET_MAP_THEMES_SHARED_BADLANDS,
     id: 'canyon_pentad',
-    brief: 'Five ramped badlands mesas overlooking a sunken central oasis lagoon, five fords, and canyon hazards.',
+    brief: 'Ramps lead down from five mesas to the fords around a deep oasis.',
     propTypeFloor: 118,
   },
   six_sector_ring: {
     ...PRESET_MAP_THEMES_SHARED_CONCOURSE,
     id: 'six_sector_ring',
-    brief: 'Six perimeter metro districts orbiting a ring boulevard and dense shanty bazaars.',
+    brief: 'The ring road runs past crowded bazaars in six outlying districts.',
     propTypeFloor: 133,
   },
   spire_citadel_hex: {
     ...PRESET_MAP_THEMES_SHARED_CALDERA,
     id: 'spire_citadel_hex',
-    brief: 'Six symmetrical bastions converging on an elevated Voltaic citadel and wind ridges.',
+    brief: 'Six bastions stand on windswept ridges below the Voltaic citadel.',
     propTypeFloor: 125,
   },
   grand_causeway: {
     ...PRESET_MAP_THEMES_SHARED_ESTUARY,
     id: 'grand_causeway',
-    brief: 'Three western and three eastern strongholds split by a grand bridged cargo canal.',
+    brief: 'Bridges across a cargo canal link three western strongholds to three on the east bank.',
     propTypeFloor: 125,
   },
   orbital_graveyard: {
     id: 'orbital_graveyard',
-    brief: 'Gouged dreadnought impact trench strewn with crashed orbital hulks and Starfire pockets.',
+    brief: 'Orbital wreckage lies among pockets of Starfire in the trench a dreadnought carved.',
     ground: ['#4a3f44', '#2e272b', '#6e5854'],
     zoneMix: {
       scrap_wastes: 1.6,
@@ -880,7 +880,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   maglev_ringline: {
     id: 'maglev_ringline',
-    brief: 'Corporate arcologies and transit plazas encircling an armored elevated Maglev loop.',
+    brief: 'An armored train circles the transit plazas on a track high above the streets.',
     ground: ['#3e4452', '#262b35', '#5a6478'],
     zoneMix: {
       market_fringe: 1.55,
@@ -914,7 +914,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   shattered_causeway: {
     id: 'shattered_causeway',
-    brief: 'Five highway bridges spanning a wide glowing acid sea and fortified bio-islands.',
+    brief: 'Five bridges cross the acid sea between fortified islands.',
     ground: ['#334b42', '#21332c', '#4b7060'],
     zoneMix: {
       waterfront: 1.65,
@@ -949,7 +949,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   resonator_spire: {
     id: 'resonator_spire',
-    brief: 'Concentric highland terraces climbing toward three ancient Sacred Resonators.',
+    brief: 'Terraces climb in widening rings below three ancient Sacred Resonators.',
     ground: ['#524c48', '#34302d', '#766b62'],
     zoneMix: {
       energy_belt: 1.45,
@@ -983,7 +983,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   blackout_megaplex: {
     id: 'blackout_megaplex',
-    brief: 'Permanent neon rain beneath blackout skies, dead signage lots, and frequent Ion Storms.',
+    brief: 'Ion Storms sweep through the city, leaving whole blocks of neon signs dark in the rain.',
     ground: ['#2a2e3b', '#1a1d26', '#3d4558'],
     zoneMix: {
       market_fringe: 1.5,
@@ -1017,7 +1017,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   sunken_harbor: {
     id: 'sunken_harbor',
-    brief: 'Flooded coastal port crossed by cargo piers, sluice gates, and tidal fords.',
+    brief: 'Sluice gates and low fords break up the tidal channels between the cargo piers.',
     ground: ['#364952', '#233036', '#506b76'],
     zoneMix: {
       waterfront: 1.7,
@@ -1051,7 +1051,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   terrace_mesa: {
     id: 'terrace_mesa',
-    brief: 'Multi-tier sandstone mesas linked by switchback ramps, wind ridges, and geo vents.',
+    brief: 'Switchbacks wind past geothermal vents on the way to the sandstone ridges.',
     ground: ['#7a513b', '#523628', '#a36e4e'],
     zoneMix: {
       energy_belt: 1.5,
@@ -1086,7 +1086,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   neon_undercity: {
     id: 'neon_undercity',
-    brief: 'Sunken eco-domes, stealth bio-parks, and live transformers beneath neon boulevards.',
+    brief: 'Below the neon avenues, live transformers hum beside sunken domes and overgrown Bio-Parks.',
     ground: ['#36404a', '#232a31', '#4c5f66'],
     zoneMix: {
       market_fringe: 1.55,
@@ -1121,21 +1121,20 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   nomad_badlands: {
     ...PRESET_MAP_THEMES_SHARED_BADLANDS,
     id: 'nomad_badlands',
-    brief: 'Sweeping armor dunes, oasis fords, breaker yards, and ruptured cryo pipelines.',
+    brief: 'Ruptured coolant lines run through the breaker yards between the dunes and the oasis fords.',
     propTypeFloor: 126,
   },
   caravan_wastes: {
     ...PRESET_MAP_THEMES_SHARED_BADLANDS,
     id: 'caravan_wastes',
-    brief:
-      'Seven canyon oasis basins linked by wide MCV highways, Stealth Bio-Park ambush gorges, and Cryo bottlenecks.',
+    brief: 'Highways wide enough for an MCV link seven oases through gorges lined with Bio-Parks and coolant pipes.',
     kits: PRESET_MAP_THEMES_SHARED_BADLANDS.kits.map((k) =>
       k === 'tank_farm_depot' ? 'crashed_ship' : k === 'crashed_ship' ? 'quarry_crusher_pit' : k
     ),
   },
   bastion_caldera: {
     id: 'bastion_caldera',
-    brief: 'Elevated basalt citadel ringed by an acid moat, Starfire craters, and four highway Breach Portals.',
+    brief: 'Four highways lead from the Breach Portals past Starfire craters to the moat around the basalt citadel.',
     ground: ['#493d44', '#2e262b', '#6d5753'],
     zoneMix: {
       crystal_blight: 1.5,
@@ -1169,7 +1168,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   spire_causeway: {
     id: 'spire_causeway',
-    brief: 'Southern megacity fortress peninsula defending three bridges and a central viaduct across an acid bay.',
+    brief: 'Three bridges and a viaduct cross the acid bay to the fortress on the southern peninsula.',
     ground: ['#354846', '#243230', '#4f6d66'],
     zoneMix: {
       waterfront: 1.55,
@@ -1205,7 +1204,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   deadlock_precinct: {
     id: 'deadlock_precinct',
-    brief: 'Neon-lit civic core surrounded by four fortified cyberpunk quadrants and a circling Maglev Freight Loop.',
+    brief: 'The Maglev line circles a civic plaza at the junction of four fortified districts.',
     ground: ['#363b48', '#20242e', '#4f586b'],
     zoneMix: {
       market_fringe: 1.65,
@@ -1238,7 +1237,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   monolith_citadel: {
     id: 'monolith_citadel',
-    brief: 'Elevated 2-tier volcanic citadel above an acid moat, bridged ramp avenues, and outer Starfire rings.',
+    brief: 'The citadel rises in two tiers above the acid moat, with fields of Starfire beyond the bridges.',
     ground: ['#493d44', '#2e262b', '#6d5753'],
     zoneMix: {
       energy_belt: 1.5,
@@ -1267,7 +1266,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   iron_bastion: {
     id: 'iron_bastion',
-    brief: 'East-ridge urban fortress behind a flooded acid canal crossed by four bridges and twin tunnel portals.',
+    brief: 'Four bridges and two tunnel mouths lead to the fortress on the east ridge.',
     ground: ['#3e434f', '#282c36', '#566173'],
     zoneMix: {
       market_fringe: 1.55,
@@ -1281,7 +1280,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   gauntlet_blackout: {
     id: 'gauntlet_blackout',
-    brief: 'Neon-rain megacity stealth parks, live street transformers, canal locks, and an elevated Command Citadel.',
+    brief: 'Street Transformers light the parks and canal locks below the Command Citadel.',
     ground: ['#363b48', '#20242e', '#4f586b'],
     zoneMix: {
       market_fringe: 1.6,
@@ -1295,7 +1294,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   gauntlet_cryo_pass: {
     id: 'gauntlet_cryo_pass',
-    brief: 'Highland badlands canyon ridges, Cryo-Coolant choke corridor, and fortified East Canyon Citadel.',
+    brief: 'Coolant pipes run through a narrow pass beneath the walls of East Canyon Citadel.',
     ground: ['#704c3a', '#4a3830', '#966346'],
     zoneMix: {
       scrap_wastes: 1.5,
@@ -1329,7 +1328,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   gauntlet_causeway: {
     id: 'gauntlet_causeway',
-    brief: 'Coastal acid-marsh archipelago linked by destructible Holo-Bridges, island relays, and a Catalyst Bastion.',
+    brief: 'A chain of Holo-Bridges links the island relays to the Catalyst Bastion.',
     ground: ['#324a3e', '#23342c', '#4e6f56'],
     zoneMix: {
       waterfront: 1.55,
@@ -1362,8 +1361,7 @@ export const PRESET_MAP_THEMES: Record<string, MapTheme> = {
   },
   helios_commons: {
     id: 'helios_commons',
-    brief:
-      'Radially terraced Solarpunk eco-city with turquoise canals, vertical forest wards, and a central conservatory.',
+    brief: 'Forests climb the garden terraces above the canals that surround the central conservatory.',
     ...SOLARPUNK_COMMONS_LOOK,
     propTypeFloor: 45,
   },

@@ -86,6 +86,9 @@
   display: block;
   width: min(680px, 90vw);
 }
+.dwf-card:not(.is-result) {
+  padding-block: clamp(20px, 3.5vh, 44px);
+}
 .dwf-title {
   margin: 10px 0 18px;
   font: 800 clamp(32px, 3.4vw, 56px)/1.04 var(--font-ui);
@@ -103,11 +106,19 @@
   font-size: clamp(18px, 1.45vw, 24px);
   font-weight: 650;
   line-height: 1.28;
+  text-wrap: balance;
 }
 .dwf-account,
 .dwf-context {
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+.dwf-account,
+.dwf-copy,
+.dwf-cost,
+.dwf-plan,
+.dwf-previous {
+  text-wrap: pretty;
 }
 .dwf-account {
   border-inline-start: 2px solid var(--command);
@@ -124,13 +135,16 @@
 }
 .dwf-cost {
   color: #ffc68b;
-  margin-top: 15px;
+  margin-block: 10px 0;
+}
+.dwf-brief :is(.dwf-account, .dwf-copy, .dwf-objective) {
+  margin-bottom: 12px;
 }
 .dwf-plan {
   display: flex;
   gap: 14px;
   align-items: baseline;
-  padding: 12px 0;
+  padding: 9px 0;
   border-top: 1px solid var(--line);
 }
 .dwf-plan b {
@@ -361,15 +375,20 @@
   padding: 6px 14px;
   font-size: 15px;
 }
-@media (max-height: 760px) {
+@media (max-height: 800px) {
   .dwf-card {
     padding: 22px 28px;
     font-size: 14px;
   }
+  .dwf-card:not(.is-result) {
+    padding-block: 20px;
+  }
+  .dwf-brief :is(.dwf-account, .dwf-copy, .dwf-objective) {
+    margin-bottom: 9px;
+  }
   .dwf-title,
   .dwf-copy,
-  .dwf-objective,
-  .dwf-cost {
+  .dwf-objective {
     margin-block: 9px;
   }
   .dwf-title {
@@ -381,6 +400,12 @@
   .dwf-footer {
     margin-top: 12px;
   }
+  .dwf-layout + .dwf-footer {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+}
+@media (max-height: 760px) {
   .dwf-rail {
     top: 84px;
     max-height: clamp(128px, calc(100vh - 160px - var(--inspector-card-h, 0px)), calc(100vh - 154px));

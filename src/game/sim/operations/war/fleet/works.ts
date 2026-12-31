@@ -32,8 +32,8 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
     b.say(
       cell,
       rich
-        ? 'Rich shelf. Pull away when the tanks start leaking.'
-        : 'Gate intake open. Watch for green under the cutters.',
+        ? 'This shelf is rich, but pull back as soon as the tanks leak.'
+        : 'Watch for roots under the cutters as the gate intake opens.',
       'forge'
     );
   }
@@ -52,7 +52,9 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
         if (!rich) b.radio('A3', cell);
         b.say(
           cell,
-          rich ? 'Top layer gone. The tanks are leaking.' : 'Feeding roots exposed. Centurions can burn them.',
+          rich
+            ? 'The tanks started leaking when we stripped the top layer.'
+            : 'The roots are exposed for the Centurions to burn.',
           'breach'
         );
       }
@@ -78,7 +80,11 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
         // strips a reservoir, leaving the centre intake as a fallback.
         if (hazard) b.add('charge', 54);
         else b.strike('eastTank');
-        b.say(cell, hazard ? 'Pressure banked. Shelf on fire.' : 'Flashover took the east tank.', 'burn');
+        b.say(
+          cell,
+          hazard ? 'The shelf is burning, but we saved the pressure.' : 'Flashover took the east tank.',
+          'burn'
+        );
       }
     }
   } else {
@@ -97,7 +103,7 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
       scorch(b, cell, 17);
       b.set('purged:' + cell, true);
       b.add('charge', 54);
-      b.say(cell, 'The last row burned clean. Brake circuit primed.', 'burn');
+      b.say(cell, 'Burning the last row primed the brake circuit.', 'burn');
     }
   }
 }
@@ -115,7 +121,7 @@ export const scorchedEarth: OperationScript = {
   step(b) {
     for (const cell of seams) cut(b, cell);
     const intact = tanks.filter((key) => b.owns(key));
-    if (!intact.length) return b.fail('All three reservoirs ruptured. No brake pressure remains.');
+    if (!intact.length) return b.fail('We lost brake pressure when all three reservoirs ruptured.');
     const n = b.n('charge'),
       done = n >= fill;
     if (n >= 63) b.save(1, intact.length > 1);
@@ -136,7 +142,7 @@ export const scorchedEarth: OperationScript = {
     ) {
       b.set('burn', true);
       b.save(2);
-      b.say('C1', 'Brakes firing. Keep the bank intact.', 'burn');
+      b.say('C1', 'Keep the bank intact while the brakes fire.', 'burn');
     }
     for (const key of intact) {
       const tank = b.get(key)!;
@@ -185,7 +191,9 @@ function commission(b: Battle, cell: Cell, salvaged: boolean) {
   );
   b.say(
     cell,
-    salvaged ? 'Lathe running. First guns on the bank.' : 'Yard seized. Turning the launch rails around.',
+    salvaged
+      ? 'The lathe is back in service and the first guns are on the bank.'
+      : 'We’ve taken the yard and turned the launch rails around.',
     'forge'
   );
   b.scan('A3', 20);
@@ -201,7 +209,7 @@ function boarding(b: Battle) {
     const next = b.n('stop') % stops.length;
     if (stopped && b.once('pinned')) {
       b.sim.issueStop(yard.id);
-      b.say(b.visible(yard) ? cell : 'C4', 'Workshop pinned. The deck is opening.', 'load');
+      b.say(b.visible(yard) ? cell : 'C4', 'We’ve pinned the workshop and the deck is opening.', 'load');
     }
     const arrived = stopped || b.travel('yardship', [stops[next]], false, 12);
     const stay = b.clock('service', 16, arrived);
@@ -226,19 +234,19 @@ function boarding(b: Battle) {
         ? 'Workshop pinned.'
         : arrived
           ? 'Service deck open for ' + seconds(stay)
-          : 'Workshop folded. Track its next stop.',
-      'An Auditor can board an open yard. A ruined yard drops its lathe.'
+          : 'Track the workshop to its next stop now that it’s packed up.',
+      'Send an Auditor aboard when the yard opens. If it sinks, salvage the lathe.'
     );
   } else {
     const cell = (b.flag('berth') || 'C4') as Cell;
     if (b.once('lathe')) {
       b.health(b.pawn('lathe', cell, 'Portable lathe', 0, 'logistics', 'protect'), 1630);
-      b.say(cell, 'Lathe loose on the bank. Keep the recovery crews off it.', 'hit');
+      b.say(cell, 'Keep the recovery crews away from the lathe on the bank.', 'hit');
     }
     const tool = b.unit('lathe');
     const engineer = b.units.find((u) => u.team === 0 && u.type === 'engineer' && live(u));
     if (!tool && !engineer)
-      return b.fail('Last Auditor and the portable lathe lost. The workshop cannot be recovered.');
+      return b.fail('Without the last Auditor or the portable lathe, we couldn’t recover the workshop.');
     const post = tool ?? b.at(cell);
     const salvage = b.troops(post, 14).filter((u) => u.id !== tool?.id && !u.flying);
     const working = salvage.some((u) => u.type === 'engineer') || (!!tool && salvage.some(armed));

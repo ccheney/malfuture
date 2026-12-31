@@ -62,7 +62,7 @@ function checkForRout(b: Battle) {
   );
   const canBuild = works || friendly.some((u) => u.type === 'mcv' || u.type === 'engineer' || u.type === 'towrig');
   if (!canBuild || (b.op.mode === 'Detachment' && !friendly.some((u) => u.type === 'engineer'))) {
-    b.fail('No assault force or working production line remains.');
+    b.fail('We lost the last of our troops and can’t produce reinforcements.');
   }
 }
 

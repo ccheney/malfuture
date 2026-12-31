@@ -102,7 +102,7 @@ test('G6 a broken sonar alerts its own square and a hidden pack does not report 
     assert.equal(b.visible(hunter), false);
     assert.doesNotMatch(fieldReport(b.rt)!.opportunity, /Chitin/);
     const log = readFieldLog(b.rt);
-    assert.equal(log.find((e) => e.message.includes('Broken sonar'))?.cell, key === 'west' ? 'B2' : 'D2');
+    assert.equal(log.find((e) => e.message.includes('Without the sonar'))?.cell, key === 'west' ? 'B2' : 'D2');
     assert.ok(!log.some((e) => e.message.includes('pack reached')));
     b.scan(point, 3, 12);
     advance(b, 0.4);

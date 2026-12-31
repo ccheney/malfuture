@@ -888,7 +888,7 @@
   "uiHud.sites.freight": "3초 점령 · 열차마다 합금 +65, VTX +180",
   "uiHud.sites.freightHold": "무장 지상 유닛으로 점령합니다.",
   "uiHud.sites.fuel": "자원 공급원",
-  "uiHud.sites.gantry": "전투 후 전역의 아군 유닛과 완공된 건물의 체력을 초당 2.5 회복합니다.",
+  "uiHud.sites.gantry": "전투에서 벗어난 아군 유닛과 완공된 건물을 맵 전역에서 합금을 써서 초당 2.5씩 수리합니다. 불가사의는 제외됩니다.",
   "uiHud.sites.guard": "금고 경비병",
   "uiHud.sites.harvest": "채집차가 결정을 정제소로 운반합니다.",
   "uiHud.sites.haul": "고철 수집차로 회수",

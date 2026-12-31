@@ -54,7 +54,7 @@ export function versionRefusalMessage(kind: VersionRefusalKind, got?: unknown, e
       return t(
         'uiFront.version.lobbyPeer',
         undefined,
-        'A player tried to join with a different version of the game and was turned away.'
+        'A player couldn’t join because they’re running a different version of the game.'
       );
     case 'snapshot':
       return t(

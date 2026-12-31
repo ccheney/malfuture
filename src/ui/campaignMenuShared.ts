@@ -70,7 +70,7 @@ function buildRecoveredBackupNotice(loadResult: CampaignLoadMetaLike): CampaignS
     detail: t(
       'uiFront.campaign.noticeRecoveredDetail',
       undefined,
-      'The latest save did not finish cleanly. Your last complete campaign record was restored with progress intact.'
+      'Your last save was interrupted, so we restored the most recent complete record.'
     ),
     preservesExistingData: true,
     hasPreservedBackup: Boolean(loadResult.quarantinedRaw),
@@ -91,7 +91,7 @@ export function buildCampaignSaveNotice(
       detail: t(
         'uiFront.campaign.noticeStorageDetail',
         undefined,
-        'Campaign save storage could not be accessed right now. Existing files were not changed.'
+        'We couldn’t reach your campaign saves, so we left the existing files alone.'
       ),
       preservesExistingData: true,
       hasPreservedBackup: false,
@@ -114,7 +114,7 @@ export function buildCampaignSaveNotice(
         detail: t(
           'uiFront.campaign.noticeIncompatibleDetail',
           undefined,
-          'Saved campaign data belongs to another game version and was kept untouched. Commands below start clean without erasing that copy.'
+          'This campaign was saved in another version. You can start again here and still keep that save.'
         ),
         preservesExistingData: true,
         hasPreservedBackup: Boolean(loadResult.quarantinedRaw),
@@ -128,7 +128,7 @@ export function buildCampaignSaveNotice(
       detail: t(
         'uiFront.campaign.noticeUnreadableDetail',
         undefined,
-        'Stored campaign data could not be read and was set aside untouched. Commands below start clean without discarding that copy.'
+        'We kept a copy of the campaign we couldn’t read so you can start over without losing it.'
       ),
       preservesExistingData: true,
       hasPreservedBackup: Boolean(loadResult.quarantinedRaw),
@@ -150,7 +150,7 @@ export function buildCampaignSaveNotice(
       detail: t(
         'uiFront.campaign.noticeInterruptedDetail',
         { commands },
-        `${commands}: unfinished deployment ready to resume. Completed chapters remain intact.`
+        `You can resume the unfinished battle for ${commands} without losing any completed missions.`
       ),
       preservesExistingData: true,
       hasPreservedBackup: false,

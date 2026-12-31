@@ -742,7 +742,11 @@ export class FrontRoomController {
           this.btnMpPublicToggle.title = isPub
             ? opts.publicListed
               ? t('uiFront.room.publicListedTitle', undefined, 'Listed in Open Lobbies')
-              : t('uiFront.room.publicFullTitle', undefined, 'Public room full — not currently listed')
+              : t(
+                  'uiFront.room.publicFullTitle',
+                  undefined,
+                  'This room is full, so it no longer appears in the public list'
+                )
             : t('uiFront.room.publicUnlistedTitle', undefined, 'List room in Open Lobbies');
           this.btnMpPrivateToggle.classList.toggle('on', !isPub);
           this.btnMpPrivateToggle.setAttribute('aria-pressed', String(!isPub));
@@ -849,7 +853,7 @@ export class FrontRoomController {
             ? opts.gameMode === 'tactical_gauntlet'
               ? t('uiFront.room.launchGauntletNeedHuman', undefined, 'Tactical Gauntlet needs a human commander')
               : t('uiFront.room.launchNeedTwo', undefined, 'Seat at least two commanders to launch')
-            : t('uiFront.room.launchWaitReady', undefined, 'Waiting for every human commander to ready up');
+            : t('uiFront.room.launchWaitReady', undefined, 'Waiting for the remaining players to ready up');
       }
     }
 

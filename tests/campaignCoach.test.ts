@@ -199,7 +199,7 @@ test('each first base uses the command’s actual production names and faction b
       ironbloom: /20%/,
       glassbone: /16 tiles/,
       chitin: /roots/,
-      aurelia: /50 spare/,
+      aurelia: /50 power in reserve.*4 extra credits per second.*shields/,
       rustborn: /80% speed/,
     }[faction];
     assert.match(lesson.text, key);

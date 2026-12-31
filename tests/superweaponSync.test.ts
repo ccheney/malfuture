@@ -125,7 +125,8 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       expect(dom.get('lobby-summary-pill').textContent).toContain('Doomsday');
 
       // Each setting carries a line saying what the selected option does
-      expect(dom.get('doomsday-cap-desc').textContent).toMatch(/^No limit\. Every Orbital Slag-Silo/);
+      const unlimited = 'You can build any number of Orbital Slag-Silos, each with a Catalyst strike every 45s.';
+      expect(dom.get('doomsday-cap-desc').textContent).toBe(unlimited);
       expect(dom.get('doomsday-pace-desc').textContent).toContain('×2.25');
       expect(dom.get('doomsday-wonder-desc').textContent).toContain('120s');
 
@@ -136,7 +137,7 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       expect(dom.get('doomsday-cap-desc').textContent).toMatch(/^One Orbital Slag-Silo per commander/);
       expect(dom.get('doomsday-cap-desc').classList.contains('is-preview')).toBe(true);
       dom.get('lobby-doomsday-panel').dispatchEvent({ type: 'pointerleave', target: dom.get('lobby-doomsday-panel') });
-      expect(dom.get('doomsday-cap-desc').textContent).toMatch(/^No limit\. Every Orbital Slag-Silo/);
+      expect(dom.get('doomsday-cap-desc').textContent).toBe(unlimited);
       expect(dom.get('doomsday-cap-desc').classList.contains('is-preview')).toBe(false);
 
       // Test remaining ruleset buttons (Cap 1, Pace Fast, Wonder 240s)

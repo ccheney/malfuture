@@ -852,9 +852,13 @@ export class ExpansionHud extends CachedDomController {
   ): VaultTierSpec[] {
     const apexSummary =
       localFaction === 'glassbone'
-        ? t('uiHud.vault.apexSummary.glassbone', undefined, '+1 Extra Prism Split on Prism & Rail beams')
+        ? t('uiHud.vault.apexSummary.glassbone', undefined, 'Prism and rail beams split to hit one extra target')
         : localFaction === 'chitin'
-          ? t('uiHud.vault.apexSummary.chitin', undefined, '2× Vitrix Regen & Global Death Sporelings')
+          ? t(
+              'uiHud.vault.apexSummary.chitin',
+              undefined,
+              'Double Vitrix regeneration · Fallen troops release sporelings'
+            )
           : localFaction === 'aurelia'
             ? t('uiHud.vault.apexSummary.aurelia', undefined, '+15% Armor & +25% Shield Recharge')
             : localFaction === 'rustborn'
@@ -1338,7 +1342,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-relic-victory">${t('uiHud.mutators.relicVictoryLabel', undefined, 'Relic Victory')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.relicVictorySub', undefined, '300s ascendance countdown win condition')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.relicVictorySub', undefined, 'Hold all Cores for 300s to win')}</span>
               </div>
               <input type="checkbox" id="mut-relic-victory" class="mutator-switch" data-mutator="relicVictory"${m.relicVictory ? ' checked' : ''}${m.relics ? '' : ' disabled'}>
             </div>
@@ -1348,7 +1352,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-bridges">${t('modes.mutator.bridges.label', undefined, 'Destructible Bridges')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.bridgesSub', undefined, 'Bridge collapse & Sapper holo-repairs')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.bridgesSub', undefined, 'Blow bridges and rebuild them with Sappers')}</span>
               </div>
               <input type="checkbox" id="mut-bridges" class="mutator-switch" data-mutator="bridges"${m.bridges ? ' checked' : ''}>
             </div>
@@ -1358,7 +1362,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-sacred">${t('uiHud.mutators.sacredLabel', undefined, 'Sacred Resonators')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.sacredSub', undefined, '3-spire King-of-the-Hill control victory')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.sacredSub', undefined, 'Hold all 3 central sites to win King of the Hill')}</span>
               </div>
               <input type="checkbox" id="mut-sacred" class="mutator-switch" data-mutator="sacredVictory"${m.sacredVictory ? ' checked' : ''}>
             </div>
@@ -1368,7 +1372,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-wonders">${t('modes.mutator.wonders.label', undefined, 'Wonders')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.wondersSub', undefined, '3-stage Wonders & 240s Ascendance victory')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.wondersSub', undefined, 'Defend a Stage 3 Wonder for 240s to win')}</span>
               </div>
               <input type="checkbox" id="mut-wonders" class="mutator-switch" data-mutator="wonders"${m.wonders ? ' checked' : ''}>
             </div>
@@ -1388,7 +1392,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-diplomacy">${t('modes.mutator.diplomacy.label', undefined, 'Diplomacy')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.diplomacySub', undefined, 'Stances & bounties between human players')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.diplomacySub', undefined, 'Human players can form alliances or post bounties')}</span>
               </div>
               <input type="checkbox" id="mut-diplomacy" class="mutator-switch" data-mutator="diplomacy"${m.diplomacy ? ' checked' : ''}>
             </div>
@@ -1398,7 +1402,7 @@ export class ExpansionHud extends CachedDomController {
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">
                 <label class="mutator-label" for="mut-explored-map">${t('uiHud.mutators.exploredMapLabel', undefined, 'Explored Map')}</label>
-                <span class="mutator-sub">${t('uiHud.mutators.exploredMapSub', undefined, 'Terrain & resources explored; enemies stay hidden')}</span>
+                <span class="mutator-sub">${t('uiHud.mutators.exploredMapSub', undefined, 'Known terrain and resources, hidden enemies')}</span>
               </div>
               <input type="checkbox" id="mut-explored-map" class="mutator-switch" data-mutator="exploredMap"${m.exploredMap ? ' checked' : ''}>
             </div>
@@ -1407,7 +1411,7 @@ export class ExpansionHud extends CachedDomController {
           <div class="mutator-item">
             <div class="mutator-label-wrap">
               <span class="mutator-label">${t('modes.mutator.caches.label', undefined, 'Supply Caches')}</span>
-              <span class="mutator-sub">${t('uiHud.mutators.cachesSub', undefined, 'Salvage drop frequency across sectors')}</span>
+              <span class="mutator-sub">${t('uiHud.mutators.cachesSub', undefined, 'How often salvage drops land')}</span>
             </div>
             <div class="mutator-seg-group" role="group" aria-label="${t('modes.mutator.caches.label', undefined, 'Supply Caches')}">
               ${renderSeg('caches', CACHE_MODE_SPECS, m.caches)}
@@ -2241,7 +2245,7 @@ export class ExpansionHud extends CachedDomController {
             title: t(
               'uiHud.expInspector.relicCarrierTip',
               { yard: yardName, tech: techName },
-              `Carrying Singularity Core (-35% speed, globally exposed; return to ${yardName} or ${techName})`
+              `A Core slows its carrier by 35% and reveals its position to everyone until it reaches a ${yardName} or ${techName}.`
             ),
           });
           const ownCarriers = carriers.filter((u) => u.team === playerTeam);
@@ -2256,7 +2260,7 @@ export class ExpansionHud extends CachedDomController {
               title: t(
                 'uiHud.expInspector.dropCoreTip',
                 undefined,
-                'Drop Singularity Core onto ground with defensive shockwave pulse'
+                'Drop the Singularity Core to release a defensive shockwave'
               ),
               disabled: false,
               payload: { unitIds: carrierIds },
@@ -2265,7 +2269,7 @@ export class ExpansionHud extends CachedDomController {
             hint = t(
               'uiHud.expInspector.relicCarrierHint',
               { yard: yardName, tech: techName },
-              `Carries a Singularity Core, which sockets at a ${yardName} or ${techName}.`
+              `A Singularity Core can be secured in your ${yardName} or ${techName}.`
             );
           }
         }
@@ -2319,7 +2323,7 @@ export class ExpansionHud extends CachedDomController {
               title: t(
                 'uiHud.expInspector.ejectGarrisonTip',
                 undefined,
-                'Eject all garrisoned droids from this strongpoint'
+                'Send all garrisoned droids out of this strongpoint'
               ),
               disabled: false,
               payload: { garrisonId: gId },
@@ -2351,7 +2355,7 @@ export class ExpansionHud extends CachedDomController {
               title: t(
                 'uiHud.expInspector.ejectNearGarrisonTip',
                 undefined,
-                'Eject garrisoned droids from nearby occupied strongpoint'
+                'Send all droids out of the nearby strongpoint'
               ),
               disabled: false,
               payload: { garrisonId: nearOwnGarrison.id },
@@ -2392,11 +2396,7 @@ export class ExpansionHud extends CachedDomController {
               keyHint: null,
               className: 'comic-btn cmd-btn exp-action exp-hack-bridge',
               tone: 'cyan',
-              title: t(
-                'uiHud.expInspector.hackBridgeTip',
-                undefined,
-                'Deploy hard-light holo bridge span via control kiosk'
-              ),
+              title: t('uiHud.expInspector.hackBridgeTip', undefined, 'Use the kiosk to project a hard-light bridge'),
               disabled: false,
               payload: { sapperId, bridgeId },
               onClick: () => this.cb.onHackBridge?.(sapperId, bridgeId),
@@ -2447,7 +2447,7 @@ export class ExpansionHud extends CachedDomController {
               title: t(
                 'uiHud.expInspector.infiltrateLabTip',
                 undefined,
-                'Infiltrate enemy Core Vault structure to steal/eject socketed Singularity Cores'
+                'Infiltrate an enemy Core Vault to steal or eject its Singularity Cores'
               ),
               disabled: false,
               payload: { sapperId, buildingId },
@@ -2471,11 +2471,7 @@ export class ExpansionHud extends CachedDomController {
                   : t('uiHud.expInspector.socketedCoresOther', { count: socketedCount }, `◆ ${socketedCount} CORES`),
               className: 'badge badge-relic',
               tone: 'amber',
-              title: t(
-                'uiHud.expInspector.socketedCoresTip',
-                undefined,
-                'Socketed Singularity Cores inside this structure'
-              ),
+              title: t('uiHud.expInspector.socketedCoresTip', undefined, 'Singularity Cores held in this structure'),
             });
           }
         }

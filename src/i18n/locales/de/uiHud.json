@@ -888,7 +888,7 @@
   "uiHud.sites.freight": "3 s halten · +65 Legierung und +180 VTX pro Zug",
   "uiHud.sites.freightHold": "Mit bewaffneten Bodentruppen einnehmen.",
   "uiHud.sites.fuel": "Rohstoffquelle",
-  "uiHud.sites.gantry": "Repariert nach dem Kampf alle eigenen Einheiten und fertigen Gebäude um 2,5 TP/s.",
+  "uiHud.sites.gantry": "Der Kran verbraucht Legierung, um eigene Einheiten und fertige Gebäude auf der ganzen Karte außerhalb des Kampfes um 2,5 TP/s zu reparieren. Wunder sind ausgenommen.",
   "uiHud.sites.guard": "Tresorwache",
   "uiHud.sites.harvest": "Ein Sammler bringt Kristalle zur Raffinerie.",
   "uiHud.sites.haul": "Mit einem Schrottsammler abbauen",

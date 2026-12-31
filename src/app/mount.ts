@@ -1777,7 +1777,7 @@ async function mountGame(app: GameApp) {
           t(
             'uiFront.main.envLockedRecording',
             undefined,
-            'Day/night and weather stay as they started while this match is recorded'
+            'While recording, the game keeps the same time of day and weather settings.'
           ),
           2600
         );
@@ -2242,11 +2242,7 @@ async function mountGame(app: GameApp) {
       }
     } catch {
       live.hudRef?.showToast?.(
-        t(
-          'uiFront.main.fullscreenPermission',
-          undefined,
-          'Fullscreen requires browser permission — try clicking again'
-        ),
+        t('uiFront.main.fullscreenPermission', undefined, 'Click again to allow fullscreen in your browser'),
         2400
       );
     }
@@ -3096,7 +3092,7 @@ async function mountGame(app: GameApp) {
     void storage.saveAutosave(payload).then((res) => {
       if (res && !res.ok && res.errorCode === 'QuotaExceededError') {
         live.hudRef?.showToast?.(
-          t('uiFront.main.autosaveQuota', undefined, 'Storage quota exceeded — autosave skipped'),
+          t('uiFront.main.autosaveQuota', undefined, 'Autosave skipped because storage is full'),
           3000
         );
       }
@@ -3829,8 +3825,7 @@ async function mountGame(app: GameApp) {
         );
       } else {
         live.hudRef?.showToast?.(
-          res?.error ||
-            t('uiFront.main.voicePackUnavailable', undefined, 'Voice pack install unavailable in this browser'),
+          res?.error || t('uiFront.main.voicePackUnavailable', undefined, 'This browser can’t install the voice pack'),
           3200
         );
       }
@@ -3908,7 +3903,7 @@ async function mountGame(app: GameApp) {
       } else {
         live.hudRef?.showToast?.(
           res?.errorCode === 'QuotaExceededError'
-            ? t('uiFront.main.saveSlotQuota', undefined, 'Storage quota exceeded — unable to save slot')
+            ? t('uiFront.main.saveSlotQuota', undefined, 'Couldn’t save the match because storage is full')
             : res?.error || t('uiFront.main.saveSlotFailed', undefined, 'Failed to save slot'),
           3200
         );
@@ -3965,7 +3960,7 @@ async function mountGame(app: GameApp) {
               ? t(
                   'uiFront.main.importReplayQuota',
                   undefined,
-                  'Storage quota exceeded — playing imported replay without saving to archive'
+                  'Storage is full. The imported replay will play without saving a copy.'
                 )
               : saveRes.error ||
                   t('uiFront.main.importReplayArchiveFailed', undefined, 'Imported replay could not be archived'),
@@ -4074,7 +4069,7 @@ async function mountGame(app: GameApp) {
         subtitle: t(
           'uiFront.main.endlessHoloSubtitle',
           undefined,
-          'Holdout threshold surpassed. Endless wave escalation engaged.'
+          'You’ve held off the assault. Each new wave will hit harder.'
         ),
         severity: 'normal',
         durationMs: 3200,
@@ -4099,7 +4094,7 @@ async function mountGame(app: GameApp) {
         live.hudRef?.showToast?.(t('uiFront.main.coachReactivated', undefined, 'First-Match Coach reactivated'), 2400);
       } else {
         live.hudRef?.showToast?.(
-          t('uiFront.main.coachReset', undefined, 'First-Match Coach reset for next skirmish'),
+          t('uiFront.main.coachReset', undefined, 'The First-Match Coach will return next skirmish'),
           2400
         );
       }
@@ -4124,7 +4119,7 @@ async function mountGame(app: GameApp) {
       const meta = computeMatchmakerLobbyMeta(netSession.getLobbyState());
       if (meta.players >= meta.maxPlayers) {
         live.hudRef?.showToast?.(
-          t('uiFront.main.roomOpenSlotFirst', undefined, 'Open at least one slot before listing publicly'),
+          t('uiFront.main.roomOpenSlotFirst', undefined, 'Open a slot so others can join your public lobby'),
           3200
         );
         return;
@@ -4164,9 +4159,9 @@ async function mountGame(app: GameApp) {
             ? t(
                 'uiFront.main.observerHostEnabled',
                 undefined,
-                'Observer Host enabled — Slot 1 opened for a guest or AI (max 6 guests)'
+                'The host is observing. Slot 1 is open for a guest or AI, with up to 6 guests in all.'
               )
-            : t('uiFront.main.observerHostDisabled', undefined, 'Observer Host disabled — Host reclaimed Slot 1'),
+            : t('uiFront.main.observerHostDisabled', undefined, 'The host has left observer mode and reclaimed Slot 1'),
           2800
         );
       }
@@ -4341,7 +4336,7 @@ async function mountGame(app: GameApp) {
         t(
           'uiFront.main.replayTooLargeHost',
           { sizeMb },
-          `Replay is too large to send to guests (${sizeMb} MB). Export or publish it from here.`
+          `At ${sizeMb} MB, this replay is too large to send to guests. You can still export or publish it here.`
         ),
         4200
       );
@@ -4358,13 +4353,13 @@ async function mountGame(app: GameApp) {
         ? t(
             'uiFront.main.replayTooLargeGuest',
             undefined,
-            'The match replay is too large to send. Ask the host to publish it.'
+            'This replay is too large to send directly. Ask the host to publish it.'
           )
         : reason === 'already_sent'
           ? t(
               'uiFront.main.replayAlreadySent',
               undefined,
-              'The host already sent the match replay, and it could not be opened here.'
+              'The host sent the replay, but this device couldn’t open it.'
             )
           : t('uiFront.main.replayNoneToSend', undefined, 'The host has no match replay to send.'),
       4200
@@ -4547,7 +4542,7 @@ async function mountGame(app: GameApp) {
     onTogglePause: () => {
       if (netSession.isOnline()) {
         live.hud.showToast(
-          t('uiFront.main.pauseDisabledMp', undefined, 'Pause disabled during live multiplayer match'),
+          t('uiFront.main.pauseDisabledMp', undefined, 'Live multiplayer matches can’t be paused'),
           2200
         );
         return;
@@ -5146,7 +5141,7 @@ async function mountGame(app: GameApp) {
       }
       if (transcript) {
         live.hudRef?.showToast?.(
-          t('uiFront.main.voiceUnrecognized', { transcript }, `Voice unrecognized: "${transcript}"`),
+          t('uiFront.main.voiceUnrecognized', { transcript }, `Couldn’t match “${transcript}” to a voice command`),
           1800
         );
       }
@@ -5960,7 +5955,7 @@ async function mountGame(app: GameApp) {
           saveAutosave();
           live.pushMatchHistoryGuard();
           live.hud.showToast(
-            t('uiFront.main.navBlocked', undefined, 'Navigation blocked during match — press ESC to open Menu'),
+            t('uiFront.main.navBlocked', undefined, 'Press ESC to open the menu during a match'),
             3600
           );
         }

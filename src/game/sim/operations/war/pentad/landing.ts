@@ -54,7 +54,7 @@ export const landTheFleet = finalBattle({
     const couplers = b.count(['coupler1', 'coupler2']);
     if (ship && couplers === 2 && b.once('detached')) {
       b.set('detached', true);
-      b.say('E2', 'Both couplers open. The range house still has the safety brake.', 'breach');
+      b.say('E2', 'Both couplers are open, but the range house still controls the brake.', 'breach');
       b.radio('A9', 'E2');
     }
     if (ship && (!b.flag('detached') || b.flag('choice') !== 'B'))
@@ -79,7 +79,7 @@ export const landTheFleet = finalBattle({
       const run = b.flag('run') || b.flag('transfer');
       if (run && b.travel(k, i === 0 ? ['D3', 'C2'] : ['D4', 'C2'], false, 13)) {
         b.set('landed:' + k, true);
-        b.say('C2', 'Transport down. Ramp open.', 'flight');
+        b.say('C2', 'The transport has landed and opened its ramp.', 'flight');
         b.spawn(0, 'C2', ['tank', 'tank', 'engineer', 'rocket', 'rocket']);
         b.sim.issueStop(transport.id);
       }
@@ -98,7 +98,7 @@ export const landTheFleet = finalBattle({
         cell: 'A3',
         condition: preserve,
         reason: ship ? 'Take range house' : 'Flagship lost',
-        cost: 'Destroy the shore guns. Land the flagship intact.',
+        cost: 'Destroy the shore guns so the flagship can land intact.',
       },
       B: {
         label: 'Cut flagship loose',
@@ -112,10 +112,10 @@ export const landTheFleet = finalBattle({
         c.owner > 0
           ? 'Cut the powered return line.'
           : !ship && !sacrifice
-            ? 'Flagship down. Emergency clamp at C2.'
+            ? 'We’ve lost the flagship. Take the emergency clamp at C2.'
             : hot(b, 'feed') && (hot(b, 'coast') || hot(b, 'gate'))
-              ? 'Guns sweep D4 and E4. The B4 feed powers both.'
-              : 'Guns dark. Landing approach clear.',
+              ? 'The guns covering D4 and E4 both draw power from B4.'
+              : 'With the guns offline, the landing approach is clear.',
       metric: landed + ' down · ' + available + ' groups · Flagship ' + percent(ship),
     };
   },
@@ -163,7 +163,7 @@ export const grandTheftOrbit = finalBattle({
       if (!rig && id !== 0) {
         b.set('haul', 0);
         b.send(load.id, 'C3');
-        b.say('C3', 'Cable parted. Cradle rolling into the passing bay.', 'tow');
+        b.say('C3', 'The cable snapped and the cradle is rolling into the passing bay.', 'tow');
       }
       if (rig) {
         b.fx('tow', rig, load, 5, 0.9, true);
@@ -185,15 +185,15 @@ export const grandTheftOrbit = finalBattle({
       locked = collar && b.near('cradle', 'C1', 22) && !!rig && distance(rig, load) < 22;
       if (locked && !b.flag('bite')) {
         b.set('bite', true);
-        b.say('C1', 'Collar locked. The drive wheels are off the road.', 'load');
+        b.say('C1', 'The collar locked and lifted the drive wheels off the road.', 'load');
       }
       if (!rigs.length && !b.buildings.some((x) => x.team === 0 && x.hp > 0 && ['yard', 'factory'].includes(x.type)))
-        b.fail('No tractor or machine shop survived.');
+        b.fail('We lost the last tractor and had no machine shop to build another.');
       const thieves = b.enemy(load, 11).filter((x) => x.team === 1 && armed(x));
       const claim = b.hold('reclaim', !!thieves.length && !b.troops(load, 16).some(armed), reclaimWindow, 1);
       if (claim > 0 && !b.flag('boarding')) {
         b.set('boarding', true);
-        b.say(load, 'Aurelia boarding the cradle. Break their hold.', 'tow');
+        b.say(load, 'Drive the Aurelia boarding party off the cradle.', 'tow');
       } else if (!claim && b.flag('boarding')) {
         b.set('boarding', false);
         b.say(load, 'Boarding party clear.', 'static');
@@ -226,7 +226,7 @@ export const grandTheftOrbit = finalBattle({
         cell: 'C1',
         condition: locked && moors === 2 && !!warRig,
         reason: !locked ? 'Cradle at collar' : moors < 2 ? 'Break moorings' : 'War-Rig at C1',
-        cost: 'Seize the foundry. Deploy armor at C1.',
+        cost: 'Seize the foundry to deploy armor at C1.',
       },
       B: {
         label: 'Bridge the chasm',

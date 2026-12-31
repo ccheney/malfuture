@@ -28,7 +28,7 @@ function airRaid(b: Battle) {
         continue;
       b.set(drop, true);
       b.fx('strike', wing!, depot, 6, 1, true);
-      b.say(cell, 'Bomb away. Their armor is turning for home.', 'flight');
+      b.say(cell, 'The bombing run sent their armor back to base.', 'flight');
       orderWarGroup(b.sim, team, cell, 'defend');
     }
     const left = b.clock(drop, 3);
@@ -59,7 +59,7 @@ function bridges(b: Battle) {
         orderWarGroup(b.sim, 2, 'D4', 'attack');
         orderWarGroup(b.sim, 1, 'D4', 'defend');
       } else orderWarGroup(b.sim, 1, 'C2', 'attack');
-      b.say(cell, 'Span down. Tow crews can build a gun from that steel.', 'breach');
+      b.say(cell, 'Our tow crews can build a gun from the fallen span.', 'breach');
       b.save(1);
     }
     const heap = b.sim.scrapFields.find((f) => f.amount >= 85 && distance(f, b.at(cell)) < 23);
@@ -86,7 +86,7 @@ function custody(b: Battle) {
     if (b.visible(runner)) b.mark('runner', true, 'Stolen cradle');
     else b.pin(retreat, 'Intercept escape', 'primary', true);
     if (b.travel('runner', [via, retreat], false, 18)) {
-      if (!b.disabled(depot)) b.fail('Enemy forces extracted the cradle.');
+      if (!b.disabled(depot)) b.fail('Enemy crews towed the cradle to their depot.');
       else b.strike(runner);
     }
     return;
@@ -119,7 +119,7 @@ function custody(b: Battle) {
     b.strike('case');
     const truck = b.health(b.pawn('runner', 'A5', 'Stolen cradle', thief.team, 'logistics', 'prize', false), 1550);
     saveLocation(b, 'case', truck);
-    b.say('A5', 'The cradle is moving. Kill the tow before it reaches the depot.', 'tow');
+    b.say('A5', 'Stop the tow before they get the cradle to the depot.', 'tow');
     b.radio('R7', 'A5');
   }
 }
@@ -160,14 +160,14 @@ export const fiveBridges: OperationScript = {
     b.targets('east', 'north');
     const air = friendly(b, 'gunship').length;
     b.show(
-      'Cut off both armies. Capture or destroy their last depots.',
+      'Cut off both armies by capturing or destroying their last depots.',
       Number(east) + Number(north) + '/2 depots · ' + air + ' gunships',
       b.flag('stolen')
-        ? 'The cradle is loose. Intercept the rival tow.'
-        : 'Guard the cradle at A5. Isolated troops still fight.',
+        ? 'Intercept the rival tow before it hooks the loose cradle.'
+        : 'Guard the cradle at A5 because stranded troops can still attack.',
       b.disabled('high') || b.disabled('low')
         ? 'The broken spans yield steel for guns.'
-        : 'Cut the high span to force both columns into D4. With both spans intact, gunships can bomb each depot once.'
+        : 'Drop the high span to funnel both columns into D4 or keep both spans intact for one airstrike on each depot.'
     );
   },
 };

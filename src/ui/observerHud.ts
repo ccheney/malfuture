@@ -746,7 +746,7 @@ export class ObserverHud {
     seekCancel.type = 'button';
     seekCancel.className = 'obs-btn obs-seek-cancel';
     seekCancel.textContent = t('uiHud.observer.stop', undefined, 'STOP');
-    seekCancel.title = t('uiHud.observer.stopTitle', undefined, 'Stop fast-forwarding at the current timestamp');
+    seekCancel.title = t('uiHud.observer.stopTitle', undefined, 'Stop fast-forwarding here');
     seekCancel.addEventListener('click', (ev: MouseEvent) => {
       releasePointerFocus(seekCancel, ev);
       this.cb.onCancelSeek?.();
@@ -831,7 +831,7 @@ export class ObserverHud {
     directorBtn.title = t(
       'uiHud.observer.autoDirectorTitle',
       undefined,
-      'Automatically glide camera to active battles (yields on manual pan)'
+      'Follow active battles automatically until you pan the camera'
     );
     directorBtn.addEventListener('click', () => {
       this.setAutoDirector(!this.autoDirector);
@@ -1123,25 +1123,25 @@ export class ObserverHud {
       this._divergenceEl.textContent = t(
         'uiHud.observer.divergenceVersionAt',
         { time, replayVersion: replaySimVersion, currentVersion: currentSimVersion },
-        `CHECKPOINT MISMATCH at ${time} (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
+        `CHECKPOINT MISMATCH at ${time} · This replay used v${replaySimVersion}. Playback on v${currentSimVersion} may differ.`
       );
     } else if (versionDiff) {
       this._divergenceEl.textContent = t(
         'uiHud.observer.divergenceVersion',
         { replayVersion: replaySimVersion, currentVersion: currentSimVersion },
-        `CHECKPOINT MISMATCH (replay engine v${replaySimVersion}, this build v${currentSimVersion}) — playback may differ from the recorded match.`
+        `CHECKPOINT MISMATCH · This replay used v${replaySimVersion}. Playback on v${currentSimVersion} may differ.`
       );
     } else if (hasTick) {
       this._divergenceEl.textContent = t(
         'uiHud.observer.divergenceAt',
         { time },
-        `CHECKPOINT MISMATCH at ${time} — playback no longer matches the recorded match.`
+        `CHECKPOINT MISMATCH · The replay diverged from the original match at ${time}.`
       );
     } else {
       this._divergenceEl.textContent = t(
         'uiHud.observer.divergence',
         undefined,
-        'CHECKPOINT MISMATCH — playback no longer matches the recorded match.'
+        'CHECKPOINT MISMATCH · The replay has drifted from the original match.'
       );
     }
     this._divergenceEl.hidden = false;
@@ -1153,7 +1153,7 @@ export class ObserverHud {
     this._divergenceEl.textContent = t(
       'uiHud.observer.versionMismatch',
       { replayVersion: replaySimVersion, currentVersion: currentSimVersion },
-      `VERSION MISMATCH — recorded on engine v${replaySimVersion}, this build runs v${currentSimVersion}. Playback may differ from the recorded match.`
+      `VERSION MISMATCH · A replay recorded on v${replaySimVersion} may play differently on v${currentSimVersion}.`
     );
     this._divergenceEl.hidden = false;
   }

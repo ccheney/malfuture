@@ -235,7 +235,7 @@ export function siteReadout(
           ? plume
           : (info.secondsLeft != null ? barText + '   ' : '') + text('vent', 'Eruption · Geo-Tap adds +240 power');
       progress = info.secondsLeft != null ? info.barRatio : null;
-      benefit = text('ventImpact', 'Up to 110 damage every {time}. A Geo-Tap suppresses eruptions.', {
+      benefit = text('ventImpact', 'Eruptions deal up to 110 damage every {time} until a Geo-Tap suppresses them.', {
         time: seconds(vent?.eruptionInterval ?? 45),
       });
       howToUse = stable;
@@ -248,12 +248,12 @@ export function siteReadout(
       const duration = node?.empDuration ?? 4.5;
       detail = text('emp', 'EMP on destruction · {time}s stun', { time: formatNumber(duration) });
       subtitle = threat;
-      benefit = text('empHit', 'Destruction stuns nearby units for {time} and deals up to {damage} damage.', {
+      benefit = text('empHit', 'The blast stuns nearby units for {time} and deals up to {damage} damage.', {
         time: seconds(duration),
         damage: node?.empDamage ?? 35,
       });
       ringBadge = radius(node?.empRadius ?? 9);
-      howToUse = text('empUse', 'Keep friendly units clear before destruction.');
+      howToUse = text('empUse', 'Move friendly units clear before you blow it up.');
       break;
     }
     case 'stealth_park':
@@ -305,11 +305,11 @@ export function siteReadout(
       subtitle = text('fixed', 'Finite deposit');
       howToUse =
         field?.hulkPieceId != null
-          ? text('hullSalvage', 'Salvagers strip the hull. Tow rigs carry one load per trip.')
+          ? text('hullSalvage', 'Salvagers strip the hull while tow rigs carry one load per trip.')
           : text('haul', 'Collect with a salvage crawler');
       detail = barText + '   ' + howToUse;
       progress = info.barRatio;
-      benefit = text('deposit', 'A crawler hauls up to {n} Scrap per trip to an extractor or yard for processing.', {
+      benefit = text('deposit', 'A crawler carries up to {n} Scrap per trip to an extractor or yard.', {
         n: UNITS.salvager.cargoCapacity ?? 32,
       });
       ringBadge = t('uiHud.stats.salvageTitle', { base: UNITS.salvager.harvestRate ?? 4 }, 'Raw Scrap · 4/s');

@@ -1122,7 +1122,9 @@ function appendProductionStats(
   if (kind === 'building') {
     if (def.spawnsHarvester) {
       const harv = getDefName(UNITS.harvester, factionId);
-      bonuses.push(t('uiHud.info.bonus.freeHarvester', { name: harv }, `Includes 1 free ${harv} on completion.`));
+      bonuses.push(
+        t('uiHud.info.bonus.freeHarvester', { name: harv }, `Comes with 1 free ${harv} when construction finishes.`)
+      );
     }
     if (def.id === 'refinery') {
       bonuses.push(
@@ -1131,7 +1133,7 @@ function appendProductionStats(
           : t(
               'uiHud.info.bonus.refinery',
               { rate: FACILITY_TIERS.refinery[1].processRate },
-              `Refines Raw Vitrix into Credits (${FACILITY_TIERS.refinery[1].processRate}/s base, upgradable T1–T3).`
+              `Refines Raw Vitrix into credits at ${FACILITY_TIERS.refinery[1].processRate}/s before upgrades (T1–T3).`
             )
       );
     }
@@ -1141,7 +1143,7 @@ function appendProductionStats(
           ? t(
               'uiHud.info.bonus.extractorTrickle',
               { rate: SALVAGE_SMELTER_RATE },
-              `+${SALVAGE_SMELTER_RATE} Alloy/s continuous trickle to fund high-tier tech.`
+              `Supplies ${SALVAGE_SMELTER_RATE} Alloy/s for advanced technology.`
             )
           : infoRosterView.restricted && infoRosterView.maxFacilityTier < 3
             ? `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base).`
@@ -1151,7 +1153,7 @@ function appendProductionStats(
                   name: getDefName(UNITS.salvager, factionId),
                   rate: FACILITY_TIERS.extractor[1].processRate.toFixed(1),
                 },
-                `Includes 1 free ${getDefName(UNITS.salvager, factionId)} & smelts Raw Scrap into Alloy (${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s base, upgradable T1–T3).`
+                `Comes with 1 free ${getDefName(UNITS.salvager, factionId)}. Smelts Raw Scrap into Alloy at ${FACILITY_TIERS.extractor[1].processRate.toFixed(1)}/s before upgrades (T1–T3).`
               )
       );
       bonuses.push(
@@ -1162,7 +1164,7 @@ function appendProductionStats(
             rate: SMELTER_ALLOY_PER_SEC,
             pct: Math.round(SMELTER_VTX_RESERVE_FRAC * 100),
           },
-          `Spare-capacity valve: smelts overflow VTX into Alloy (${SMELTER_VTX_PER_ALLOY} VTX : 1 Alloy, up to ${SMELTER_ALLOY_PER_SEC}/s) when Raw Scrap is empty and VTX storage is ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full or more.`
+          `When Raw Scrap runs out and VTX storage is at least ${Math.round(SMELTER_VTX_RESERVE_FRAC * 100)}% full, the smelter can turn ${SMELTER_VTX_PER_ALLOY} VTX into 1 Alloy at up to ${SMELTER_ALLOY_PER_SEC}/s.`
         )
       );
     }
@@ -1172,7 +1174,7 @@ function appendProductionStats(
         t(
           'uiHud.info.bonus.repairbay',
           { count: droneMax, rate: def.healRate },
-          'Maintains {count} repair drones ({rate} HP/s each). Repairs cost Alloy. Lost drones regenerate.'
+          'Each of the {count} repair drones covers your whole base and uses Alloy to restore {rate} HP/s. Lost drones regenerate.'
         )
       );
     }
@@ -1182,7 +1184,7 @@ function appendProductionStats(
         t(
           'uiHud.info.bonus.hive',
           undefined,
-          'Maintains 80-drone reserve; launches returning 18-drone sorties (range 16.5).'
+          'Keeps 80 drones in reserve and sends out 18 at a time. Survivors return after each attack (range 16.5).'
         )
       );
     }
@@ -1193,7 +1195,7 @@ function appendProductionStats(
         t(
           'uiHud.info.bonus.artillery',
           { minRange: minR, pct },
-          `Ground-only counter-battery artillery (${minR}T min blind spot · +${pct}% vs Siege).`
+          `Counter-battery fire against ground targets only. +${pct}% against siege units, with a ${minR}-tile blind spot.`
         )
       );
     }
@@ -1201,19 +1203,19 @@ function appendProductionStats(
       const key = formatKeyCodeLabel(this._keybinds.powerEmp);
       const name = getDefName(POWERS.emp_shockwave, factionId);
       bonuses.push(
-        t('uiHud.info.bonus.emptower', { key, name }, `Intercepts enemy drone swarms & unlocks [${key}] ${name}.`)
+        t('uiHud.info.bonus.emptower', { key, name }, `Intercepts drone swarms and unlocks [${key}] ${name}.`)
       );
     }
     if (def.id === 'radar') {
       const key = formatKeyCodeLabel(this._keybinds.powerRecon);
       const name = getDefName(POWERS.recon_sweep, factionId);
-      bonuses.push(t('uiHud.info.bonus.radar', { key, name }, `Reveals tactical Minimap & unlocks [${key}] ${name}.`));
+      bonuses.push(t('uiHud.info.bonus.radar', { key, name }, `Reveals the minimap and unlocks [${key}] ${name}.`));
     }
     if (def.id === 'superweapon') {
       const key = formatKeyCodeLabel(this._keybinds.powerCatalyst);
       const name = getDefName(POWERS.catalyst_strike, factionId);
       bonuses.push(
-        t('uiHud.info.bonus.superweapon', { key, name }, `Unlocks [${key}] ${name} (requires online grid power).`)
+        t('uiHud.info.bonus.superweapon', { key, name }, `Unlocks [${key}] ${name} while the grid has power.`)
       );
     }
   } else if (kind === 'unit') {
@@ -1276,7 +1278,7 @@ function appendProductionStats(
       bonuses.push(t('uiHud.info.bonus.maglev', undefined, 'Maglev Hover Chassis + Hypersonic Railgun'));
     }
     if (def.isEngineer) {
-      bonuses.push(t('uiHud.info.bonus.engineer', undefined, 'Captures Salvage Relays & enemy structures instantly'));
+      bonuses.push(t('uiHud.info.bonus.engineer', undefined, 'Instantly captures Salvage Relays and enemy structures'));
       bonuses.push(sapperRepairDetails());
     }
     if (factionDef && !core && def.id !== 'logistics') {
@@ -1290,7 +1292,7 @@ function appendProductionStats(
         t(
           'uiHud.info.bonus.edictResearch',
           undefined,
-          'Unlocks repeatable Commander Edict in the Edicts bar (45s active · 90s cooldown).'
+          'Unlocks a reusable Commander Edict with a 45s duration and 90s cooldown.'
         )
       );
     } else {
@@ -1298,7 +1300,7 @@ function appendProductionStats(
         t(
           'uiHud.info.bonus.permResearch',
           undefined,
-          'Permanent faction-wide upgrade applied to existing & new forces.'
+          'This permanent upgrade applies to your entire faction, including units you train later.'
         )
       );
     }
@@ -1329,7 +1331,7 @@ function renderDockOrPowerInfo(
           : t(
               'uiHud.dock.jumpToYardDesc',
               { yard: yardName, mcv: mcvShort },
-              `Centers the tactical camera on your primary ${yardName} (or ${mcvShort}).`
+              `Centers the camera on your main ${yardName} or ${mcvShort}.`
             );
     } else if (def.id === 'dock_harv' || def.id === 'dock_salv') {
       const harvName = getDefName(def.id === 'dock_harv' ? UNITS.harvester : UNITS.salvager, factionId);
@@ -1337,7 +1339,7 @@ function renderDockOrPowerInfo(
       desc = t(
         'uiHud.dock.cycleHarvDesc',
         { harv: harvName },
-        `Selects and jumps sequentially through your active ${harvName} collectors.`
+        `Selects the next active ${harvName} and centers the camera on it.`
       );
     } else if (def.id === 'dock_army') {
       const droidsTab = getUiTabLabel('droids', factionId).toLowerCase();
@@ -1348,7 +1350,7 @@ function renderDockOrPowerInfo(
           : t(
               'uiHud.dock.armyDynamicDesc',
               { droids: droidsTab, vehicles: vehTab },
-              `Selects all combat-capable ${droidsTab}, ${vehTab}, and air units under your command.`
+              `Selects all your combat units, including ${droidsTab}, ${vehTab} and aircraft.`
             );
     }
     const liveKey = this._getHotkeyForDefId(def.id) || hotkey;

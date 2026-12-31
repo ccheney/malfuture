@@ -255,7 +255,7 @@ test('setting descriptions take their numbers from the mode config tables', () =
     assert.ok(describeModeSetting('nomadic-depletion', rate).includes(`${Math.round(spec.reserveScale * 100)}%`));
   }
   const refund = Math.round(NOMADIC_PROTOCOL_CONFIG.defaults.salvageRefundMult * 100);
-  assert.ok(describeModeSetting('nomadic-cap', '10').startsWith('Up to 10 buildings'));
+  assert.match(describeModeSetting('nomadic-cap', '10'), /Your Yard takes 1 of 10 slots/);
   assert.match(describeModeSetting('siege-variant', 'holdout_20'), /^Clear 20 waves/);
   assert.ok(describeModeSetting('nomadic-cap', '20').includes(`${refund}%`));
   assert.ok(

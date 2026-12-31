@@ -21,7 +21,7 @@ const paidInFull: OperationScript = {
       b.strike('span');
     if (cut && b.once('cut')) {
       b.strike('hook0');
-      b.say('B3', 'Cart road cut. Rigs diverting east.', 'breach');
+      b.say('B3', 'The rigs are heading east now that the cart road is cut.', 'breach');
       for (let i = 0; i < 4; i++) b.post('debris' + i, 'B3', 'Wreckage', 0, 'wall', 'hazard');
       b.save(1);
     }
@@ -45,7 +45,7 @@ const paidInFull: OperationScript = {
       if (b.now < (i + 1) * 23) continue;
       hooked++;
       if (b.once('pull:' + k)) {
-        b.say(b.cell(u), 'Die on the hook. Technical going wide.', 'tow');
+        b.say(b.cell(u), 'They’ve hooked a die and sent a Technical around our flank.', 'tow');
         const scout = b.spawn(1, 'C5', ['scout'])[0];
         if (scout) b.send(scout.id, 'B1', true);
       }
@@ -68,8 +68,8 @@ const paidInFull: OperationScript = {
       'Destroy the shears at Acid Bridgehead',
       b.n('melted') + '/3 dies melted · ' + hooked + ' on tow',
       b.disabled('magnet')
-        ? 'Magnet out. The heavy road is clear.'
-        : 'The magnet pulls armor off line every eight seconds.',
+        ? 'Heavy armor can use the road now that the magnet is off.'
+        : 'The magnet drags armor off course every eight seconds.',
       cut ? 'Tows are diverting to D4.' : 'Cut the bridge or send scouts to C3.'
     );
   },
@@ -97,7 +97,8 @@ const fourBridges: OperationScript = {
     b.post('screen', 'C3', 'Lift bridge', 1, 'wallgate', 'hazard');
   },
   step(b) {
-    if (!b.get('mill') && !b.owns('roof')) return b.fail('The mill and its last battery foundation are gone.');
+    if (!b.get('mill') && !b.owns('roof'))
+      return b.fail('Without the mill or the last foundation, we couldn’t rebuild the battery.');
     if (
       b.get('weight') &&
       b.action(
@@ -113,7 +114,7 @@ const fourBridges: OperationScript = {
       b.strike('shelter');
       b.strike('screen');
       b.blast('D3', 18, 470, 0);
-      b.say('C4', 'The shelter is gone. Heavy crossing open.', 'hit');
+      b.say('C4', 'The bridge crushed the shelter, clearing a path for our tanks.', 'hit');
       b.spawn(0, 'C4', ['tank', 'tank']);
     }
     if (
@@ -124,7 +125,7 @@ const fourBridges: OperationScript = {
     ) {
       for (let i = 0; i < 6; i++) b.post('bar' + i, 'C3', 'Raised deck', 1, 'wall');
       b.spawn(1, 'C4', ['skimmer', 'skimmer']).forEach((u) => b.send(u.id, 'A3', true));
-      b.say('C3', 'Bridge up. Hover armor in the pool.', 'water');
+      b.say('C3', 'The bridge is up, but their skimmers are crossing the pool.', 'water');
     }
     if (b.disabled('station') || !b.get('weight')) {
       if (b.once('restored')) {
@@ -168,7 +169,7 @@ const fourBridges: OperationScript = {
       b.owns('mill') ? 'Break the Aurelia beachhead' : 'Take the mill or refit the roof',
       b.owns('shelter') ? 'Shift shelter intact' : 'Shelter crushed',
       b.owns('mill') ? 'Mill crews can range E5.' : 'Aurelia controls the rolling mill.',
-      'The powerhouse cuts the bridge motors. The counterweight drops the deck.'
+      'Take the powerhouse to stop the motors or shoot the counterweight to drop the bridge.'
     );
   },
 };
@@ -243,7 +244,9 @@ const weightOfAShip: OperationScript = {
         else b.set('flank', west ? 'B2' : 'D2');
         b.say(
           'C2',
-          reversed ? 'Belt reversed. A patrol is following it.' : 'Belt severed. Breakthrough behind the terrace.',
+          reversed
+            ? 'A patrol is following the belt back to its source.'
+            : 'They broke through behind the terrace when the belt snapped.',
           'breach'
         );
       }
@@ -262,9 +265,9 @@ const weightOfAShip: OperationScript = {
       beast && b.visible(beast)
         ? 'Hive-Titan ' + percent(beast) + ' · escort aura active'
         : beast
-          ? 'Titan beyond sight. Live crystal repairs the pack.'
+          ? 'We’ve lost sight of the Titan, but the crystal still heals the pack.'
           : 'Titan dead.',
-      reversed ? 'Loader reversed. Keep it until victory.' : 'A Spider can reverse an intact loader.'
+      reversed ? 'Keep the loader running in reverse until the battle ends.' : 'A Spider can reverse an intact loader.'
     );
   },
 };
@@ -284,7 +287,7 @@ const secondShift: OperationScript = {
   step(b) {
     const air = b.unit('barge'),
       port = b.owns('port');
-    if (!b.owns('kiln1') && !b.owns('kiln2')) return b.fail('Both kilns fell. The brood has the foundry.');
+    if (!b.owns('kiln1') && !b.owns('kiln2')) return b.fail('The brood overran the foundry when both kilns fell.');
     if (!air) return b.win(b.flag('flanked') ? 'B' : 'A');
     if (port && b.once('port')) {
       b.set('flanked', true);
@@ -369,7 +372,7 @@ const capturedGuns: OperationScript = {
       !b.owns('shop') &&
       !b.units.some((u) => u.team === 0 && u.hp > 0 && ['railgun', 'siege', 'tank'].includes(u.type))
     )
-      return b.fail('The breach engines and repair yard fell.');
+      return b.fail('We lost the last vehicle that could breach the wall and the yard that could replace it.');
     if (b.flag('rescuedCrew') && b.once('crew')) {
       const west = b.get('eye0');
       b.strike('eye0');
@@ -412,7 +415,7 @@ const capturedGuns: OperationScript = {
         b.set('resolution', 'saved');
         b.seize('cab');
         b.spawn(0, 'C2', ['siege']);
-        b.say('C2', 'Venn out. Reserve battery answered.', 'rail');
+        b.say('C2', 'Venn got out and his reserve battery is on the line.', 'rail');
       }
     }
     if (n >= 1) b.save(1);
@@ -427,14 +430,14 @@ const capturedGuns: OperationScript = {
       b.targets(...eyes);
     }
     b.show(
-      'Silence the false batteries and breach the wall',
+      'Capture or destroy all three guns and breach the wall',
       n + '/3 guns · ' + (b.disabled('wall') ? 'West wall open' : 'West wall held'),
       b.flag('resolution') === 'saved'
         ? 'Venn recovered.'
         : b.flag('resolution')
           ? 'Cab destroyed.'
           : 'Venn is in the ranging cab.',
-      'Captured guns count. Aurelia is erasing the trucks.'
+      'Each spotter you take out stops its gun from shelling the yard.'
     );
   },
 };

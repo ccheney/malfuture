@@ -28,7 +28,7 @@ function boardingParty(b: Battle) {
   }
   if (!b.flag('stolen')) {
     b.set('stolen', true);
-    b.say(lost, 'Boarders have our keys. Kill the ship or take the shop back.', 'hit');
+    b.say(lost, 'They’ve boarded the workshop. Take it back or sink their ship.', 'hit');
     b.radio('R4');
     b.set('route:ship', 0);
   }
@@ -79,7 +79,7 @@ function dock(b: Battle) {
   if ((drained || docked) && b.once('exposure')) {
     b.say(
       'C3',
-      drained ? 'Cordon grounded. Fire from the bluff.' : 'Ship at the quay. Stop the boarding party.',
+      drained ? 'Fire from the bluff while the cordon is grounded.' : 'Stop the boarding party at the quay.',
       'water'
     );
     b.save(2);
@@ -134,7 +134,7 @@ export const cutMeLoose: OperationScript = {
     const shop = b.flag('stolen') ? b.building('garage') : recoveredShop(b, 'garage', 'Rolling Garage');
     const canRecover =
       shop || trailer(b) || works(b, 'factory').length || works(b, 'yard').length || friendly(b, 'mcv').length;
-    if (!canRecover) return b.fail('Last workshop and every replacement yard lost.');
+    if (!canRecover) return b.fail('We lost the last workshop and every yard that could replace it.');
     if (!b.flag('stolen')) relocate(b, shop);
     const intake = b.building('intake');
     if (intake && intake.team !== 0) {
@@ -148,7 +148,7 @@ export const cutMeLoose: OperationScript = {
       if (b.once('drain')) {
         b.strike('span');
         b.strike('cordon', 500);
-        b.say('C2', 'Intake breached. The ship has lost its cover.', 'water');
+        b.say('C2', 'Opening the intake stripped the ship of its cover.', 'water');
         b.save(1);
       }
     }
@@ -171,7 +171,7 @@ export const cutMeLoose: OperationScript = {
           ? 'Garage online'
           : 'Rebuild the Garage';
     b.show(
-      'Destroy the Auditor ship and its cordon. Recover the Garage.',
+      'Recover the Garage and destroy the Auditor ship and its escort.',
       'Ship ' + hull + ' · ' + status,
       b.flag('stolen')
         ? 'Stop the carrier or drive the boarders out.'
@@ -182,7 +182,7 @@ export const cutMeLoose: OperationScript = {
         ? 'The ship is exposed.'
         : !shop
           ? 'Unfold the Garage on clear ground.'
-          : 'A live workshop draws the carrier ashore. The intake drains its cover.'
+          : 'A running workshop draws the carrier ashore, where you can drain its cover at the intake.'
     );
   },
 };

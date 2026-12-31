@@ -4,7 +4,7 @@ import { armed, distance, seconds, type Battle, type Cell, type OperationScript 
 import { aliveBed, grow, scorch, takeOre } from './colony.js';
 
 const crews = ['eastCrew', 'westCrew', 'cutter'];
-const fallback = 'Cage hit. The crews are falling back to the seams.';
+const fallback = 'The hit on the cage sent the crews running back to the seams.';
 
 function wheel(b: Battle, key: string, at: Cell, label: string) {
   const u = b.pawn(key, at, label, 1, 'tank');
@@ -131,7 +131,7 @@ function feedPump(b: Battle, key: string, cell: Cell, bend: Cell): void {
       const spill = { x: b.n('loadX:' + key), z: b.n('loadZ:' + key) };
       grow(b, spill, 7);
       if (b.visible(spill)) {
-        b.say(spill, 'Winch severed. The bed is growing back.', 'tow');
+        b.say(spill, 'The bed is growing back now that the winch is cut.', 'tow');
         spawnDetachmentFormation(b.sim, 0, ['droid', 'droid', 'rocket'], spill.x, spill.z, 0);
       }
       b.save(1);
@@ -222,7 +222,7 @@ export const bait: OperationScript = {
       }
     const live = loads.filter(([, cell]) => bedState(b, cell)).length;
     if (!live) {
-      b.fail('Both crystal beds boiled dry. The feeding shaft has no roots.');
+      b.fail('Both crystal beds boiled dry before the feeding shaft could take root.');
       return;
     }
     if (live === 1 && !down) {
@@ -276,7 +276,7 @@ function siphon(b: Battle, key: string): void {
   if (!u) {
     if (cargo > 0 && b.once('lost:' + key)) {
       b.set('charge', Math.max(0, b.n('charge') - 12));
-      b.say('C1', 'A full load lost. The fleet charge fell.', 'hit');
+      b.say('C1', 'Losing a full load reduced the fleet’s charge.', 'hit');
     }
     return;
   }
@@ -341,14 +341,14 @@ export const brake: OperationScript = {
         b.set('charge', Math.max(0, b.n('charge') - 20));
       }
     }
-    if (b.n('charge') >= 100) b.fail('The brake bank fired. The basin is sterile.');
+    if (b.n('charge') >= 100) b.fail('The fleet charged its brakes and burned every nest in the basin.');
     b.targets(...reservoirs);
     b.pin('C1', 'Brake refinery', 'secondary');
     b.show(
       'Rupture the brake reservoirs',
       down + '/3 dry · ' + Math.floor(b.n('charge')) + '% charge',
       b.disabled('refinery') ? 'Fleet feed cut' : 'Returning collectors charge the sterilizers',
-      'Crushers can pin a full collector at the leaking bank'
+      'Pin a loaded collector at the leaking bank with Crushers'
     );
   },
 };

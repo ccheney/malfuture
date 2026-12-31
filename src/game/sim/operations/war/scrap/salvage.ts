@@ -13,7 +13,7 @@ function towChain(b: Battle) {
     if (load) {
       const where = lastLocation(b, 'loaded', 'D2');
       drop(b, where, load);
-      b.say(where, 'Cable snapped. Loose scrap on the road.', 'tow');
+      b.say(where, 'The snapped cable left scrap all over the road.', 'tow');
       b.set('load', 0);
       b.set('chain', 0);
       b.set('previous', '');
@@ -28,7 +28,7 @@ function towChain(b: Battle) {
       b.radio('R2');
       b.set('load', Math.max(0, load - paid));
       if (paid >= load) {
-        b.say(plant, 'Load banked. Furnace running.', 'forge');
+        b.say(plant, 'The load is in and the furnace is running.', 'forge');
         b.save(1);
         b.set('chain', 0);
         b.set('previous', '');
@@ -67,7 +67,13 @@ function towChain(b: Battle) {
     b.add('chain', 1);
     b.set('previous', cell);
     if (links) b.set('chained', true);
-    b.say(rig, links ? 'Chain extended. Keep the rig alive.' : 'Load secured. Return or risk another hook.', 'tow');
+    b.say(
+      rig,
+      links
+        ? 'Protect the rig now that we’ve extended the chain.'
+        : 'Bring the load home or risk hooking a second one.',
+      'tow'
+    );
   }
 }
 
@@ -81,7 +87,7 @@ function contest(b: Battle) {
     } else if (b.once('spill:' + key)) {
       const wreck = lastLocation(b, key, key === 'middle' ? 'D2' : 'E3');
       drop(b, wreck, b.n(key + ':cargo') + 85);
-      if (b.visible(wreck)) b.say(wreck, 'Reclaimer down. Its cargo is ours for the taking.', 'hit');
+      if (b.visible(wreck)) b.say(wreck, 'The Reclaimer is down, so its cargo is ours to take.', 'hit');
     }
   }
   for (const cell of lots) {
@@ -101,7 +107,7 @@ function contest(b: Battle) {
       'B4',
       true
     );
-    b.say(cell, 'Another convoy hit the ditch. Escorts inbound.', 'tow');
+    b.say(cell, 'A convoy ran off the road and its escorts are heading our way.', 'tow');
   }
 }
 
@@ -121,8 +127,8 @@ export const doubleOrNothing: OperationScript = {
     b.scan('D2', 12);
   },
   step(b) {
-    if (!works(b, 'yard').length) return b.fail('The last yard fell. The field furnace has gone cold.');
-    if (!works(b, 'extractor').length) return b.fail('Field smelter destroyed.');
+    if (!works(b, 'yard').length) return b.fail('Losing the last yard shut down the field furnace.');
+    if (!works(b, 'extractor').length) return b.fail('We lost the smelter we needed to turn scrap into Alloy.');
     contest(b);
     towChain(b);
     const hauled = b.n('smelted');
@@ -148,7 +154,7 @@ export const doubleOrNothing: OperationScript = {
     const room = b.player.alloyStorageCap - b.player.alloy;
     const alarm =
       room < 1
-        ? 'Alloy storage full. Spend Alloy to free space.'
+        ? 'Spend some Alloy to make room in storage.'
         : b.player.lowPower
           ? 'Smelter needs power.'
           : 'Two Glassbone reclaimers are stripping the fields.';
@@ -156,11 +162,11 @@ export const doubleOrNothing: OperationScript = {
       killed < 2 ? 'Wreck both reclaimers and smelt 300 Alloy.' : 'Smelt the remaining wreckage.',
       Math.min(300, Math.floor(hauled)) + '/300 Alloy · ' + killed + '/2 wrecked',
       pending
-        ? Math.ceil(pending) + ' scrap on the cable. A wreck spills the entire load.'
+        ? 'We’ve got ' + Math.ceil(pending) + ' scrap on the cable. Lose the rig and we lose it all.'
         : killed === 2 && room >= 1
           ? 'Reclaimers destroyed.'
           : alarm,
-      'Processed Alloy still counts after spending it. A second field on one tow pays a bonus.'
+      'Alloy counts even after you spend it. Tow a second field on the same cable for a bonus.'
     );
   },
 };

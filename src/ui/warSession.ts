@@ -306,7 +306,7 @@ export function createWarSession(host: WarHost): WarSession {
       const choice = flags['dw:home'];
       const notice =
         req.mode === 'resume_checkpoint'
-          ? reportText('Earlier checkpoint unavailable. Fresh deployment.')
+          ? reportText('The earlier checkpoint wouldn’t load, so the mission restarted.')
           : progress.temporary
             ? word('noSave')
             : equipment && prep && (choice === 'A' || choice === 'B')

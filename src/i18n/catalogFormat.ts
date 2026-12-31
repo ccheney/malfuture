@@ -29,12 +29,12 @@ const MODE_NAME_DEFAULTS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const MODE_DESC_DEFAULTS: Readonly<Record<string, string>> = Object.freeze({
-  skirmish: 'Build a base, mine Vitrix and Alloy, and break every rival commander.',
-  siege_protocol: 'Hold your base against AI waves that grow stronger every round.',
-  monolith_siege: 'Defend the walled Citadel until orbital relief lands, or storm it first.',
-  tactical_gauntlet: 'No base: lead a strike squad through a fortified enemy stronghold.',
-  superweapon_race: 'Fast economy and tech. Race for a Wonder under Catalyst fire.',
-  nomadic_mcv: 'Resources never regrow, so pack up and chase fresh fields.',
+  skirmish: 'Mine Vitrix and Alloy to build a base and drive your rivals off the map.',
+  siege_protocol: 'Defend your base as the AI sends in stronger troops with every wave.',
+  monolith_siege: 'Hold the Citadel until help arrives from orbit, or storm it first.',
+  tactical_gauntlet: 'Lead a strike squad into a stronghold with no base to fall back on.',
+  superweapon_race: 'Build a Wonder under Catalyst fire as income and research speed up.',
+  nomadic_mcv: 'Fields never replenish, so move your base when the resources run out.',
 });
 
 const PROCEDURAL_THEME_LABELS: Readonly<Record<string, string>> = Object.freeze(

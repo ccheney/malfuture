@@ -66,7 +66,9 @@ describe('slow graphics notice', () => {
     // A Mac or Linux computer with an integrated chip.
     expect(graphicsAdvice('integrated', false, false)).toBe('');
     expect(graphicsAdvice('integrated', false, true)).toBe('');
-    expect(graphicsAdvice('integrated', true, false)).toContain('plug the monitor into it; on a laptop');
+    expect(graphicsAdvice('integrated', true, false)).toContain(
+      'plug the monitor into it. On a laptop, set your browser to High performance'
+    );
     expect(graphicsAdvice('integrated', true, true)).toContain('plug the monitor into it and restart');
     expect(graphicsAdvice('integrated', true, true)).not.toContain('laptop');
     expect(graphicsAdvice('software', false, false)).toContain('browser');

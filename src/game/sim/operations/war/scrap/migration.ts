@@ -13,7 +13,7 @@ function signal(b: Battle) {
       b.set('mouthSealed', true);
       b.set('heater', false);
       scorch(b, 'A5', 18);
-      b.say('A5', 'Mouth sealed. The packs above ground are still hunting.', 'breach');
+      b.say('A5', 'The entrance is sealed, but the packs above ground are still hunting.', 'breach');
     }
     return;
   }
@@ -25,14 +25,14 @@ function signal(b: Battle) {
     if (b.action('broadcast-heat', 'Vent furnace into ridge', 'E3', on, 'Power the Garage')) {
       b.set('heater', true);
       b.set('burned', true);
-      b.say('E3', 'Heat running under the ridge. Glassbone can hear it too.', 'burrow');
+      b.say('E3', 'Glassbone can hear the movement under the ridge too.', 'burrow');
       b.save(1);
     }
   }
   if (b.flag('heater')) {
     if (!furnace || furnace.team !== 0 || furnace.packing || furnace.poweredOff || !b.get('ridge')) {
       b.set('heater', false);
-      b.say('E3', 'Furnace cold. The pack will turn at the next fork.', 'static');
+      b.say('E3', 'With the furnace cold, the pack will turn at the next fork.', 'static');
     } else {
       b.fx('heat', furnace, 'E3', 10, 0.75, true);
       b.pin('E3', 'Heat signal', 'secondary');
@@ -41,7 +41,7 @@ function signal(b: Battle) {
   if (!b.flag('cut') && b.action('cut-seam', 'Cut saddle vein', 'C2', armedAt(b, 'C2', 20), 'Guns on saddle')) {
     b.set('cut', true);
     scorch(b, 'C2', 25);
-    b.say('C2', 'Saddle cold. The canyon is still connected.', 'burn');
+    b.say('C2', 'We cut the vein at the saddle, but it still runs through the canyon.', 'burn');
   }
   const target = b.flag('heat:target');
   if (target === 'E3' && b.flag('heater')) b.radio('R5', 'E3');
@@ -58,7 +58,7 @@ function plant(b: Battle) {
     if (b.action('take-factory', 'Steal ridge factory', 'E3', allowed, 'Tow crew or two units on a clear floor')) {
       b.seize('ridge');
       b.set('heater', false);
-      b.say('E3', 'Keep moving. The battery can finish one tank.', 'forge');
+      b.say('E3', 'Keep moving while the battery finishes one last tank.', 'forge');
     }
     b.mark('ridge', false, 'Ridge factory');
   }
@@ -79,7 +79,7 @@ function plant(b: Battle) {
       if (remaining <= 0) {
         b.spawn(0, 'E3', ['tank']);
         b.set('discharged', true);
-        b.say('E3', 'Battery spent. One Brawler out.', 'forge');
+        b.say('E3', 'That Brawler used the last of our battery power.', 'forge');
       }
     }
   }
@@ -135,21 +135,21 @@ export const stealTheFactory: OperationScript = {
       !!trailer(b) || !!garage || works(b, 'yard').length || works(b, 'droidbay').length || friendly(b, 'mcv').length;
     // An engineer can still take the ridge battery or capture the last gun.
     if (!production && !b.units.some((u) => u.team === 0 && (armed(u) || (live(u) && u.type === 'engineer'))))
-      return b.fail('No attackers or usable production sites remain.');
+      return b.fail('We lost the last of our assault force and have nowhere to train replacements.');
     const hot = b.flag('heater');
     b.show(
-      'Break the east blockade. Capture or wreck the clamp works.',
+      'Break the eastern blockade and capture or destroy the clamp works.',
       cleared +
         '/2 road guns · ' +
         (b.disabled('clamp') ? 'Works disabled' : 'Clamp active') +
         ' · ' +
         (trailer(b) ? 'Folded' : hot ? 'Heat 4' : garage ? 'Heat ' + heat : 'Garage lost'),
       b.flag('mouthSealed')
-        ? 'Burrow sealed. Surviving packs hunt above ground.'
+        ? 'The packs above ground are still hunting despite the sealed burrow.'
         : hot
-          ? 'Ridge signal live. Clear the factory before the brood reaches it.'
-          : 'Loaded plants draw the pack. Folded trailers run cold.',
-      'Long sand through C2. Short road through D4. A captured oasis shop can finish a tank without a Yard.'
+          ? 'The signal is live. Clear the ridge factory before the brood gets there.'
+          : 'The pack follows the heat from active plants, but folded trailers run cold.',
+      'Take the long route through C2 or the shortcut through D4. Capture the oasis shop to finish a tank without a Yard.'
     );
   },
 };

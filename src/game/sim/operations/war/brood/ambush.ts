@@ -41,7 +41,7 @@ export function barrage(
     b.set('aimZ:' + key, target.z);
     b.set('firing:' + key, true);
     b.reset('fire:' + key, windup);
-    if (target.team === 0) b.say(target, 'Incoming fire. The ground is marked.', 'load');
+    if (target.team === 0) b.say(target, 'Incoming fire on the marked ground!', 'load');
   }
   const aim = { x: b.n('aimX:' + key), z: b.n('aimZ:' + key) };
   const left = b.clock('fire:' + key, windup);
@@ -101,7 +101,7 @@ export const ducts: OperationScript = {
       b.strike('beam', 1900);
       b.strike('command', 750);
       grow(b, 'E2', 9);
-      b.say('E2', 'Freight air reversed. Pressure tearing through the gallery.', 'breach');
+      b.say('E2', 'Reversing the airflow sent a pressure wave through the gallery.', 'breach');
       b.save(2);
     }
     if (!open && !b.owns('fan')) {
@@ -157,7 +157,7 @@ function molt(b: Battle): void {
     candidate &&
     startChitinMorph(b.sim as unknown as FactionMechanicsSimLike, 0, candidate.id, 'purge')
   ) {
-    b.say(candidate, 'The shell is soft. Cover the molt.', 'burrow');
+    b.say(candidate, 'Cover the Stalker until its new shell hardens.', 'burrow');
   }
 }
 
@@ -220,7 +220,7 @@ function salvage(b: Battle): void {
     const scrap = { x: b.n('rigX'), z: b.n('rigZ') };
     if (b.troops(scrap, 13).some(armed) && b.once('salvage')) {
       b.player.alloy = Math.min(b.player.alloyStorageCap, b.player.alloy + 185);
-      b.say(scrap, 'Winch stripped. Alloy feeding the recovery beds.', 'tow');
+      b.say(scrap, 'Alloy from the winch is feeding the recovery beds.', 'tow');
     }
     return;
   }
@@ -249,7 +249,7 @@ function salvage(b: Battle): void {
     if (wreck) b.sim.strategy.towTarget(rig, { kind: 'wreck', id: wreck.id });
     b.set('claimed', true);
     b.set('route:salvage', 0);
-    b.say('E5', 'Rustborn has the gun. Stop the winch before the ford.', 'tow');
+    b.say('E5', 'Stop the Rustborn winch before it gets the gun across the ford.', 'tow');
     b.radio('C5');
     b.save(2);
   }
@@ -288,7 +288,7 @@ export const armor: OperationScript = {
     const walker = b.unit('walker');
     b.show(
       taken
-        ? 'Kill the winch carrying the siege gun'
+        ? 'Destroy the winch hauling the siege gun'
         : walker
           ? 'Kill the siege walker'
           : 'Consume the shielding works',
@@ -298,7 +298,7 @@ export const armor: OperationScript = {
           ? 'Works consumed'
           : 'Hold the works · ' + Math.floor(eaten) + '/3',
       taken ? 'Gun bound for the south ford' : 'The cannon marks the largest visible pack',
-      'A soft shell cannot outrun a shell strike'
+      'A molting Stalker can’t dodge a shell'
     );
   },
 };

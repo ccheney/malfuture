@@ -1,6 +1,23 @@
 # Campaign verification
 
-Each faction starts at the Command Desk. Fresh deployments open tactical orders. A checkpoint resumes in the field. A victory starts saving on the decisive tick. Damage and mission time stop there. An offscreen finishing hit gets a short camera pan with the current zoom and heading. Reduced motion skips the travel. Visible targets keep the player’s framing, and targets hidden by fog stay hidden. The result waits for the save status and the final visible blast, collapse or aircraft impact. Captures and escapes with no destruction take only a moment. The service record stores both final plans, mission times and the district choices.
+The Command Desk opens tactical orders for a new deployment and takes you straight back into the field for a checkpoint. When the decisive hit lands, the game stops damage and the mission clock, starts saving and lets the destruction play out. If your forces can see the target but it’s outside the frame, the camera pans over at the current zoom and heading. Reduced motion skips the travel, and fog still hides anything your forces can’t see.
+
+The result appears once the game knows whether the save succeeded and the last visible blast, collapse or aircraft impact has finished. Captures and escapes usually need only a short pause. The service record keeps both endings alongside mission times and district choices.
+
+## Current campaign checks
+
+Each result has two jobs. The headline tells the commander what the last order accomplished or cost. The account underneath follows someone affected by that order and sets up the next battle or closes the story. In **Return Fire**, the player sends the strike back at Aurelia’s flagship. The night shift learns it survived when the admiral who ordered the strike calls the bunker asking for a tow.
+
+| Coverage | What was checked |
+| --- | --- |
+| Five commands and 45 missions | All eight languages have objectives, orders, both plans and 53 accounts of the aftermath. The 90 plan reports have 16 additional versions for equipment saved or lost in A1, A8, C6 and R5. Older records without that information use the plan report. |
+| Simulation and checkpoints | Both plans won on three difficulties with weather enabled and disabled, for 540 victories. Across 1,346 checkpoint restores, final states matched uninterrupted battles and all field messages resolved. |
+| Campaign history | 360 runs through saved profiles covered 3,240 mission victories, including alternate histories, optional refits and mixed plans. |
+| Browser | Ten independent campaigns covered 90 victories and ten launches of The Fifth Claim. A shared profile finished 50 battles, reloaded and recovered the exact headline and account for all ten endings. |
+| Reading the orders | 10,976 layout checks covered 45 desk selections, 45 briefings and 106 results in each of eight languages at seven viewport sizes. Narrow screens scroll within the briefing while the deployment button stays accessible. |
+| Field radio | The browser fetched and decoded 48 English calls. Each passed a comparison against the unfiltered voice at matching pitch, including hostile transmissions, and caption timing stayed within 1 ms of playback. The ledger also lists five scores and eleven effects. |
+
+For a manual check, play **Punch In** twice. Drop the hopper once, then keep the press intact. Both reports should tell you the bunker survived and explain why **Hot Metal** starts with different armor. On reaching **Return Fire**, compare the first victory with a replay using the other plan. Both accounts should remain in the service record, and only the first win should award a memento.
 
 ## Previous checks on the mission-only build
 
@@ -80,7 +97,9 @@ The [opening test](../../../tools/deadWeightOpenings.ts) waits a second for depl
 
 Run `node tools/render-mode-projections.mjs` to rebuild the six Game Modes formations from the game’s models. The renderer uses a local development server and a temporary Chrome profile. The results live in `assets/lobby-bg/briefs/`. Run `bun run assets:versions` after changing the images.
 
-[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five armies in one profile and verifies both final victories for each command after a cold reload. Set `CHROME_BIN` if auto-discovery cannot find Chrome or Chromium. The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
+[Browser verification](../../../tools/verify-dead-weight.mjs) uses an isolated Chrome profile per path. The `--shared` run keeps all five campaigns in one profile. After a cold reload it compares the saved reports with what the player saw at victory, then starts a regular Skirmish with each faction to check that replaying the ending preserved its first memento. Set `CHROME_BIN` if needed.
+
+The first example starts a development server and exercises the muted recovery sequence. For production, build the client, serve it on a loopback address and run the last two commands in a second terminal using the printed port.
 
 ```sh
 node tools/verify-dead-weight.mjs I --plan=B

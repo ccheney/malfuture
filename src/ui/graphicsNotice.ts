@@ -35,12 +35,12 @@ export function graphicsAdvice(kind: GraphicsChipKind, windows: boolean, desktop
       ? t(
           'uiFront.graphics.softwareApp',
           undefined,
-          'The game is running without your graphics chip: install the current graphics driver.'
+          'The game is running without hardware acceleration. Try installing the latest driver for your graphics card.'
         )
       : t(
           'uiFront.graphics.softwareBrowser',
           undefined,
-          "The game is running without your graphics chip: turn on hardware acceleration in your browser's settings."
+          'To let the game use your graphics chip, turn on hardware acceleration in your browser settings.'
         );
   }
   if (kind !== 'integrated' || !windows) return '';
@@ -49,13 +49,13 @@ export function graphicsAdvice(kind: GraphicsChipKind, windows: boolean, desktop
     return t(
       'uiFront.graphics.slowChipApp',
       undefined,
-      'The game is running on the slow graphics chip built into your processor. If this PC has a graphics card, plug the monitor into it and restart the game.'
+      'The game is using integrated graphics. If your PC has a separate graphics card, plug the monitor into it and restart the game.'
     );
   }
   return t(
     'uiFront.graphics.slowChip',
     undefined,
-    'The game is running on the slow graphics chip built into your processor. If this PC has a graphics card, plug the monitor into it; on a laptop, choose the fast chip for your browser in the Windows graphics settings.'
+    'The game is using integrated graphics. If your desktop has a separate graphics card, plug the monitor into it. On a laptop, set your browser to High performance in Windows graphics settings.'
   );
 }
 

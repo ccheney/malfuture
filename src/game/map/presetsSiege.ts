@@ -58,7 +58,7 @@ export const SIEGE_MAPS: MapMeta[] = [
       'Elevated 2-tier volcanic citadel above an acid moat with 3 bridged avenues, skimmer ford flanks, and outer Starfire rings',
     subtitle:
       'Elevated 2-tier volcanic citadel above an acid moat with 3 bridged avenues, skimmer ford flanks, and outer Starfire rings',
-    desc: 'Fortify a towering 2-tier volcanic citadel overlooking a glowing acid moat. Defenders command high-ground Outer Bailey and Inner Keep terraces, while Attackers stage across rich outer Starfire/Voltaic rings to breach three bridged ramp avenues or raid via shallow skimmer ford channels.',
+    desc: 'Defenders hold the Outer Bailey and Inner Keep above an acid moat. Attackers can mine the Starfire and Voltaic fields to fund a push across three bridges or slip skimmers through the shallows.',
     teamsHint: '1v1, 1v2, 2v2, or 1v3 Monolith Siege',
     suggestedAlliances: ['1v1', '1v2', '2v2', '1v3'],
     layout: 'siege_2tier_citadel',
@@ -98,7 +98,7 @@ export const SIEGE_MAPS: MapMeta[] = [
       'East-ridge urban fortress behind a flooded acid canal with 4 destructible bridges, 2 collapsible tunnels, and western staging yards',
     subtitle:
       'East-ridge urban fortress behind a flooded acid canal with 4 destructible bridges, 2 collapsible tunnels, and western staging yards',
-    desc: 'Defend an elevated east-ridge megacity bastion packed with Garrison Strongpoints and Live Street Transformers behind a flooded acid canal. Attackers marshal in wide western industrial staging yards to storm four destructible canal bridges and two collapsible mountain tunnel portals.',
+    desc: 'From the western yards, attackers can storm four canal bridges or take the two mountain tunnels. Defenders on the east ridge can collapse those routes and hold the crossings from garrison posts.',
     teamsHint: '1v1, 1v2, 2v2, or 1v3 Monolith Siege',
     suggestedAlliances: ['1v1', '1v2', '2v2', '1v3'],
     layout: 'siege_east_bastion',

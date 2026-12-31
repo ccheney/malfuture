@@ -888,7 +888,7 @@
   "uiHud.sites.freight": "Controla 3 s · +65 aleación y +180 VTX por tren",
   "uiHud.sites.freightHold": "Captura con tropas terrestres armadas.",
   "uiHud.sites.fuel": "Fuente de recursos",
-  "uiHud.sites.gantry": "Repara unidades y edificios terminados de todo el mapa tras el combate, +2,5 PV/s.",
+  "uiHud.sites.gantry": "Fuera de combate, el pórtico usa Aleación para reparar unidades y edificios terminados de todo el mapa a razón de 2,5 PV/s, salvo las Maravillas.",
   "uiHud.sites.guard": "Guardián de la cámara",
   "uiHud.sites.harvest": "Una cosechadora lleva cristales a la refinería.",
   "uiHud.sites.haul": "Recoge con un recuperador",

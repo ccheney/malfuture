@@ -94,7 +94,7 @@ export function finalBattle(script: Finale): OperationScript {
         b.set('choice', '');
         b.set('transfer', false);
         b.set('mass', 0);
-        b.say(option.cell, 'Transfer broken. Controls released.', 'static');
+        b.say(option.cell, 'Interrupting the transfer released the controls.', 'static');
         return;
       }
       if (!locked) {

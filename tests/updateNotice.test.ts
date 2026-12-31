@@ -677,7 +677,7 @@ test('UpdateNoticeController uses document.ariaNotify when present and live-regi
     assert.ok(liveEl);
     assert.equal(liveEl.getAttribute('aria-live'), 'polite');
     assert.equal(liveEl.getAttribute('aria-atomic'), 'true');
-    assert.match(liveEl.textContent, /NEW UPDATE READY.*Refresh to load the latest deployment\./);
+    assert.match(liveEl.textContent, /NEW UPDATE READY.*Refresh to play the latest version\./);
     controller.destroy();
   });
 });

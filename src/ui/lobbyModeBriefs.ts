@@ -144,7 +144,7 @@ function standardDefeat(): BriefRoute {
     detail: t(
       'modes.brief.standardDefeat.detail',
       undefined,
-      "You're out once every essential building and every MCV is destroyed. Walls, defenses and storage don't keep you in."
+      'Once you lose all your essential buildings and MCVs, you’re out, even if you still have walls, defenses or storage.'
     ),
   };
 }
@@ -170,7 +170,7 @@ function wonderRoute(seconds: number): BriefRoute {
     detail: t(
       'uiFront.briefs.wonder.detail',
       { secs: s },
-      `Advance a Wonder to Stage 3 and keep it standing for ${s}. Destroying or capturing it resets the clock.`
+      `Defend your Wonder for ${s} after it reaches Stage 3. Losing it to capture or destruction resets the clock.`
     ),
   };
 }
@@ -178,7 +178,7 @@ function wonderRoute(seconds: number): BriefRoute {
 function lastStanding(): BriefRoute {
   return {
     text: t('modes.brief.lastStanding.text', undefined, 'Last team standing'),
-    detail: t('modes.brief.lastStanding.detail', undefined, 'Knock out every rival commander and alliance.'),
+    detail: t('modes.brief.lastStanding.detail', undefined, 'Eliminate every rival team and independent commander.'),
   };
 }
 
@@ -193,7 +193,7 @@ function mutatorWinRoutes(ctx: LobbyBriefContext, opts: { relic: boolean; sacred
       detail: t(
         'uiFront.briefs.relic.detail',
         { secs: s },
-        `Relic Victory: hold every Singularity Core relic at once for ${s}.`
+        `To win by Relic Ascendance, hold every Singularity Core for ${s} without interruption.`
       ),
     });
   }
@@ -204,7 +204,7 @@ function mutatorWinRoutes(ctx: LobbyBriefContext, opts: { relic: boolean; sacred
       detail: t(
         'uiFront.briefs.sacred.detail',
         { secs: s },
-        `Sacred Resonators: hold all 3 Resonator sites at once for ${s}.`
+        `Keep all 3 Sacred Resonators under your control for ${s} to win.`
       ),
     });
   }
@@ -245,7 +245,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
               detail: t(
                 'uiFront.briefs.siege.endlessWin.detail',
                 undefined,
-                'Endless Siege has no victory. Survive as long as you can; kills, waves cleared and time add to your score.'
+                'There’s no final wave. The longer you hold out, the more you score for time survived, waves cleared and enemies killed.'
               ),
             },
           ]
@@ -255,7 +255,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
               detail: t(
                 'uiFront.briefs.siege.clearWave.detail',
                 { target },
-                `Destroy every enemy of wave ${target} to win.`
+                `Wipe out the last enemy in wave ${target} to win.`
               ),
             },
             ...(ctx.mutators?.wonders !== false
@@ -265,7 +265,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
                     detail: t(
                       'uiFront.briefs.siege.wonderWin.detail',
                       undefined,
-                      'In Holdout, a Wonder that reaches Stage 3 wins at once, with no countdown.'
+                      'In Holdout you win as soon as your Wonder reaches Stage 3, with no countdown.'
                     ),
                   },
                 ]
@@ -280,7 +280,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
               detail: t(
                 'uiFront.briefs.siege.loseAll.detail',
                 undefined,
-                'The match is lost when every defender has lost every structure and every MCV.'
+                'Your team loses when the last of its structures and MCVs are gone.'
               ),
             },
           ]
@@ -290,7 +290,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
               detail: t(
                 'uiFront.briefs.siege.loseBase.detail',
                 undefined,
-                'The match is lost when every defender has lost all essential buildings and MCVs.'
+                'Your team loses when the last of its essential buildings and MCVs are gone.'
               ),
             },
           ];
@@ -298,7 +298,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       mode,
       name: getLocalizedModeName(mode, 'Siege Protocol'),
       kind: t('modes.siege_protocol.kind', undefined, 'Co-op Wave Defense'),
-      tagline: getLocalizedModeDesc(mode, 'Hold your base against AI waves that grow stronger every round.'),
+      tagline: getLocalizedModeDesc(mode, 'Defend your base as the AI sends in stronger troops with every wave.'),
       win,
       lose,
     };
@@ -314,7 +314,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.atkWin.detail',
               { clock },
-              `Destroy every essential building and MCV of every Defender before the ${clock} relief clock runs out.`
+              `You have ${clock} to destroy all the Defenders’ essential buildings and MCVs before orbital relief arrives.`
             ),
           },
         ]
@@ -324,7 +324,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.defHold.detail',
               { clock },
-              `Orbital relief lands when the ${clock} clock runs out. Defenders win if any of them still stands.`
+              `If even one Defender holds out for ${clock}, orbital relief arrives and the Defenders win.`
             ),
           },
           {
@@ -332,7 +332,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.defClear.detail',
               undefined,
-              'Knock out every Attacker before relief lands and the Citadel wins early.'
+              'Eliminate all the Attackers and you win without waiting for orbital relief.'
             ),
           },
         ];
@@ -343,7 +343,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.atkLoseRelief.detail',
               { clock },
-              `Attackers lose if any Defender still stands when the ${clock} relief clock runs out.`
+              `If even one Defender holds out for ${clock}, orbital relief arrives and the Attackers lose.`
             ),
           },
           {
@@ -351,7 +351,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.atkLoseBase.detail',
               undefined,
-              "You're out once every essential building and MCV is gone. If you never built anything, your army keeps you in."
+              'Once you build a base, losing all your essential buildings and MCVs knocks you out. If you never built anything, your army keeps you in the fight.'
             ),
           },
         ]
@@ -361,7 +361,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
             detail: t(
               'uiFront.briefs.monolith.defLose.detail',
               undefined,
-              'A Defender is out once every essential building and MCV is gone. When every Defender is out, the Citadel falls.'
+              'A Defender who loses all essential buildings and MCVs is out of the fight. When the last Defender goes down, the Citadel falls.'
             ),
           },
         ];
@@ -369,7 +369,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       mode,
       name: getLocalizedModeName(mode, 'Monolith Siege'),
       kind: t('modes.monolith_siege.kind', undefined, 'Citadel Assault'),
-      tagline: getLocalizedModeDesc(mode, 'Defend the walled Citadel until orbital relief lands, or storm it first.'),
+      tagline: getLocalizedModeDesc(mode, 'Hold the Citadel until help arrives from orbit, or storm it first.'),
       win,
       lose,
     };
@@ -379,14 +379,14 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       mode,
       name: getLocalizedModeName(mode, 'Tactical Gauntlet'),
       kind: t('modes.tactical_gauntlet.kind', undefined, 'Commando Operation'),
-      tagline: getLocalizedModeDesc(mode, 'No base: lead a strike squad through a fortified enemy stronghold.'),
+      tagline: getLocalizedModeDesc(mode, 'Lead a strike squad into a stronghold with no base to fall back on.'),
       win: [
         {
           text: t('uiFront.briefs.gauntlet.win.text', undefined, 'Every primary objective'),
           detail: t(
             'uiFront.briefs.gauntlet.win.detail',
             undefined,
-            'Complete every primary objective. Time, squad survival and secondary objectives set your Gold, Silver or Bronze medal.'
+            'Complete every primary objective to win. Your time, surviving troops and secondary objectives determine whether you earn Gold, Silver or Bronze.'
           ),
         },
       ],
@@ -396,7 +396,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
           detail: t(
             'uiFront.briefs.gauntlet.lose.detail',
             undefined,
-            'You lose when every squad unit is down with no Skydrop reinforcements on the way, or when every player surrenders.'
+            'If your squad is wiped out, you lose unless Skydrop reinforcements are already on the way. You also lose if everyone surrenders.'
           ),
         },
       ],
@@ -408,7 +408,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       mode,
       name: getLocalizedModeName(mode, 'Doomsday Protocol'),
       kind: t('modes.superweapon_race.kind', undefined, 'Superweapon Arms Race'),
-      tagline: getLocalizedModeDesc(mode, 'Fast economy and tech. Race for a Wonder under Catalyst fire.'),
+      tagline: getLocalizedModeDesc(mode, 'Build a Wonder under Catalyst fire as income and research speed up.'),
       win: [
         ...(ctx.mutators?.wonders !== false ? [wonderRoute(cfg.wonderCountdownSec)] : []),
         lastStanding(),
@@ -428,7 +428,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
       mode,
       name: getLocalizedModeName(mode, 'Nomadic Protocol'),
       kind: t('modes.nomadic_mcv.kind', undefined, 'Mobile Base Survival'),
-      tagline: getLocalizedModeDesc(mode, 'Resources never regrow, so pack up and chase fresh fields.'),
+      tagline: getLocalizedModeDesc(mode, 'Fields never replenish, so move your base when the resources run out.'),
       win: standardConquestWinRoutes(),
       lose: [
         cfg.suddenDeathMcv
@@ -437,7 +437,7 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
               detail: t(
                 'uiFront.briefs.nomadic.suddenDeath.detail',
                 undefined,
-                "Sudden Death MCV: you're out the moment you have no Construction Yard and no MCV, army or not."
+                'In Sudden Death, even a full army can’t save you once you’ve lost your Construction Yard and every MCV.'
               ),
             }
           : standardDefeat(),
@@ -448,7 +448,10 @@ export function getModeBrief(mode: LobbyGameMode, ctx: LobbyBriefContext = {}): 
     mode: 'skirmish',
     name: getLocalizedModeName('skirmish', 'Skirmish'),
     kind: t('modes.skirmish.kind', undefined, 'Base Conquest'),
-    tagline: getLocalizedModeDesc('skirmish', 'Build a base, mine Vitrix and Alloy, and break every rival commander.'),
+    tagline: getLocalizedModeDesc(
+      'skirmish',
+      'Mine Vitrix and Alloy to build a base and drive your rivals off the map.'
+    ),
     win: standardConquestWinRoutes(),
     lose: [standardDefeat()],
   };
@@ -460,7 +463,7 @@ function describeSiegeVariant(variant: SiegeVariant): string {
     return t(
       'uiFront.briefs.setting.siegeVariant.endless',
       undefined,
-      'Waves never stop. Score counts kills, waves cleared and time; Wonder and Relic wins are off.'
+      'Waves never stop, even with a Wonder or Relic. Kills, waves cleared and survival time earn points.'
     );
   }
   const bosses = siegeBossWaves(target);
@@ -469,13 +472,13 @@ function describeSiegeVariant(variant: SiegeVariant): string {
     return t(
       'uiFront.briefs.setting.siegeVariant.holdoutWithBosses',
       { waves: formatNumber(target), bosses: bossList },
-      `Clear ${target} waves to win. Leviathan bosses on waves ${bossList}. A Stage 3 Wonder wins at once.`
+      `Clear ${target} waves or finish a Stage 3 Wonder to win outright. Leviathans attack on waves ${bossList}.`
     );
   }
   return t(
     'uiFront.briefs.setting.siegeVariant.holdout',
     { waves: formatNumber(target) },
-    `Clear ${target} waves to win. A Stage 3 Wonder wins at once.`
+    `Clear ${target} waves or finish a Stage 3 Wonder to win immediately.`
   );
 }
 
@@ -506,13 +509,13 @@ function describeSiegeDefeat(rule: string): string {
     return t(
       'uiFront.briefs.setting.siegeDefeat.allBuildings',
       undefined,
-      'Out only when every structure, walls and turrets included, and every MCV is gone.'
+      'Any structure, even a wall or turret, keeps you in the fight. So does an MCV.'
     );
   }
   return t(
     'uiFront.briefs.setting.siegeDefeat.essential',
     undefined,
-    "Out once all essential buildings and MCVs are gone. Walls, defenses and storage don't count."
+    'You need an essential building or MCV to stay in. Walls, defenses and storage don’t count.'
   );
 }
 
@@ -525,7 +528,7 @@ function describeMonolithRole(role: SiegeRole, cfg: MonolithSiegeConfig): string
     return t(
       'uiFront.briefs.setting.monolithRole.attacker',
       { credits, alloy, boost },
-      `Storm the Citadel. Always start with ${credits} VTX and ${alloy} Alloy; fields near you hold up to ×${boost}.`
+      `Attackers start with ${credits} VTX and ${alloy} Alloy near fields with up to ×${boost} the usual reserves.`
     );
   }
   const credits = count(res.defenderCredits);
@@ -534,7 +537,7 @@ function describeMonolithRole(role: SiegeRole, cfg: MonolithSiegeConfig): string
   return t(
     'uiFront.briefs.setting.monolithRole.defender',
     { credits, alloy, cap },
-    `Hold the walled Citadel with at least ${credits} VTX and ${alloy} Alloy. Nearby fields are cut to about ${cap}.`
+    `Defenders get at least ${credits} VTX and ${alloy} Alloy, but nearby fields hold about ${cap} of normal.`
   );
 }
 
@@ -544,7 +547,7 @@ function describeMonolithDuration(seconds: number): string {
     'uiFront.briefs.setting.monolithDuration',
     mins,
     { count: formatNumber(mins) },
-    `Orbital relief lands after ${mins} minutes. Defenders win if any of them still stands.`
+    `Defenders win if at least one holds out until orbital relief lands after ${mins} minutes.`
   );
 }
 
@@ -567,9 +570,9 @@ function describeMonolithTier(tier: CitadelTier): string {
 
 /** One line per operation; the map card beside the panel carries the full briefing. */
 const GAUNTLET_OPERATION_LINES: Readonly<Record<string, string>> = Object.freeze({
-  gauntlet_blackout: 'Megaplex infiltration: black out its Obelisk grid, then take down the Command Citadel.',
-  gauntlet_cryo_pass: 'Canyon assault: clear the strongpoints, lure armor through Cryo leaks and beat the Leviathan.',
-  gauntlet_causeway: 'Island raid: rebuild Holo-Bridges, dodge Sleeper Ambush Pods and wreck the Catalyst Cannons.',
+  gauntlet_blackout: 'Cut power to the Megaplex Obelisks so your squad can reach the Command Citadel and destroy it.',
+  gauntlet_cryo_pass: 'Clear the canyon strongpoints and lure armor through Cryo leaks before you face the Leviathan.',
+  gauntlet_causeway: 'Rebuild the Holo-Bridges and slip past the Sleeper Ambush Pods to destroy the Catalyst Cannons.',
 });
 
 /** The AI level that runs the Hostile Garrison for each Gauntlet difficulty (see the lobby's hostile slot). */
@@ -605,10 +608,10 @@ function describeGauntletPlayers(players: number): string {
     return t(
       'uiFront.briefs.setting.gauntletPlayers.coop',
       undefined,
-      'Two players run the operation together. Squad losses and the medal are shared.'
+      'Two players command the operation together, so losses count toward a shared medal.'
     );
   }
-  return t('uiFront.briefs.setting.gauntletPlayers.solo', undefined, 'You run the whole operation alone.');
+  return t('uiFront.briefs.setting.gauntletPlayers.solo', undefined, 'You command the entire squad on your own.');
 }
 
 function describeDoomsdayCap(cap: SuperweaponCatalystCap, cooldownSec: number, name: string): string {
@@ -624,7 +627,7 @@ function describeDoomsdayCap(cap: SuperweaponCatalystCap, cooldownSec: number, n
     return t(
       'uiFront.briefs.setting.doomsdayCap.unlimited',
       { name, cd },
-      `No limit. Every ${name} you build adds another Catalyst strike every ${cd}.`
+      `You can build any number of ${name}s, each with a Catalyst strike every ${cd}.`
     );
   }
   return tPlural(
@@ -650,7 +653,7 @@ function describeDoomsdayWonder(seconds: number): string {
   return t(
     'uiFront.briefs.setting.doomsdayWonder',
     { secs: s },
-    `A Stage 3 Wonder wins once it survives ${s}. Destroying or capturing it resets the clock.`
+    `Defend a Stage 3 Wonder for ${s} to win. Losing it to capture or destruction resets the clock.`
   );
 }
 
@@ -659,7 +662,7 @@ function describeNomadicDepletion(rate: string): string {
   return t(
     'uiFront.briefs.setting.nomadicDepletion',
     { scale },
-    `Every crystal field, vent and scrap pile starts at ${scale} and never regrows.`
+    `Crystal fields, vents and scrap piles start at ${scale} of normal reserves and never replenish.`
   );
 }
 
@@ -668,13 +671,13 @@ function describeNomadicSuddenDeath(on: boolean): string {
     return t(
       'uiFront.briefs.setting.nomadicSuddenDeath.on',
       undefined,
-      "Lose your Construction Yard and every MCV and you're out, even with an army left."
+      'Even with troops left, you lose as soon as you have no Construction Yard or MCV.'
     );
   }
   return t(
     'uiFront.briefs.setting.nomadicSuddenDeath.off',
     undefined,
-    "Normal elimination: you're out once all essential buildings and MCVs are gone."
+    'You lose when your last essential building and your last MCV are gone.'
   );
 }
 
@@ -684,7 +687,7 @@ function describeNomadicCap(cap: number, refundMult: number): string {
     'uiFront.briefs.setting.nomadicCap',
     cap,
     { count: formatNumber(cap), refund },
-    `Up to ${cap} buildings, Yard included; walls, gates and wall turrets are free. Sell for ${refund} back.`
+    `Your Yard takes 1 of ${cap} slots, but walls, gates and wall turrets take none. Selling refunds ${refund}.`
   );
 }
 
@@ -719,7 +722,7 @@ export function describeModeSetting(field: ModeSettingField, value: string, ctx:
       return t(
         'uiFront.briefs.setting.gauntletOp.default',
         undefined,
-        'A commando operation with its own primary and secondary objectives.'
+        'Lead a commando squad through the operation’s primary and secondary objectives.'
       );
     }
     case 'gauntlet-loadout':
@@ -727,7 +730,7 @@ export function describeModeSetting(field: ModeSettingField, value: string, ctx:
     case 'gauntlet-difficulty': {
       const diffSpec = GAUNTLET_GARRISON_AI[value] ?? GAUNTLET_GARRISON_AI.standard;
       const ai = t(diffSpec.key, undefined, diffSpec.fallback);
-      return t('uiFront.briefs.setting.gauntletDiff', { ai }, `The Hostile Garrison is commanded by the ${ai} AI.`);
+      return t('uiFront.briefs.setting.gauntletDiff', { ai }, `The ${ai} AI commands the Hostile Garrison.`);
     }
     case 'gauntlet-players':
       return describeGauntletPlayers(Number(value) || 1);

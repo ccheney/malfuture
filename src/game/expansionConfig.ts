@@ -55,7 +55,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Relics',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.relics,
-    desc: 'Spawn 3–5 Singularity Cores across contested sectors for tiered faction buffs and Core Vault heists.',
+    desc: 'Secure up to three tiers of bonuses by claiming the map’s 3–5 Singularity Cores. You can even steal Cores from rival vaults.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -69,7 +69,7 @@ export const MUTATOR_OPTIONS = [
     type: 'boolean',
     default: MUTATOR_DEFAULTS.relicVictory,
     dependsOn: 'relics',
-    desc: 'Controlling all active Singularity Cores triggers a 300s Relic Ascendance victory countdown.',
+    desc: 'Hold every active Singularity Core for 300s to win by Relic Ascendance.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -82,7 +82,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Caches',
     type: 'select',
     default: MUTATOR_DEFAULTS.caches,
-    desc: 'Roadside salvage caches and periodic orbital supply pods (Crate Chaos adds volatile Voltaic decoys).',
+    desc: 'Look for salvage along the roads and supply pods dropping from orbit. In Crate Chaos, some caches are Voltaic decoys.',
     choices: [
       { id: 'off', value: 'off', label: 'Off' },
       { id: 'standard', value: 'standard', label: 'Standard' },
@@ -96,7 +96,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Disasters',
     type: 'select',
     default: MUTATOR_DEFAULTS.disasters,
-    desc: 'Orbital Derelict Crashes, Vitrix Ion Storms, and Acid Seep Surges reshaping the battlefield.',
+    desc: 'Orbital wrecks crash to the ground, Vitrix Ion Storms sweep the map and Acid Seeps overflow.',
     choices: [
       { id: 'off', value: 'off', label: 'Off' },
       { id: 'rare', value: 'rare', label: 'Rare' },
@@ -111,7 +111,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Bridges',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.bridges,
-    desc: 'Highway spans over acid chasms can be demolished and hacked into hard-light bridges by Sappers.',
+    desc: 'Blow the highway bridges over acid chasms to cut off a pursuit. Sappers can hack a ruined span to open a hard-light crossing.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -124,7 +124,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'KOTH Win',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.sacredVictory,
-    desc: 'Holding all 3 central Sacred Resonators starts a 360s King-of-the-Hill victory countdown.',
+    desc: 'Hold all 3 Sacred Resonators in the center for 360s to win King of the Hill.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -137,7 +137,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Wonders',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.wonders,
-    desc: 'Allow building 3-stage Wonders and triggering the 240s Wonder Ascendance victory countdown.',
+    desc: 'Build a Wonder in 3 stages, then defend it for 240s to win by Wonder Ascendance.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -150,7 +150,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Scene Rules',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.sceneRules,
-    desc: 'Enable Substation power, Watch Post radar, Fortified Ruins, sealable Cryo Leaks, and collapsible Tunnel portals.',
+    desc: 'Capture Substations for power or Watch Posts for radar. Troops can hold Fortified Ruins, seal Cryo Leaks and bring down Tunnel portals.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -163,7 +163,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Diplomacy',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.diplomacy,
-    desc: 'Human players can change stance (war, truce, ally) and post bounties on each other in matches with 3+ players and 2+ humans. AI commanders never take part: their stances stay as set in the lobby.',
+    desc: 'In matches with at least 3 players and 2 humans, human rivals can declare war, call a truce, form alliances or put bounties on each other. AI commanders keep their lobby allegiances.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -176,7 +176,7 @@ export const MUTATOR_OPTIONS = [
     shortLabel: 'Explored',
     type: 'boolean',
     default: MUTATOR_DEFAULTS.exploredMap,
-    desc: 'Start with terrain, roads, bridges, and neutral resources explored; enemy bases and units remain hidden in Fog of War until scouted.',
+    desc: 'Start with the terrain, roads, bridges and neutral resources mapped out. You still have to scout for enemy bases and units.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },
@@ -212,7 +212,7 @@ export const EXPANSION_MAPS = [
     tag: 'Relic Crater',
     tagline: 'Pre-Fracture dreadnought crater spine packed with 5 Singularity Cores and Starfire pockets',
     subtitle: 'Pre-Fracture dreadnought crater spine packed with 5 Singularity Cores and Starfire pockets',
-    desc: 'A gouged pre-Fracture dreadnought impact trench cuts across a volatile caldera. Five Singularity Cores and radiant Starfire Vitrix veins tempt teams across the central scar.',
+    desc: 'A dreadnought tore through the caldera before the Fracture, leaving a trench where five Singularity Cores lie among veins of Starfire Vitrix.',
     teamsHint: '2v2 across the dreadnought trench or 4P FFA',
     suggestedAlliances: ['2v2', 'FFA'],
     layout: 'dreadnought_trench',
@@ -238,7 +238,7 @@ export const EXPANSION_MAPS = [
     tag: 'Transit Loop',
     tagline: 'Multi-district city encircled by an elevated Maglev Freight Loop with 4 Waystations',
     subtitle: 'Multi-district city encircled by an elevated Maglev Freight Loop with 4 Waystations',
-    desc: 'Dense corporate arcologies and garrison precincts orbit an elevated Maglev Freight Loop. Capture Waystations for recurring freight dividends or derail the armored train to choke enemy lines.',
+    desc: 'Capture Waystations along the elevated Maglev loop for a share of each freight run, or derail the armored train to cut off rival income.',
     teamsHint: '2v2, 3v3, or 4P/6P FFA',
     suggestedAlliances: ['2v2', '3v3', 'FFA'],
     layout: 'maglev_ring',
@@ -263,7 +263,7 @@ export const EXPANSION_MAPS = [
     tag: '5-Bridge Sea',
     tagline: 'Five destructible highway bridges spanning a wide glowing acid sea and island vaults',
     subtitle: 'Five destructible highway bridges spanning a wide glowing acid sea and island vaults',
-    desc: 'A sprawling Vitrix acid sea divides opposing shores, linked by five destructible highway spans and fortified mid-sea island vaults packed with high-value salvage.',
+    desc: 'Five highway bridges cross the acid sea. Blowing a span can stop an advance, but it may cost you a route to the island vaults.',
     teamsHint: '1v1 or 2v2 cross-sea warfare',
     suggestedAlliances: ['1v1', '2v2'],
     layout: 'acid_sea_bridges',
@@ -288,7 +288,7 @@ export const EXPANSION_MAPS = [
     tag: 'King of the Hill',
     tagline: 'Terraced hill climbing to 3 central elevated Sacred Resonators for King-of-the-Hill',
     subtitle: 'Terraced hill climbing to 3 central elevated Sacred Resonators for King-of-the-Hill',
-    desc: 'Concentric fortified terraces ascend toward a commanding central citadel crowned by three Sacred Resonators. Hold the high ground to lock down range bonuses and trigger KOTH victory.',
+    desc: 'Fire from the upper terraces reaches farther down the slope, giving you cover as you take all three Sacred Resonators for a King-of-the-Hill victory.',
     teamsHint: '3v3, 2v2v2, or 3P/6P FFA',
     suggestedAlliances: ['3v3', '2v2v2', 'FFA'],
     layout: 'terraced_citadel',
@@ -313,7 +313,7 @@ export const EXPANSION_MAPS = [
     tag: '5P Transit Loop',
     tagline: 'Five corporate arcology wards orbiting an elevated pentagonal Maglev Freight Loop with 5 Waystations',
     subtitle: 'Five corporate arcology wards orbiting an elevated pentagonal Maglev Freight Loop with 5 Waystations',
-    desc: 'Five balanced corporate precincts surround an elevated pentagonal Maglev Freight Loop. Capture any of five Waystations for recurring freight dividends or fortify the inner garrison ring.',
+    desc: 'Each of the five Waystations pays out as freight passes. A garrison on the inner ring can defend the approaches to the line.',
     teamsHint: '5P FFA or asymmetric alliance skirmish',
     suggestedAlliances: ['FFA'],
     layout: 'pent_maglev',
@@ -338,7 +338,7 @@ export const EXPANSION_MAPS = [
     tag: 'Ion Blackout',
     tagline: 'Neon-rain night megaplex with Overwatch Sensor Spires and frequent Ion Storms',
     subtitle: 'Neon-rain night megaplex with Overwatch Sensor Spires and frequent Ion Storms',
-    desc: 'Power grids flicker beneath permanent neon rain. Command Overwatch Sensor Spires to pierce the blackout while frequent Vitrix Ion Storms ground air wings and supercharge Voltaic fields.',
+    desc: 'Overwatch Sensor Spires keep watch through the blackout when Vitrix Ion Storms ground aircraft and charge the Voltaic fields.',
     teamsHint: '1v1, 2v2, or 4P FFA',
     suggestedAlliances: ['1v1', '2v2', 'FFA'],
     layout: 'neon_blackout_city',
@@ -360,7 +360,7 @@ export const TECH_LANDMARKS = {
     radarRadiusTiles: 24,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Provides 24-tile permanent radar vision around the spire.',
+    desc: 'While you hold the spire, its radar covers a 24-tile radius.',
   },
   nano_gantry: {
     id: 'nano_gantry',
@@ -369,7 +369,7 @@ export const TECH_LANDMARKS = {
     repairPerSec: 2.5,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Restores +2.5 HP/s to all friendly mechanical units out of combat.',
+    desc: 'Restores +2.5 HP/s to units and completed buildings out of combat using Alloy. Wonders need separate repairs.',
   },
   skydrop_pad: {
     id: 'skydrop_pad',
@@ -379,7 +379,7 @@ export const TECH_LANDMARKS = {
     squadCount: 3,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Grants a free Orbital Drop-Pod infantry squad calldown every 90s.',
+    desc: 'Every 90s you can call in a free infantry squad by orbital drop pod.',
   },
   geo_reactor: {
     id: 'geo_reactor',
@@ -388,7 +388,7 @@ export const TECH_LANDMARKS = {
     powerBonus: 90,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Generates +90 off-base grid power for your faction.',
+    desc: 'The reactor supplies 90 power to your grid.',
   },
   substation: {
     id: 'substation',
@@ -397,7 +397,7 @@ export const TECH_LANDMARKS = {
     powerBonus: 60,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Generates +60 off-base grid power for your faction.',
+    desc: 'The substation supplies 60 power to your grid.',
   },
   watch_post: {
     id: 'watch_post',
@@ -406,7 +406,7 @@ export const TECH_LANDMARKS = {
     radarRadiusTiles: 10,
     captureTime: 6.0,
     hp: 1400,
-    desc: 'Provides 10-tile permanent radar vision around the watch post.',
+    desc: 'While you hold the post, its radar covers a 10-tile radius.',
   },
 };
 
@@ -418,7 +418,7 @@ export const CACHE_TYPES = {
     maxAmount: 260,
     weight: 22,
     chaosOnly: false,
-    desc: 'Grants +120 to +260 Alloy directly to your reserve.',
+    desc: 'Collect +120 to +260 Alloy for your reserves.',
   },
   vitrix_canister: {
     id: 'vitrix_canister',
@@ -427,7 +427,7 @@ export const CACHE_TYPES = {
     maxAmount: 850,
     weight: 24,
     chaosOnly: false,
-    desc: 'Grants +400 to +850 refined Vitrix credits.',
+    desc: 'Adds 400–850 refined Vitrix credits to your reserves.',
   },
   nano_kit: {
     id: 'nano_kit',
@@ -438,7 +438,7 @@ export const CACHE_TYPES = {
     radius: 8.0,
     weight: 16,
     chaosOnly: false,
-    desc: 'Full repair plus a 15s overshield buffer on the collector and nearby allies.',
+    desc: 'The unit that opens the kit and nearby allies get a full repair and a 15s overshield.',
   },
   combat_chip: {
     id: 'combat_chip',
@@ -448,7 +448,7 @@ export const CACHE_TYPES = {
     radius: 8.0,
     weight: 15,
     chaosOnly: false,
-    desc: '+1 Veterancy rank (up to Elite) and XP surge for nearby squadmates.',
+    desc: 'The unit that collects the chip and nearby allies gain half the XP threshold for their next rank, up to Elite.',
   },
   recon_burst: {
     id: 'recon_burst',
@@ -457,7 +457,7 @@ export const CACHE_TYPES = {
     radiusTiles: 22,
     weight: 12,
     chaosOnly: false,
-    desc: 'Reveals a 22-tile radar radius anywhere on the battlefield for 15s.',
+    desc: 'Radar reveals everything within 22 tiles of the cache for 15s.',
   },
   droid_squad: {
     id: 'droid_squad',
@@ -466,7 +466,7 @@ export const CACHE_TYPES = {
     countMax: 3,
     weight: 11,
     chaosOnly: false,
-    desc: 'Recruits 2–3 stranded Enforcer droids or a scout under your command.',
+    desc: 'A scout or 2–3 stranded Enforcer Droids join your force.',
   },
   voltaic_decoy: {
     id: 'voltaic_decoy',
@@ -476,7 +476,7 @@ export const CACHE_TYPES = {
     blastDamage: 115,
     weight: 14,
     chaosOnly: true,
-    desc: 'Crate Chaos trap: 1.5s klaxon fuse before a high-voltage Voltaic blast.',
+    desc: 'In Crate Chaos, the klaxon gives you 1.5s to get clear of the Voltaic blast.',
   },
 };
 
@@ -488,7 +488,7 @@ export const RELIC_TIERS = [
     name: 'Industrial Overdrive',
     yieldMult: 1.2,
     buildSpeedMult: 1.15,
-    desc: '+20% global Vitrix & Alloy yield and +15% unit production speed.',
+    desc: 'You harvest 20% more Vitrix and Alloy and produce units 15% faster.',
   },
   {
     tier: 2,
@@ -498,11 +498,12 @@ export const RELIC_TIERS = [
     dropBunkerCooldown: 75,
     ironbloomArmorBonus: 0.2,
     factionBonuses: {
-      ironbloom: '+20% armor, siege splash, and Orbital Drop-Bunker calldown every 75s.',
-      glassbone: 'Beams and railguns chain-arc to a 2nd nearby enemy.',
-      chitin: '2x Vitrix regeneration and combat units spawn volatile mini-sporelings on death.',
+      ironbloom:
+        'Siege rounds deal splash damage, armor increases by 20%, and you can call in an Orbital Drop-Bunker every 75s.',
+      glassbone: 'Beam and railgun shots arc to a second enemy close to the first.',
+      chitin: 'Vitrix heals the swarm twice as fast, and fallen combat units release volatile mini-sporelings.',
     },
-    desc: 'Unlocks faction Apex Doctrine passives and tactical calldowns.',
+    desc: 'Your faction gains its Apex Doctrine bonuses and tactical calldowns.',
   },
   {
     tier: 3,
@@ -513,7 +514,7 @@ export const RELIC_TIERS = [
     defenseDmgMult: 1.25,
     defenseFireRateMult: 1.25,
     victoryCountdown: 300,
-    desc: '-40% superweapon cooldown, +25% defense tower damage/fire-rate, and 300s Relic Ascendance when holding all active cores.',
+    desc: 'Your superweapons recharge in 40% less time while towers fire 25% faster and deal 25% more damage. Hold every active Core for 300s to win by Relic Ascendance.',
   },
 ];
 
@@ -562,7 +563,7 @@ export const GARRISON_TYPES = {
     rangeBonus: 2.5,
     fireRateMult: 1.15,
     allowedRoles: ['infantry', 'rocket'],
-    desc: 'Reinforced urban bunker garrisonable by up to 4 Enforcer or Rocket droids.',
+    desc: 'Up to 4 Enforcer or Rocket Droids can garrison this reinforced bunker.',
   },
   precinct_bunker: {
     id: 'precinct_bunker',
@@ -573,7 +574,7 @@ export const GARRISON_TYPES = {
     rangeBonus: 2.5,
     fireRateMult: 1.15,
     allowedRoles: ['infantry', 'rocket'],
-    desc: 'Hardened security precinct commanding surrounding street intersections.',
+    desc: 'Infantry in this hardened precinct can cover the surrounding intersections.',
   },
   fortified_ruin: {
     id: 'fortified_ruin',
@@ -584,7 +585,7 @@ export const GARRISON_TYPES = {
     rangeBonus: 1.5,
     fireRateMult: 1.05,
     allowedRoles: ['infantry', 'rocket'],
-    desc: 'Half-collapsed masonry cover holding up to 3 infantry, with less HP, range and fire rate than a strongpoint.',
+    desc: 'Up to 3 infantry can shelter here. These ruins have less HP, shorter range and a slower rate of fire than a strongpoint.',
   },
 };
 
@@ -596,7 +597,7 @@ export const COLLAPSIBLE_TYPES = {
     debrisHp: 350,
     clearTime: 45,
     blockRadius: 1.5,
-    desc: 'Destructible street gantry that collapses into a temporary pathing barricade.',
+    desc: 'Bring down the gantry to block the street until the debris clears.',
   },
   holo_arch: {
     id: 'holo_arch',
@@ -605,7 +606,7 @@ export const COLLAPSIBLE_TYPES = {
     debrisHp: 350,
     clearTime: 40,
     blockRadius: 1.5,
-    desc: 'Heavy illuminated street arch that can be dropped to seal an avenue.',
+    desc: 'Drop the illuminated arch to block the avenue.',
   },
 };
 
@@ -793,12 +794,12 @@ export const SIEGE_PROTOCOL_CONFIG: {
     essential: {
       id: 'essential',
       label: 'Essential Base',
-      desc: 'Defeated when all essential structures and MCVs are destroyed.',
+      desc: 'You lose when your last essential structure and your last MCV are gone.',
     },
     all_buildings: {
       id: 'all_buildings',
       label: 'Every Structure',
-      desc: 'Defeated only when every structure of any type and all MCVs are destroyed.',
+      desc: 'You stay in the fight as long as you have any structure or MCV left.',
     },
   },
   coopMultipliers: {
@@ -885,7 +886,7 @@ export const SIEGE_PROTOCOL_CONFIG: {
       name: 'Ironbloom Syndicate',
       shortName: 'IRONBLOOM',
       traitName: 'Blast-Plate Spearhead',
-      traitDesc: '+15% hull integrity and +5% firepower across armored siege columns.',
+      traitDesc: 'Ironbloom siege columns can trade fire longer with 15% more hull strength and 5% more firepower.',
       color: '#e25236',
       secondaryColor: '#e8b339',
       preferredUnits: ['tank', 'siege', 'droid', 'leviathan'],
@@ -895,7 +896,7 @@ export const SIEGE_PROTOCOL_CONFIG: {
       name: 'Glassbone Collective',
       shortName: 'GLASSBONE',
       traitName: 'Prism Blitzkrieg',
-      traitDesc: '+15% speed on fast flankers, skimmers, and precision beam batteries.',
+      traitDesc: 'Glassbone flankers, skimmers and beam batteries move 15% faster, so watch both ends of your line.',
       color: '#2b9bf0',
       secondaryColor: '#f5c438',
       preferredUnits: ['scout', 'skimmer', 'railgun', 'gunship'],
@@ -905,7 +906,7 @@ export const SIEGE_PROTOCOL_CONFIG: {
       name: 'Chitin Covenant',
       shortName: 'CHITIN',
       traitName: 'Symbiotic Swarm Tide',
-      traitDesc: 'High-density bio-swarm waves with Vitrix crystal regeneration.',
+      traitDesc: 'A wounded swarm can recover on Vitrix fields as the next wave closes in.',
       color: '#c842ff',
       secondaryColor: '#9eff38',
       preferredUnits: ['droid', 'swarmer', 'purge', 'flamer'],
@@ -915,7 +916,7 @@ export const SIEGE_PROTOCOL_CONFIG: {
       name: 'Aurelia Directorate',
       shortName: 'AURELIA',
       traitName: 'Orbital Precision Wing',
-      traitDesc: 'Hover-skimmers, EMP disruptors, and coordinated air gunship strikes.',
+      traitDesc: 'Aurelia sends hover-skimmers and EMP disruptors ahead of coordinated gunship strikes.',
       color: '#dce8f5',
       secondaryColor: '#f2c144',
       preferredUnits: ['skimmer', 'gunship', 'empwalker', 'railgun'],
@@ -925,7 +926,7 @@ export const SIEGE_PROTOCOL_CONFIG: {
       name: 'Rustborn Nomads',
       shortName: 'RUSTBORN',
       traitName: 'Convoy Demolition',
-      traitDesc: 'Heavy diesel siege crawlers, thermite breachers, and sapper engineers.',
+      traitDesc: 'Rustborn sappers and thermite crews open the way for heavy diesel siege crawlers.',
       color: '#d96326',
       secondaryColor: '#f2a92c',
       preferredUnits: ['flamer', 'tank', 'engineer', 'siege'],
@@ -1255,7 +1256,7 @@ export const GAUNTLET_LOADOUTS: Record<GauntletLoadoutId, GauntletLoadoutSpec> =
     id: 'combined_arms',
     name: 'Combined Arms Spearhead',
     shortName: 'COMBINED ARMS',
-    desc: 'Balanced armored column with Recon Buggy, dual Tanks, Rocket & Enforcer Droids, Sapper, and Tow-Rig.',
+    desc: 'A Recon Buggy scouts ahead of two Tanks backed by Rocket and Enforcer Droids, a Sapper and a Tow-Rig.',
     units: [
       { type: 'scout', count: 1 },
       { type: 'tank', count: 2 },
@@ -1270,7 +1271,7 @@ export const GAUNTLET_LOADOUTS: Record<GauntletLoadoutId, GauntletLoadoutSpec> =
     id: 'stealth_specops',
     name: 'Stealth Spec-Ops Detachment',
     shortName: 'STEALTH SPEC-OPS',
-    desc: 'Amphibious hover-skimmers, EMP Stalker disruptor, Purge troopers, Rocket AT, dual Sappers, and Tow-Rig.',
+    desc: 'Two amphibious Skimmers and two Sappers join an EMP Stalker, Purge troopers, Rocket Droids and a Tow-Rig.',
     units: [
       { type: 'skimmer', count: 2 },
       { type: 'empwalker', count: 1 },
@@ -1285,7 +1286,7 @@ export const GAUNTLET_LOADOUTS: Record<GauntletLoadoutId, GauntletLoadoutSpec> =
     id: 'heavy_breacher',
     name: 'Heavy Breacher Column',
     shortName: 'HEAVY BREACHER',
-    desc: 'Artillery Siege Tank, twin Medium Tanks, Flamer garrison-clearer, Swarmer carrier, Sapper, and Tow-Rig.',
+    desc: 'A Siege Tank and two Medium Tanks lead the assault. A Flamer clears garrisons while a Swarmer, Sapper and Tow-Rig provide support.',
     units: [
       { type: 'siege', count: 1 },
       { type: 'tank', count: 2 },

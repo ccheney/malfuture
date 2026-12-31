@@ -139,7 +139,10 @@ function enemyLoad(b: Battle, owner: number, item: SimRelicEntry, powered: boole
   b.fx('laser', item, link, 9, t / full, t >= full - 10);
   if (t >= full)
     b.fail(
-      holder + ' completed the ' + (b.op.code === 'C9' ? 'purge. The hive is ash.' : 'strike. The return line held.')
+      holder +
+        (b.op.code === 'C9'
+          ? ' used the Core to burn out the hive.'
+          : ' kept the return line powered long enough to fire the Core.')
     );
   return holder + ' firing in ' + seconds(full - t) + ' · cut ' + point;
 }
@@ -160,7 +163,8 @@ export function custody(b: Battle): Custody {
     if (plate) b.seize('plate');
     else if (b.action('refit-core', 'Refit field socket', room, true))
       b.post('plate', room, 'Field socket', 0, 'tech', 'support');
-    if (b.owns('plate') && b.once('plate')) b.say(room, 'Control room taken. Field socket online.', 'load');
+    if (b.owns('plate') && b.once('plate'))
+      b.say(room, 'Taking the control room brought the field socket online.', 'load');
   } else if (!crew) b.hold('switchboard', false, 5);
   const junction =
     owner > 0

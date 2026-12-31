@@ -21,12 +21,12 @@ const theVoice: OperationScript = {
       dead = b.count(guns);
     if (dead === 2) return b.win(dark ? 'B' : 'A');
     if (!b.units.some((u) => u.team === 0 && armed(u)))
-      return b.fail('The last skimmer is burning. ' + dead + ' of 2 guns silenced.');
+      return b.fail('We silenced ' + dead + ' of 2 guns before losing our last skimmer.');
     const calling = runner && !dark && !b.disabled('long') && !b.flag('call');
     if (calling && b.now > 13 && b.visible(runner)) b.radio('G1');
     if (calling && b.now > 13 && b.travel('spotter', ['D3', 'E3']) && b.once('call')) {
       b.set('call', true);
-      b.say('E3', 'Runner reached the switching yard. Stair marked for fire.', 'volley');
+      b.say('E3', 'The scout reached the switch and called in fire on the stair.', 'volley');
     }
     if (b.flag('call') && !b.flag('collapsed')) {
       const left = b.clock('stair', 9);
@@ -56,7 +56,7 @@ const theVoice: OperationScript = {
           b.set('turn:' + k + ':' + bait.id, true);
           b.set('lure:' + k, bait.id);
           b.reset('traverse:' + k, b.hard ? 7 : 10);
-          b.say(bait, 'Gun turning. Rear stair clear.', 'static');
+          b.say(bait, 'The gun has turned away, leaving the rear stair clear.', 'static');
         }
         const delay = b.clock('traverse:' + k, 0);
         if (delay > 0) {
@@ -77,11 +77,11 @@ const theVoice: OperationScript = {
       b.flag('collapsed')
         ? 'The rear stair took a direct hit.'
         : b.flag('call')
-          ? 'Runner reached the switching yard. Stair marked for fire.'
+          ? 'The scout reached the switch and called in fire on the stair.'
           : calling
             ? 'A scout is running for the E3 switch.'
             : 'No call from the yard.',
-      dark ? 'The kiosk is out. Fire on the last flash.' : 'Send one bike ahead to turn a gun.'
+      dark ? 'With the kiosk down, aim at the last muzzle flash.' : 'Send one bike ahead to turn a gun.'
     );
   },
 };
@@ -115,7 +115,7 @@ const surgery: OperationScript = {
         const spent = scorch(b, feed, 12);
         b.player.credits = Math.min(b.player.storageCap, b.player.credits + spent * 28);
         b.set('mined', true);
-        b.say(c, 'Seam stripped. Feeding sac exposed.', 'water');
+        b.say(c, 'Stripping the seam exposed the feeding sac.', 'water');
       }
       const dry = b.enemy(amp, 24).some((u) => armed(u) && !aliveBed(b, u, 4));
       if (!organic || dry) {
@@ -146,7 +146,7 @@ const surgery: OperationScript = {
       'Cut the two root feeds',
       down + '/2 cut · Vault ' + percent(b.get('vault')),
       'Loss of an amplifier opens a burrow.',
-      'Siphon-Barges strip the seams. Packs on dry steps expose the feeders.'
+      'Strip the seams with Siphon-Barges or lure the pack onto dry steps to expose the feeders.'
     );
   },
 };
@@ -177,7 +177,7 @@ const auction: OperationScript = {
       b.add('banked', 1);
       b.strike('lot0');
       b.spawn(1, 'C3', ['tank']);
-      b.say('C3', 'Voice rack purchased. Enemy tank at C3.', 'tow');
+      b.say('C3', 'The rack is ours, but the sale paid for their tank at C3.', 'tow');
       b.radio('G3', 'C3');
       orderWarGroup(b.sim, 1, 'C3', 'defend');
     }
@@ -229,7 +229,7 @@ const auction: OperationScript = {
         b.pin(b.cell(p), 'Dropped rack', 'primary', false, p);
       } else b.pin(lane[0], 'Rack route');
     }
-    if (b.n('melted') >= 2) return b.fail('The second rack was melted. No intact copy remains.');
+    if (b.n('melted') >= 2) return b.fail('Once they melted the second rack, we couldn’t reconstruct the recording.');
     if (b.n('banked') >= 2) return b.win(b.flag('bought') ? 'A' : 'B');
     if (b.n('banked')) b.save(1);
     if (b.flag('once:diversion') && !b.flag('done0')) b.pin('D3', 'Rack route', 'primary', true);
@@ -237,8 +237,8 @@ const auction: OperationScript = {
     b.show(
       'Recover two voice racks',
       b.n('banked') + '/2 banked · ' + b.n('melted') + ' burned',
-      b.disabled('smelt') ? 'Smelter down. Racks survive in wreckage.' : 'Rustborn is moving the auction north.',
-      'Secured trucks unload in 5s. A wreck takes 9s.'
+      b.disabled('smelt') ? 'The racks survived the blast at the smelter.' : 'Rustborn is moving the auction north.',
+      'Our crews unload a captured truck in 5s but need 9s to strip a wreck.'
     );
   },
 };

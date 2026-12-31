@@ -207,13 +207,13 @@ export function openEndgame(
     this.endgameSubtitle.textContent =
       reason ||
       (observerMode
-        ? t('uiFront.endgame.sub.observer', undefined, 'OBSERVER FEED ENDED — TELEMETRY READY FOR REPLAY')
+        ? t('uiFront.endgame.sub.observer', undefined, 'OBSERVER FEED ENDED · REPLAY READY')
         : isGauntlet
           ? victory
             ? t('uiFront.endgame.sub.gauntletWin', undefined, 'OPERATION OBJECTIVES COMPLETED')
             : t('uiFront.endgame.sub.gauntletLose', undefined, 'STRIKE SQUAD NEUTRALIZED')
           : victory
-            ? t('uiFront.endgame.sub.victory', undefined, 'HOSTILE FORCES & STRUCTURES NEUTRALIZED')
+            ? t('uiFront.endgame.sub.victory', undefined, 'ALL ENEMY FORCES AND BASES DESTROYED')
             : t('uiFront.endgame.sub.defeat', undefined, 'ALL FRIENDLY STRUCTURES DESTROYED'));
   }
 

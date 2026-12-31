@@ -44,7 +44,7 @@ function flee(b: Battle, key: Motor): void {
     b.set('exit:' + key, side.key);
     b.set('route:' + key, 0);
   }
-  if (b.travel(key, [side.ramp, side.exit], false, 8)) b.fail('A working engine sealed the surface passage.');
+  if (b.travel(key, [side.ramp, side.exit], false, 8)) b.fail('An enemy drill sealed the passage to the surface.');
 }
 
 function drive(b: Battle, key: Motor): void {
@@ -96,7 +96,7 @@ function hijack(b: Battle): void {
   drill.team = rig.team;
   b.set('escaped:bore', true);
   b.set('route:bore', 0);
-  if (b.visible(drill)) b.say(drill, 'Tow crews took the bore. It can still cut us off.', 'tow');
+  if (b.visible(drill)) b.say(drill, 'The tow crews have the drill and can still cut us off.', 'tow');
 }
 
 function counterfire(b: Battle): void {

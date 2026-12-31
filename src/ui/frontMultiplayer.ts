@@ -382,12 +382,12 @@ export class FrontMultiplayerController {
     }
 
     if (unavailable || error) {
-      makeEmpty(t('uiFront.mp.emptyOffline', undefined, 'PUBLIC MATCHMAKING OFFLINE — USE HOST PRIVATE OR CODE'));
+      makeEmpty(t('uiFront.mp.emptyOffline', undefined, 'MATCHMAKING OFFLINE · HOST A PRIVATE ROOM OR JOIN BY CODE'));
       return;
     }
 
     if (this._lastRooms.length === 0) {
-      makeEmpty(t('uiFront.mp.emptyNone', undefined, 'NO OPEN LOBBIES YET — CLICK QUICK MATCH TO HOST ONE'));
+      makeEmpty(t('uiFront.mp.emptyNone', undefined, 'NO OPEN LOBBIES YET · SELECT QUICK MATCH TO HOST ONE'));
       return;
     }
 

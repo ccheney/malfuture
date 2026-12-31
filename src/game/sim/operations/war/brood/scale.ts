@@ -78,11 +78,11 @@ function channel(b: Battle): void {
 function flood(b: Battle, feeds: number): number {
   const step = b.hard ? 24 : b.gentle ? 39 : 31;
   if (!feeds && b.once('hightide')) {
-    b.say('B5', 'The spill channel is filling. North Scale is forcing it down.', 'load');
+    b.say('B5', 'North Scale is forcing water into the spill channel.', 'load');
   }
   if (b.disabled('sluice') && b.once('drain')) {
     b.set('tide', Math.max(0, b.n('tide') - step));
-    b.say('C3', 'The sluice is open. Water dropping.', 'breach');
+    b.say('C3', 'The water is receding through the open sluice.', 'breach');
     b.save(2);
   }
   const time = b.set('tide', Math.max(0, b.n('tide') + b.dt * (feeds ? -0.65 : 1)));
@@ -126,7 +126,7 @@ export const scale: OperationScript = {
     channel(b);
     const left = flood(b, feeds);
     if (!b.get('nest')) {
-      b.fail('The last deep nest is gone. North Scale holds.');
+      b.fail('The flood reached our last deep nest before we could destroy North Scale.');
       return;
     }
     if (b.disabled('scale')) {

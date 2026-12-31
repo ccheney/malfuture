@@ -2,7 +2,8 @@
  * node tools/verify-dead-weight.mjs [http://127.0.0.1:PORT] [I G C A R] [--plan=A|B]
  *
  * With --shared instead of route flags, win both final plans of every faction
- * in one disposable profile, reload and check all ten recorded outcomes.
+ * in one disposable profile, reload, check all ten recorded outcomes and start
+ * an ordinary Skirmish for each command with its first victory's Legend.
  * Otherwise each route owns a disposable Chrome profile. The game handles menus,
  * deployment, simulation, checkpoints, unlocks, archives and skirmish.
  * Only the battle clock and player orders are automated inside the field.
@@ -51,6 +52,7 @@ async function run(base, routes) {
     const { cdp } = tab;
     const failures = [];
     const endings = new Map();
+    const reports = new Map();
     cdp.ws.addEventListener('message', ({ data }) => {
       const { method, params } = JSON.parse(data);
       // The recovery test intentionally leaves a running match in this
@@ -199,6 +201,9 @@ async function run(base, routes) {
       assert.equal(await cdp.eval(sim + '.tick'), outcome.tick, id + ' advanced past its winning shot');
       const account = await cdp.eval("document.querySelector('.dwf-card.is-result .dwf-account')?.textContent.trim()");
       assert.ok(account && account !== briefing, id + ' field result');
+      const report = await cdp.eval("document.querySelector('.dwf-card.is-result .dwf-objective')?.textContent.trim()");
+      assert.ok(report && report !== account, id + ' victory needs its own report');
+      if (index === 9) reports.set(faction + plan, report);
       const reward = await cdp.eval("document.querySelector('.dwf-card.is-result .legend-badge')?.textContent");
       if (index === 9 && !victories.some(([id]) => id === faction)) {
         assert.match(reward, /Legend unlocked for Skirmish/);
@@ -242,19 +247,34 @@ async function run(base, routes) {
       const result = `[data-war-outcome="${faction}-09-${plan}"]`;
       assert.ok(await cdp.eval(`document.querySelector('${result}')?.textContent.includes('${plan} · ')`));
       assert.equal(await cdp.eval(`document.querySelector('${result} .dwd-account')?.textContent.trim()`), endings.get(faction + plan));
+      assert.equal(await cdp.eval(`document.querySelector('${result} .dwd-copy')?.textContent.trim()`), reports.get(faction + plan));
       if (shared) assert.notEqual(endings.get(faction + 'A'), endings.get(faction + 'B'));
     }
     await pressKey(cdp, 'Escape', 'Escape', 27);
-    if (!shared) {
-      await click('#btn-war-pentad');
-      await click('#btn-war-pentad-start');
-      await waitFor(cdp, `! ${sim}?.campaignRuntime && ${sim}?.teams.length === 5`, 20000, 'The Fifth Claim');
+    const checkLegend = async (faction, plan) => {
       const reward = await cdp.eval(`(() => {
         const s = ${sim};
         const hero = s.legends.get(0);
         return hero && [hero.faction, hero.style, s.legends.unit(hero.id)?.team];
       })()`);
-      assert.deepEqual(reward, [firstFaction, routes[0][1] === 'A' ? 'first' : 'second', 0], 'Starting Legend');
+      assert.deepEqual(reward, [faction, plan === 'A' ? 'first' : 'second', 0], 'Starting Legend for ' + faction);
+    };
+    if (shared) {
+      await click('#btn-campaign-back');
+      await ready('#btn-front-modes');
+      for (const [code, firstWin] of routes) {
+        const faction = command[code];
+        const options = { gameMode: 'skirmish', mapId: 'rustbasin', faction, seed: 433 };
+        await cdp.eval(`window.__MALFUTURE__.startSkirmish(${JSON.stringify(options)});window.__MALFUTURE__.skipIntro()`);
+        await waitFor(cdp, `${sim}?.tick > 0 && ${sim}.teams.length === 2 && !${sim}.campaignRuntime`, 20000, faction);
+        await checkLegend(faction, firstWin);
+        console.log(faction, 'kept its first memento in a new Skirmish');
+      }
+    } else {
+      await click('#btn-war-pentad');
+      await click('#btn-war-pentad-start');
+      await waitFor(cdp, `! ${sim}?.campaignRuntime && ${sim}?.teams.length === 5`, 20000, 'The Fifth Claim');
+      await checkLegend(firstFaction, routes[0][1]);
     }
     assert.deepEqual(failures, []);
     if (shared) console.log('Five commands on one profile, ten final victories after reload passed');

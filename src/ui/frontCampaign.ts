@@ -2409,7 +2409,7 @@ export class FrontCampaignController {
       this.resetConfirmDetail.textContent = t(
         'uiFront.campaign.resetConfirmDetail',
         { name: sel.name },
-        `Clears all campaign progress for ${sel.name} only. The other four commands and skirmish saves remain untouched.`
+        `Resetting ${sel.name} clears this faction’s campaign progress but keeps your other campaigns and Skirmish saves.`
       );
       syncRovingTabindex(this.resetConfirmActions, 'button', (el) => el === this.btnResetCancel);
     }

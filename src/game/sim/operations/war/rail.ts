@@ -49,7 +49,8 @@ export const blackCar: OperationScript = {
     if (car) {
       b.set('lastX', car.x);
       b.set('lastZ', car.z);
-      if (b.visible(car) && b.once('sag')) b.say(car, 'Track dropped under the south car. That one.', 'rail');
+      if (b.visible(car) && b.once('sag'))
+        b.say(car, 'The rail sagged under the south car. That’s our target.', 'rail');
     }
     if (b.unit('twin')) b.travel('twin', ['E2', 'E5', 'C1']);
     if (!b.flag('stopped')) {
@@ -67,7 +68,7 @@ export const blackCar: OperationScript = {
           b.action('lock-spur', 'Lock the spur', 'E5', spur || b.ready('reader', 17), 'Switch or reader contested')
         ) {
           b.set('trap', true);
-          b.say('E5', 'Turnout reversed. The gun is coming in.', 'rail');
+          b.say('E5', 'The switch is set to bring the gun onto the spur.', 'rail');
         }
         const end = b.travel('car', ['B3', 'C4', 'E5'], false, 12);
         if (gun && distance(car, gun) > 8 && b.every('gun', 2, 0)) b.send(gun.id, car);
@@ -76,7 +77,7 @@ export const blackCar: OperationScript = {
           b.sim.issueStop(car.id);
         } else if (end) {
           b.set('route:car', 0);
-          b.say('C5', 'Missed pass. Gun has our range.', 'volley');
+          b.say('C5', 'We missed the train and its gun has our range.', 'volley');
         }
         if (gun) shell(b, 'salvo', b.visible(gun) ? b.cell(gun) : 'A2', 'C5', 40);
         if (!gun && b.troops(car, 16).length) b.set('stopped', true);
@@ -110,7 +111,7 @@ export const blackCar: OperationScript = {
       const erasing = b.enemy(place, 16).some((u) => u.type === 'engineer');
       const erase = b.hold('erase', erasing && !copying, 27, 1);
       const copy = b.hold('copy', copying && accessible && !erasing, duration, 0.5);
-      if (erase >= 27) return b.fail('The erasure crew wiped the black car.');
+      if (erase >= 27) return b.fail('The erasure crew wiped the firing record from the black car.');
       if (copy >= duration) {
         if (!destroyed && gun) {
           b.strike(gun);
@@ -126,7 +127,7 @@ export const blackCar: OperationScript = {
           destroyed ? 'Copy the record at the wreck' : 'Board the loaded car',
           'Copy ' + seconds(copy) + ' / ' + duration + 's',
           erasing ? 'Erasure crew on the record.' : 'Glassbone is counterattacking.',
-          accessible ? '' : 'Send engineer or cover a manual copy.'
+          accessible ? '' : 'Send an engineer or cover the crew while they copy the record.'
         );
         return;
       }
@@ -138,7 +139,7 @@ export const blackCar: OperationScript = {
       'Silence the train and take the firing record',
       b.flag('trap') ? 'Spur locked' : 'South rail loaded',
       'Train gun ranges C5.',
-      'A2 can drop the viaduct. B3 controls the spur.'
+      'Use A2 to drop the viaduct or B3 to switch the train onto the spur.'
     );
   },
 };
@@ -146,7 +147,7 @@ export const blackCar: OperationScript = {
 const guns = ['westGun', 'eastGun'];
 const identified = 'Twin identified. Seize or destroy the rail guns.';
 const tracking = 'Battery tracking the record.';
-const baited = 'They took the twin. Reload window opening.';
+const baited = 'They took the twin and need time to reload.';
 const crossing: Cell[] = ['E3', 'D4', 'C4', 'B4', 'C5'];
 // A lit gauge can distinguish the two carriages only when the observer
 // sees the crossing sink. The two batteries otherwise use the first
@@ -162,7 +163,11 @@ function crossingSpotter(b: Battle) {
     const onScale = distance(car, b.at('D4')) < 11 || distance(car, b.at('C4')) < 11;
     if (onScale && b.once('scale:' + key)) {
       b.set('crossing:' + key, b.sim.tick);
-      b.say(car, key === 'car' ? 'Bridge down one notch. Load confirmed.' : 'Rail level. Twin crossing.', 'rail');
+      b.say(
+        car,
+        key === 'car' ? 'The bridge sagged under the loaded car.' : 'The twin crossed without bending the rail.',
+        'rail'
+      );
     }
     if (
       onScale &&
@@ -243,7 +248,7 @@ export const lastTrain: OperationScript = {
         !b.get('archive') ||
         (!b.owns('archive') && !b.units.some((u) => u.team === 0 && u.type === 'engineer' && u.hp > 0))
       )
-        return b.fail('Both engines lost. No archive yard for a replacement.');
+        return b.fail('We lost both engines and couldn’t build another at the archive yard.');
       if (
         b.action(
           'engine',
@@ -329,8 +334,9 @@ export const lastTrain: OperationScript = {
       threat = target === 'car' ? tracking : baited;
     } else if (hostile.length && !reload) {
       if (b.flag('seen:twin')) threat = identified;
-      else if (b.disabled('tower') || b.flag('dark')) threat = 'Observer dark. First engine draws fire.';
-      else threat = 'Observer can identify the loaded rail.';
+      else if (b.disabled('tower') || b.flag('dark'))
+        threat = 'With the observer down, the guns will fire on the first engine across.';
+      else threat = 'The observer can tell which train is loaded.';
     }
     b.mark('car', true);
     b.pin('C5', 'Exit', 'extract');
@@ -339,7 +345,9 @@ export const lastTrain: OperationScript = {
       'Get the firing record through the west exit',
       'Car ' + percent(car) + ' · ' + status,
       threat,
-      switches ? 'A captured battery fires across the line.' : 'Switch lost. Ironbloom has the crossing.'
+      switches
+        ? 'A captured battery fires across the line.'
+        : 'Ironbloom took the switch and now controls the crossing.'
     );
   },
 };

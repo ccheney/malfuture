@@ -429,11 +429,7 @@ export async function deriveInfoHash(roomCode: string): Promise<InfoHashResult> 
   const input = new TextEncoder().encode(`${SIGNAL_NAMESPACE}${norm}`);
   if (!globalThis.crypto?.subtle?.digest) {
     throw new Error(
-      t(
-        'uiFront.net.pqc.httpsRequired',
-        undefined,
-        'Secure connections are unavailable in this browser (open the game over HTTPS)'
-      )
+      t('uiFront.net.pqc.httpsRequired', undefined, 'Open the game over HTTPS so your browser can connect securely.')
     );
   }
   const digestBuf = await globalThis.crypto.subtle.digest('SHA-1', input);
@@ -1002,7 +998,7 @@ export class P2PRoom {
         t(
           'uiFront.net.p2p.invalidRoomCodeFormat',
           { code: roomCode },
-          `Invalid room code "${roomCode}". Expected format MALF-XXXX.`
+          `Room code “${roomCode}” should follow the format MALF-XXXX.`
         )
       );
       this._emitError(err);

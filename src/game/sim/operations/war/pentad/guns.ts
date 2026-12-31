@@ -18,14 +18,14 @@ export const returnFire = finalBattle({
     if (b.past('I8', 'venn') === false && b.once('hole')) {
       b.strike('breach');
       b.strike('west');
-      b.say('C2', 'The magazine took the west hinge. A second road in.', 'hit');
+      b.say('C2', 'The magazine blast blew out the west hinge, opening a second way in.', 'hit');
     }
     if (!b.owns('foundry')) b.fail('The flagship came down on Triad.');
     const hinges = b.count(['west', 'east']);
     const controls = seizeControl(b, 'range', 'E5', 'Range controls');
     if (c.owner >= 0 && b.once('open')) {
       b.set('pass', true);
-      b.say('C1', 'Vault open. The flagship has our range.', 'load');
+      b.say('C1', 'The flagship has our range now that the vault is open.', 'load');
     }
     // The same live circuit feeds the targeting beam, the warning and the
     // lethal shot. Taking the line or interrupting its supply buys real time.
@@ -46,7 +46,7 @@ export const returnFire = finalBattle({
       if (left < 36) b.fx('laser', 'E5', 'B1', 20, 1 - left / 36, left < 6);
       if (left <= 0) {
         b.strike('foundry');
-        b.fail('The flagship fired through the open vault. Triad is gone.');
+        b.fail('The flagship fired through the open vault and destroyed Triad.');
       }
     }
     conduitAttack(b, 'left', b.now > 23, 'B2', ['droid', 'droid', 'tank', 'tank'], 'B1', 14);
@@ -116,7 +116,7 @@ export const deadAir = finalBattle({
     b.pawn('auditor', 'E5', 'Hostile Auditor', 2, 'engineer');
   },
   step(b, c) {
-    if (!b.owns('hospital')) b.fail('The last shot went through the hospital.');
+    if (!b.owns('hospital')) b.fail('The final shot hit the hospital.');
     const receiver = b.building('receiver');
     const original = b.past('G7') === 'A';
     const forged = b.past('G7') === 'B';
@@ -169,7 +169,7 @@ export const deadAir = finalBattle({
         cell: 'C1',
         condition: stable,
         reason: 'Seize or refit receiver',
-        cost: 'Keep the receiver. Destroy the Ironbloom rail gun.',
+        cost: 'Keep the receiver and take out the Ironbloom rail gun.',
       },
       B: {
         label: 'Sever the receiver',
@@ -180,7 +180,7 @@ export const deadAir = finalBattle({
       },
       pressure:
         c.owner === 2
-          ? 'Auditor on the return line. Cut power at E5.'
+          ? 'Cut power at E5 before the Auditor can use the return line.'
           : original
             ? 'Ironbloom fire targets the Index receiver.'
             : forged

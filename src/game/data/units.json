@@ -33,7 +33,7 @@
         "canCrossWater": true
       }
     },
-    "desc": "Agile pulse-carbine droid. Exposed servos corrode inside dense Vitrix fields."
+    "desc": "The droid can bring a pulse carbine to the front quickly, but dense Vitrix corrodes its exposed servos."
   },
   "rocket": {
     "id": "rocket",
@@ -72,7 +72,7 @@
         }
       }
     },
-    "desc": "Dual shoulder-pod anti-armor & anti-air missile droid."
+    "desc": "Twin shoulder launchers let this droid engage armored vehicles and aircraft."
   },
   "engineer": {
     "id": "engineer",
@@ -94,7 +94,7 @@
     "radResist": 0.75,
     "isEngineer": true,
     "weapon": null,
-    "desc": "Repairs friendly buildings with Alloy. Captures enemy buildings on contact."
+    "desc": "The Sapper spends Alloy to repair friendly buildings and can capture enemy buildings on contact."
   },
   "purge": {
     "id": "purge",
@@ -132,7 +132,7 @@
         }
       }
     },
-    "desc": "Rad-hardened chem-sprayer droid. 100% Vitrix immune; suppresses bio-mineral growth."
+    "desc": "Immune to Vitrix corrosion, this droid can spray a crystal field to suppress regrowth."
   },
   "harvester": {
     "id": "harvester",
@@ -166,7 +166,7 @@
         "canCrossWater": true
       }
     },
-    "desc": "Autonomous Raw Vitrix collector. Immune to corrosion; explodes if destroyed loaded."
+    "desc": "The harvester collects Vitrix automatically without taking corrosion damage. It explodes if destroyed with a full load."
   },
   "salvager": {
     "id": "salvager",
@@ -193,7 +193,7 @@
     "uiCategory": "economy",
     "tier": 1,
     "weapon": null,
-    "desc": "Autonomous Raw Scrap collector. Gathers finite scrap from world scrap yards and battlefield wreckage and delivers it to Scrap Smelters."
+    "desc": "The crawler collects Scrap from salvage yards and wrecks and delivers it to a Scrap Smelter."
   },
   "mcv": {
     "id": "mcv",
@@ -216,7 +216,7 @@
     "selfRepair": 0.5,
     "isMcv": true,
     "weapon": null,
-    "desc": "Heavy mobile command rig. Drive to clear 3×3 terrain and Deploy [U] into a new Construction Yard to establish expansion bases."
+    "desc": "Deploy the MCV [U] on a clear 3×3 site to establish a new Construction Yard."
   },
   "scout": {
     "id": "scout",
@@ -258,7 +258,7 @@
         "cost": 380
       }
     },
-    "desc": "Fast flanker, Salvage Relay capturer, and siege-hunting light interceptor."
+    "desc": "The buggy can race ahead to seize Salvage Relays or slip around the flank to hunt siege walkers."
   },
   "flamer": {
     "id": "flamer",
@@ -308,7 +308,7 @@
         "speed": 6.4
       }
     },
-    "desc": "Armored incendiary crawler. Melts droid squads and entrenched buildings."
+    "desc": "The crawler burns through droid squads and drives troops out of fortified buildings."
   },
   "tank": {
     "id": "tank",
@@ -359,7 +359,7 @@
         }
       }
     },
-    "desc": "Heavy armored battle tank. High-explosive shells can trigger Voltaic detonations."
+    "desc": "The tank’s high-explosive shells can set off Voltaic crystals under enemy armor."
   },
   "siege": {
     "id": "siege",
@@ -397,7 +397,7 @@
         }
       }
     },
-    "desc": "Fragile long-range artillery walker (5.5 min blind spot). Crushes bases and detonates Voltaic fields; requires escort."
+    "desc": "The walker can shell a base or detonate Voltaic fields from long range. Keep an escort close to protect its fragile hull inside the 5.5 blind spot."
   },
   "gunship": {
     "id": "gunship",
@@ -438,7 +438,7 @@
         }
       }
     },
-    "desc": "VTOL hover-drone. Flies directly over cliffs & acid rivers to raid harvesters and hunt siege columns."
+    "desc": "The gunship can fly straight over cliffs and acid rivers to raid harvesters and hunt siege columns."
   },
   "interceptor": {
     "id": "interceptor",
@@ -502,7 +502,7 @@
         "hp": 530
       }
     },
-    "desc": "Fast escort fighter. Fires on the move and targets aircraft only."
+    "desc": "The fighter fires on the move and can only engage aircraft."
   },
   "dropship": {
     "id": "dropship",
@@ -549,7 +549,7 @@
         "hp": 1070
       }
     },
-    "desc": "Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash."
+    "desc": "An unarmed dropship carries 4 infantry within a 48u radius and needs 25s to refuel after landing. If it goes down, everyone aboard dies."
   },
   "logistics": {
     "id": "logistics",
@@ -585,7 +585,7 @@
         "hoverOffset": 0.42
       }
     },
-    "desc": "Three armored drones repair allied units and drones under fire. Uses Alloy."
+    "desc": "Three armored drones spend Alloy to repair friendly units and drones under fire."
   },
   "swarmer": {
     "id": "swarmer",
@@ -631,7 +631,7 @@
         }
       }
     },
-    "desc": "Mobile swarm carrier (120-drone reserve). Launches returning micro-drone sorties that redock after striking and regenerates lost drones."
+    "desc": "The carrier launches sorties from a stock of 120 micro-drones, recovers survivors and replaces casualties."
   },
   "empwalker": {
     "id": "empwalker",
@@ -664,7 +664,7 @@
       "bonusVsAir": 2,
       "bonusVsDroid": 1.6
     },
-    "desc": "Mobile EMP pulse mech. Intercepts enemy drone swarms mid-air and disables hostile weapons & servos."
+    "desc": "The walker intercepts drone swarms in flight and disables enemy weapons and servos with an EMP."
   },
   "railgun": {
     "id": "railgun",
@@ -713,7 +713,7 @@
         "canCrossWater": true
       }
     },
-    "desc": "Low-hovering maglev railgun tank destroyer. Fragile chassis firing hypersonic bolts that shred heavy armor & siege units."
+    "desc": "This lightly armored hover tank uses a maglev railgun to punch through heavy vehicles and siege walkers."
   },
   "towrig": {
     "id": "towrig",
@@ -749,7 +749,7 @@
       "splash": 0,
       "canHitAir": false
     },
-    "desc": "Heavy armored recovery hauler with magnetic tow-tether. Reclaims vehicle wrecks for bonus Alloy/VTX and repairs friendly vehicles."
+    "desc": "The tow rig pulls in wrecks with a magnetic tether to salvage Alloy and VTX, and its crew can repair friendly vehicles."
   },
   "skimmer": {
     "id": "skimmer",
@@ -801,7 +801,7 @@
       "bonusVsVehicle": 1.15,
       "bonusVsSiege": 1.5
     },
-    "desc": "Fast orbital hover-skimmer armed with a precision rail lance. Skims smoothly over water, acid channels, and shallow fords."
+    "desc": "The skimmer carries a rail lance across open water, acid channels and shallow fords."
   },
   "leviathan": {
     "id": "leviathan",
@@ -825,6 +825,6 @@
     "sight": 18,
     "radResist": 1,
     "weapon": null,
-    "desc": "Unarmed fleet command. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster."
+    "desc": "The unarmed Leviathan lets allies within 15 tiles deal 30% more damage and take 25% less, while heavy repair drones fly 20% faster."
   }
 }

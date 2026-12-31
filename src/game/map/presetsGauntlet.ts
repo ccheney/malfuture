@@ -56,7 +56,7 @@ export const GAUNTLET_MAPS: MapMeta[] = [
       'Infiltrate neon-rain Bio-Parks, overload Street Transformers, black out inner Obelisk grids, and hack the canal bridge to decapitate the Megaplex Citadel',
     subtitle:
       'Infiltrate neon-rain Bio-Parks, overload Street Transformers, black out inner Obelisk grids, and hack the canal bridge to decapitate the Megaplex Citadel',
-    desc: 'Zero-base commando infiltration under permanent neon rain. Slip through Stealth Bio-Parks, detonate Live Street Transformers to stun outer Flak Bunkers, destroy or Sapper-capture power substations to black out inner Prism Obelisks and Aegis Domes, Sapper-hack the blown canal Holo-Bridge, and decapitate the elevated Megaplex Command Citadel.',
+    desc: 'Slip through the Bio-Parks and hit the transformers to stun the flak guns. Once the substations go dark, a Sapper can restore the canal crossing for the assault on the Command Citadel.',
     teamsHint: '1P Solo or 2P Co-op Tactical Gauntlet',
     suggestedAlliances: ['Co-op'],
     layout: 'gauntlet_blackout_megacity',
@@ -97,7 +97,7 @@ export const GAUNTLET_MAPS: MapMeta[] = [
       'Storm high-ground canyon ridges, lure patrolling armor through Cryo-Coolant Leaks, claim mid-canyon landmarks, and defeat the guarding Leviathan',
     subtitle:
       'Storm high-ground canyon ridges, lure patrolling armor through Cryo-Coolant Leaks, claim mid-canyon landmarks, and defeat the guarding Leviathan',
-    desc: 'Highland badlands canyon assault. Use Cover Fields and ramped flanking ridges to clear Garrison Strongpoints, lure patrolling tanks and Siege Striders across ruptured Cryo-Coolant Leaks (-40% speed), secure the mid-canyon Nano-Gantry and Skydrop Pad, and break the boss Leviathan defending Canyon Citadel.',
+    desc: 'Draw the armored patrol onto a coolant spill to slow it by 40%. That buys time to seize the Nano-Gantry and Skydrop Pad before you face the Leviathan at Canyon Citadel.',
     teamsHint: '1P Solo or 2P Co-op Tactical Gauntlet',
     suggestedAlliances: ['Co-op'],
     layout: 'gauntlet_cryo_canyon',
@@ -135,7 +135,7 @@ export const GAUNTLET_MAPS: MapMeta[] = [
       'Amphibious island-hopping with skimmers, blown Holo-Bridges, Sleeper Ambush Pods, mid-sea Vault caches, and a fortified Catalyst Cannon array',
     subtitle:
       'Amphibious island-hopping with skimmers, blown Holo-Bridges, Sleeper Ambush Pods, mid-sea Vault caches, and a fortified Catalyst Cannon array',
-    desc: 'Coastal acid-marsh archipelago raid. Flank island relays with hover Skimmers, repair blown Holo-Bridges with Sappers, evade armed Sleeper Ambush Pods, crack mid-sea Guarded Vaults for Nano-Kits, Combat Chips, and Droid Squads, and demolish the elevated Catalyst Cannon array.',
+    desc: 'Skimmers can outflank the island relays while Sappers restore the Holo-Bridges. Watch for buried ambush pods on the way to the vaults and the Catalyst Cannon array.',
     teamsHint: '1P Solo or 2P Co-op Tactical Gauntlet',
     suggestedAlliances: ['Co-op'],
     layout: 'gauntlet_coastal_causeway',
@@ -1696,7 +1696,7 @@ function buildBlackoutScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_blackout_substations',
       label: 'Black Out Sector Substations',
-      desc: 'Destroy or Sapper-capture the Substation Grid power plants to disable inner Prism Obelisks & Aegis Domes.',
+      desc: 'Destroy the substations or send Sappers to capture them. Either way, the inner Prism Obelisks and Aegis Domes lose power.',
       priority: 'primary',
       kind: 'blackout',
       sectorId: 'sec_substation_grid',
@@ -1707,8 +1707,8 @@ function buildBlackoutScript(map: GameMapLike): GauntletScript {
     },
     {
       id: 'obj_decapitate_citadel',
-      label: 'Decapitate Megaplex Command Citadel',
-      desc: 'Cross the canal and destroy the Megaplex Command Citadel on the NE urban terrace.',
+      label: 'Destroy Megaplex Command Citadel',
+      desc: 'Cross the canal and destroy the Megaplex Command Citadel on the northeast terrace.',
       priority: 'primary',
       kind: 'destroy',
       sectorId: 'sec_megaplex_citadel',
@@ -1720,7 +1720,7 @@ function buildBlackoutScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_overload_transformers',
       label: 'Detonate Outer Street Transformers',
-      desc: 'Overload the outer Street Transformers to EMP-stun the Bio-Park Flak Bunkers.',
+      desc: 'Overload the outer Street Transformers. The EMP will briefly disable the Flak Bunkers in the Bio-Park.',
       priority: 'secondary',
       kind: 'blackout',
       sectorId: 'sec_biopark_outpost',
@@ -2083,7 +2083,7 @@ function buildCryoPassScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_claim_canyon_landmarks',
       label: 'Claim Mid-Canyon Nano-Gantry & Skydrop Pad',
-      desc: 'Secure the mid-canyon Nano-Gantry and Skydrop Pad to sustain your strike force.',
+      desc: 'Capture the Nano-Gantry and Skydrop Pad halfway through the canyon for repairs and reinforcements.',
       priority: 'primary',
       kind: 'capture',
       sectorId: 'sec_cryo_gorge',
@@ -2094,8 +2094,8 @@ function buildCryoPassScript(map: GameMapLike): GauntletScript {
     },
     {
       id: 'obj_defeat_leviathan',
-      label: 'Defeat Guarding Leviathan',
-      desc: 'Destroy the boss Leviathan guarding the Canyon Citadel plateau.',
+      label: 'Defeat the Leviathan',
+      desc: 'Destroy the Leviathan guarding the Canyon Citadel plateau.',
       priority: 'primary',
       kind: 'destroy',
       sectorId: 'sec_canyon_citadel',
@@ -2107,7 +2107,7 @@ function buildCryoPassScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_destroy_canyon_citadel',
       label: 'Destroy Canyon Citadel',
-      desc: 'Demolish the fortified Canyon Citadel command hub.',
+      desc: 'Destroy the Canyon Citadel to take out the enemy command center.',
       priority: 'primary',
       kind: 'destroy',
       sectorId: 'sec_canyon_citadel',
@@ -2119,7 +2119,7 @@ function buildCryoPassScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_blackout_ramparts',
       label: 'Cut Citadel Rampart Power',
-      desc: 'Destroy or capture the Citadel Ramparts substation to black out its Obelisks & Aegis Dome.',
+      desc: 'Capture or destroy the substation on the ramparts to cut power to the Obelisks and Aegis Dome.',
       priority: 'secondary',
       kind: 'blackout',
       sectorId: 'sec_citadel_ramparts',
@@ -2440,7 +2440,7 @@ function buildCausewayScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_demolish_catalyst_array',
       label: 'Demolish Catalyst Cannon Array',
-      desc: 'Destroy both fortified Catalyst Cannons on the NE Bastion Island.',
+      desc: 'Destroy both Catalyst Cannons on Bastion Island to the northeast.',
       priority: 'primary',
       kind: 'destroy',
       sectorId: 'sec_catalyst_bastion',
@@ -2452,7 +2452,7 @@ function buildCausewayScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_flank_island_relays',
       label: 'Secure Island Salvage Relays',
-      desc: 'Capture at least 2 island Salvage Relays with Skimmers or ground squads.',
+      desc: 'Use Skimmers or ground troops to capture at least 2 Salvage Relays on the islands.',
       priority: 'primary',
       kind: 'capture',
       requireAll: false,
@@ -2462,7 +2462,7 @@ function buildCausewayScript(map: GameMapLike): GauntletScript {
     {
       id: 'obj_blackout_catalyst_grid',
       label: 'Black Out Bastion Defense Grid',
-      desc: 'Neutralize the Mid-Sea and SE substations powering the Catalyst Bastion Obelisks & Aegis Dome.',
+      desc: 'Cut power to the Catalyst Bastion’s Obelisks and Aegis Dome by taking out the Mid-Sea and southeast substations.',
       priority: 'secondary',
       kind: 'blackout',
       tx: sc192(98),

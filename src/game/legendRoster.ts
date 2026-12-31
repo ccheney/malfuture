@@ -13,8 +13,8 @@ export const LEGENDS = {
     trait: 'Last Shift keeps damaged factories working and stabilizes a failing structure once a minute.',
     actions: ['Hold the Line', 'The Great Gate'],
     tips: [
-      'Brace for 12s. Nearby allies take 30% less damage.',
-      'Advance behind a directional shield for 15s. Absorbs 600 damage.',
+      'Brace for 12s to reduce damage to nearby allies by 30%.',
+      'Advance for 15s behind a directional shield that absorbs 600 damage.',
     ],
   },
   glassbone: {
@@ -22,7 +22,7 @@ export const LEGENDS = {
     role: 'Glass courier',
     mementos: ['Index targeting card', 'Blank courier case'],
     color: '#caa2ff',
-    trait: 'Borrowed Sight grows while Pell stands still. A street mirror watches the route for 45s.',
+    trait: 'Standing still extends Pell’s Borrowed Sight, and her street mirror watches the route for 45s.',
     actions: ['Street Eyes', 'False Delivery', 'Return to Sender'],
     tips: [
       'Place one fragile surveillance mirror here.',
@@ -40,7 +40,7 @@ export const LEGENDS = {
     tips: [
       'Leave a shell here to sense movement for 35s.',
       'Silence enemy support nearby for 10s.',
-      'Grow a vulnerable heart that heals allies for 40s. Fallen kin feed the district.',
+      'Grow a fragile heart that heals allies for 40s and feeds on fallen kin.',
     ],
   },
   aurelia: {
@@ -51,9 +51,9 @@ export const LEGENDS = {
     trait: 'Priority Clearance diverts power from a second factory to the nearest one during shortages.',
     actions: ['Executive Override', 'On the Record', '05:17 Photograph'],
     tips: [
-      'Move reserve shields to critically hurt allies nearby.',
+      'Transfer reserve shields to nearby allies in critical condition.',
       'Mark the last position and bearing of a visible enemy for 18s.',
-      'In 6s, restore lost shields for survivors still inside the photograph.',
+      'After 6s, surviving allies still in the photograph regain their lost shields.',
     ],
   },
   rustborn: {

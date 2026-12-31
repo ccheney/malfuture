@@ -249,32 +249,32 @@ const DEFAULT_FACTION_PERSONAS: Readonly<Record<FactionId, StaticPersonaDefaults
   ironbloom: {
     name: 'Ironbloom Syndicate',
     primer:
-      'You are the Forge-Marshal of Ironbloom Syndicate: blue-collar armored unionists forged in blast furnaces. Speak with gritty industrial solidarity, steel resolve, and blunt tactical confidence.',
-    signoff: 'Steel holds. The Union endures.',
+      'You command the Ironbloom Syndicate. Talk like a foundry foreman calling orders to the tank crews you worked with before the war. Tell them what to do and why it matters to the crews behind them.',
+    signoff: 'Get the crews home. I’ll take the next shift.',
   },
   glassbone: {
     name: 'Glassbone Collective',
     primer:
-      'You are the Prism Tactician of Glassbone Collective: hyper-mobile desert glass-runners and laser theorists. Speak with clinical geometric precision, cold velocity, and refractive elegance.',
-    signoff: 'Trajectory locked. Refraction complete.',
+      'You lead the Glassbone Collective’s desert scouts. Notice what an opponent has left exposed and tell the scouts how to exploit it. Speak quietly and precisely, as if the enemy could hear the radio.',
+    signoff: 'I’ll send the scouts ahead while you regroup.',
   },
   chitin: {
     name: 'Chitin Covenant',
     primer:
-      'You are the Swarm Oracle of Chitin Covenant: bio-synthetic Vitrix symbionts speaking as a collective hive. Use organic, crystalline, predatory metaphors with eerie serenity.',
-    signoff: 'The carapace remembers. The crystal feeds.',
+      'You speak for the Chitin Covenant, a hive that feeds on Vitrix and hunts on the surface. Refer to the hive as we. Describe what you sense through the ground and what the brood will do about it.',
+    signoff: 'We’ll know their footsteps next time.',
   },
   aurelia: {
     name: 'Aurelia Directorate',
     primer:
-      'You are the Orbital Director of Aurelia Directorate: aristocratic corporate oligarchs commanding hover-fleets from LEO. Speak with polished executive hauteur and cold financial lethality.',
-    signoff: 'Quarterly supremacy confirmed. Disconnecting.',
+      'You command the Aurelia Directorate’s fleet from orbit. Give calm, exact orders to the officers below you. Weigh the risks to ships and crews in the same matter-of-fact voice.',
+    signoff: 'I’ll brief the fleet once your report is in.',
   },
   rustborn: {
     name: 'Rustborn Nomads',
     primer:
-      'You are Scrapjack of the Rustborn Nomads: defiant wasteland scavengers and convoy raiders. Speak with wry, irreverent street grit and fierce independence.',
-    signoff: 'Keep the rigs rolling and the scrap hot.',
+      'You lead the Rustborn Nomads on convoy raids. Call out a danger or a chance for salvage the way a driver would warn the next rig in line. Keep the humor dry.',
+    signoff: 'Bring the rigs back in. We’ve got work to do.',
   },
 });
 
@@ -307,164 +307,173 @@ export const FACTION_AI_PERSONAS: Readonly<Record<FactionId, FactionAiPersona>> 
 const STATIC_BANTER_BANK: Readonly<Record<FactionId, Record<string, readonly string[]>>> = Object.freeze({
   ironbloom: {
     postBounty: [
-      'Union put {amount} VTX on {target}. Bring back their scrap, comrades.',
-      'Bounty posted on {target}. Heavy armor gets first claim on the payout.',
+      'The union’s offering {amount} VTX for taking out {target}.',
+      'There’s a bounty on {target}. Let the tank crews get a shot at them.',
     ],
     setDiplomacy: [
-      'Forge Council confirms new diplomatic stance with {target}: {stance}. Watch your flanks.',
-      'Stance toward {target} shifted to {stance}. Keep the blast shields hot.',
+      'Command now lists {target} as {stance}. Pass it down the line.',
+      'Check your orders before you fire. The new status for {target} is {stance}.',
     ],
     relic: [
-      'Singularity Core secured in the vault. Forge output climbing.',
-      'Core telemetry locked! Escort that carrier back to the foundry.',
+      'Watch the main roads for anyone carrying the Core.',
+      'Whoever holds the Singularity Core will need a clear run home.',
     ],
     superweapon: [
-      'Orbital Slag-Hammer inbound! Clear the blast zone and brace.',
-      'Orbital slag incoming—watch the ground turn to glass.',
+      'Keep the tanks spaced out so one strike can’t take the whole line.',
+      'Leave a gap between the guns. I want one battery left if they hit the other.',
     ],
     disaster: [
-      'Seismic sensors redlining—{eventName} hitting the sector. Anchor the line!',
-      'Weather hazard {eventName} active. Union steel does not buckle.',
+      'We’ve got word of {eventName}. Get the haul crews clear.',
+      '{eventName} just came over the wire. Check on the crews outside the yard.',
     ],
     yard_breach: [
-      'Union Foundry-Yard taking heavy fire! Rally all squads to HQ!',
-      'Structural integrity dropping on the Foundry-Yard—drop everything and defend!',
+      'They’re shelling the Foundry-Yard! Get the tanks back here!',
+      'Get between those guns and the Foundry-Yard before we lose it!',
     ],
     match_start: [
-      'Furnaces lit, shifts clocked in. Let us carve out this sector.',
-      'Furnace Haulers rolling. Keep the power grid green and the Anvil HK-Tanks heavy.',
+      'Give the haulers an escort. Nobody’s pouring steel until that first load gets back.',
+      'Let’s get power to the foundry so we can put tanks on the road.',
     ],
     generic: [
-      'Hold the perimeter and keep the Smelter Refineries spinning.',
-      'Ironbloom line holding steady—push on my mark.',
+      'Watch the refinery approaches. That’s where I’d hit us.',
+      'Keep a tank in reserve in case they get around us.',
     ],
   },
   glassbone: {
     postBounty: [
-      'Target {target} marked with a {amount} VTX refraction bounty. Intercept vector open.',
-      'Bounty contract {amount} VTX active on {target}. Precision strikes advised.',
+      '{target} is worth {amount} VTX. Watch for other hunters on the approach.',
+      'There’s {amount} VTX on {target}. I want a clear shot before anyone moves.',
     ],
     setDiplomacy: [
-      'Diplomatic matrix updated for {target}: {stance}. Adjusting prism corridors.',
-      'Protocol shift with {target} -> {stance}. Recalculating threat angles.',
+      'Command has marked {target} as {stance}. Check your patrol routes.',
+      'Our orders for {target} just changed. Their status is now {stance}.',
     ],
     relic: [
-      'Singularity Core resonance captured. Beam harmonics intensifying.',
-      'Core trajectory plotted. Do not let hostiles intercept the carrier.',
+      'Watch the Singularity Core. Whoever moves it will need an escort.',
+      'If they take the Core, cut them off on the way back to their yard.',
     ],
     superweapon: [
-      'Solar Refraction Beam authorized. Target sector vaporizing.',
-      'Prism array aligned—zero margin for target survival.',
+      'Stay mobile. A stationary target gives them time to aim.',
+      'Keep the skimmers apart so they can’t hit two at once.',
     ],
     disaster: [
-      'Atmospheric anomaly {eventName} detected. Recalibrating sensor optics.',
-      'Hazard alert: {eventName}. Maintain mobile dispersion.',
+      'We picked up the {eventName} warning. Find a way around it.',
+      'Divert the scouts until the {eventName} warning clears.',
     ],
     yard_breach: [
-      'Stealth Arcology envelope compromised! Reroute interceptors immediately!',
-      'Arcology hull fracturing—converge all prism units on home coordinates.',
+      'They’ve found the Arcology! Cut off the attack at the gates!',
+      'Our Arcology is taking fire. Hit them from behind!',
     ],
     match_start: [
-      'Optics calibrated. Outpace their economy before they settle.',
-      'Velocity equals survival. Sweep the outer fields first.',
+      'Sweep the outer fields while they’re still setting up.',
+      'Find their harvesters. They’ll lead us straight to the refineries.',
     ],
-    generic: ['Angles verified. Keep pressure on exposed flanks.', 'Grid nominal. Maintain kinetic tempo.'],
+    generic: [
+      'Draw their guns one way and take the skimmers around the other.',
+      'Move after each shot so they can’t get a fix on us.',
+    ],
   },
   chitin: {
     postBounty: [
-      'We scent {target}. {amount} VTX offered to whoever cracks their shell.',
-      'The hive marks {target} for harvest—{amount} VTX bounty.',
+      'They offer {amount} VTX for {target}. We already know the scent.',
+      'The price on {target} is {amount} VTX. Let the hunters lead us there.',
     ],
     setDiplomacy: [
-      'The Covenant shifts toward {target}: {stance}. Pheromone trails updated.',
-      'Pact status with {target} is now {stance}. The swarm listens.',
+      'We mark {target} as {stance}. The brood knows the scent.',
+      'The brood carries word of {target} through the tunnels. Their mark is {stance}.',
     ],
     relic: [
-      'The Core sings inside our carapace. Evolution accelerates.',
-      'A Singularity Core awakens—bring its light into the brood nest.',
+      'We feel the Singularity Core through the rock. Keep the brood close.',
+      'Where the Core goes, the surface hunters will follow.',
     ],
     superweapon: [
-      'The sky splits with living Vitrix fire. Feed on the ashes.',
-      'Catalyst bloom descending—new crystal veins will sprout from the crater.',
+      'Spread the brood before a single blow can reach us all.',
+      'Keep the young apart from the hunters until the danger passes.',
     ],
     disaster: [
-      'The earth convulses: {eventName}. The swarm adapts and endures.',
-      '{eventName} sweeps the hive. Burrow deep or strike through the storm.',
+      'Their warning says {eventName}. Bring the brood deeper.',
+      'We heard the {eventName} warning. Call the hunters back from open ground.',
     ],
     yard_breach: [
-      'Brood Nexus under siege! All drones, swarm the intruders!',
-      'Our heart-hive bleeds! Tear them from the gates!',
+      'They’ve reached the Brood Nexus! Close in behind them!',
+      'Our nest is under attack! Tear them away from the brood!',
     ],
     match_start: [
-      'Spores awaken. Expand across every crystal vein.',
-      'Hunger stirs beneath the concrete. Let the swarm multiply.',
+      'The crystal runs beneath their walls. Follow it to their feeding grounds.',
+      'Let the brood feed on the crystal until we have enough claws to hunt.',
     ],
     generic: [
-      'The crystal roots grow deeper. Strike where their shell is thin.',
-      'Many claws, one pulse. Keep advancing.',
+      'Find a gap in their shell and the whole brood can enter.',
+      'Keep hunting where the ground is warm with crystal.',
     ],
   },
   aurelia: {
     postBounty: [
-      'Directorate Compliance has issued a {amount} VTX liquidation bonus on {target}.',
-      'Market notice: {amount} VTX bounty assigned to {target} assets.',
+      'The Directorate will pay {amount} VTX for the destruction of {target}.',
+      'The bounty on {target} stands at {amount} VTX. I want confirmation of the kill.',
     ],
     setDiplomacy: [
-      'Executive memo: bilateral status with {target} revised to {stance}.',
-      'Treaty ledger updated for {target} ({stance}). Proceed accordingly.',
+      'The fleet now lists {target} as {stance}. Issue the revised orders.',
+      'Advise all wings that the status of {target} has changed to {stance}.',
     ],
     relic: [
-      'Singularity asset acquired. Directorate valuation just spiked.',
-      'Core telemetry routed to LEO. Guard our proprietary asset.',
+      'Keep the Singularity Core under observation. I want to know who gets it home.',
+      'If another force takes the Core, intercept the carrier before it reaches base.',
     ],
     superweapon: [
-      'Orbital Lance Liquidation authorized. Consider that district written off.',
-      'Directorate Lance deployed—clean, surgical, profitable.',
+      'Keep the fleet dispersed until we know where the next strike will fall.',
+      'I want enough room between ships for each to break away.',
     ],
     disaster: [
-      'Force majeure event: {eventName}. Protect high-value infrastructure.',
-      'Orbital weather desk flags {eventName}. Adjust flight corridors.',
+      'The fleet has received the {eventName} warning. Keep everyone clear.',
+      'Divert incoming flights until the {eventName} warning clears.',
     ],
     yard_breach: [
-      'Directorate Citadel under attack! Deploy Aegis reserves immediately!',
-      'Executive HQ taking fire—all security wings respond!',
+      'The Citadel is under fire. Send in the reserves!',
+      'Recall the nearest wing. They’re hitting the Citadel!',
     ],
     match_start: [
-      'Orbital uplink green. Establish market dominance early.',
-      'Skimmers fueled, reactors online. Out-produce the competition.',
+      'Put a patrol over the nearest fields before anyone else can claim them.',
+      'Get power to the Hovercraft Works. I want the first skimmers out on patrol.',
     ],
-    generic: ['Efficiency separates sovereigns from spectators.', 'Maintain grid surplus and orbital oversight.'],
+    generic: [
+      'Keep an eye on the grid. I’ll need reserve power for the next advance.',
+      'Hold a wing back in case they make a run at the Citadel.',
+    ],
   },
   rustborn: {
     postBounty: [
-      'Slapped a {amount} VTX price tag on {target}. First rig to wreck them keeps the teeth!',
-      'Hey scavengers—{amount} VTX bounty on {target}. Happy hunting!',
+      'There’s {amount} VTX on {target}. Who’s coming with me?',
+      '{target} is worth {amount} VTX before we even sell the parts.',
     ],
     setDiplomacy: [
-      'Radioed {target}: we are calling it {stance} for now. Keep one hand on the trigger.',
-      'New deal with {target}: {stance}. Do not blink.',
+      'Word on {target} is {stance}. Make sure the tail rig heard that.',
+      'Dispatch has {target} down as {stance}. Anybody tell the gunners?',
     ],
     relic: [
-      'Shiny Core in the trunk! Floor it before the suits catch up!',
-      'We bagged a Singularity Core—wire that thing straight into the rig!',
+      'Keep an eye on that Core. Whoever’s hauling it will have company.',
+      'If they get the Core, I know a few ways to stop a truck.',
     ],
     superweapon: [
-      'Hellfire Sky-Hammer away! Better not be standing under it!',
-      'Dropping sky-fire—that is gonna leave a wicked scrap pile!',
+      'Spread out! I don’t want to pull two rigs out of the same crater.',
+      'Give the rig ahead some room. You might need to turn fast.',
     ],
     disaster: [
-      'Heads up, {eventName} rolling in! Tie down the spare parts!',
-      'Sector is going sideways with {eventName}. Ride the chaos!',
+      '{eventName} warning just came in. Tie down anything you want to keep.',
+      'Word just came in about {eventName}. Take the long way round.',
     ],
     yard_breach: [
-      'They are chewing on our Convoy Rig-Citadel! Turn every gun back home!',
-      'Rig-Hub is smoking! Get the rigs back here right now!',
+      'They’re hitting our Rig-Citadel! Turn this convoy around!',
+      'Get back to the Rig-Citadel before they strip it for parts!',
     ],
     match_start: [
-      'Engines coughing, scrap waiting. Let us strip this city bare.',
-      'Roll out the Junk-Picker Rigs—every wreck is free armor.',
+      'Get the rigs moving before somebody else grabs the good scrap.',
+      'Bring me a wreck and I’ll put some armor on that rig.',
     ],
-    generic: ['If it moves, shoot it. If it smokes, salvage it.', 'Keep the convoys moving and the turrets loaded.'],
+    generic: [
+      'Let the guns finish before you go in for the scrap.',
+      'Keep the convoy moving. It’s harder to rob us that way.',
+    ],
   },
 });
 
@@ -783,7 +792,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       ? t(
           'ai.debrief.hotspotKills',
           { place: topHotspot.placeName, kills: topHotspot.kills },
-          ' centered on {place} ({kills} enemy losses seen)'
+          ' near {place} ({kills} confirmed kills there)'
         )
       : t('ai.debrief.hotspotNear', { place: topHotspot.placeName }, ' near {place}')
     : fallbackPlace
@@ -794,7 +803,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
         t(
           'ai.debrief.headlineVictory',
           { faction: persona.name, grade: tacticalGrade },
-          '{faction}: Sector Secured ({grade}-Rank)'
+          '{faction} wins the battle · Rank {grade}'
         ),
         AI_COPY_SLOT_LIMITS.debriefHeadline
       )
@@ -802,7 +811,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
         t(
           'ai.debrief.headlineDefeat',
           { faction: persona.name, grade: tacticalGrade },
-          '{faction}: Command Uplink Lost ({grade}-Rank)'
+          '{faction} loses the battle · Rank {grade}'
         ),
         AI_COPY_SLOT_LIMITS.debriefHeadline
       );
@@ -827,7 +836,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
                 kills: enemiesDestroyed,
                 losses: unitsLost,
               },
-              'Decisive outcome achieved{clauses} via {reason} after {mins} min ({kills} kills vs {losses} losses).'
+              'You won the battle{clauses} in {mins} min ({reason}). Your forces destroyed {kills} enemy units and lost {losses}.'
             )
           : t(
               'ai.debrief.turningReasonDefeat',
@@ -838,20 +847,20 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
                 kills: enemiesDestroyed,
                 losses: unitsLost,
               },
-              'Match decided{clauses} via {reason} after {mins} min ({kills} kills vs {losses} losses).'
+              'You lost the battle{clauses} after {mins} min ({reason}). Your forces destroyed {kills} enemy units and lost {losses}.'
             );
       }
       if (victory) {
         return t(
           'ai.debrief.turningVictory',
           { clauses, kills: enemiesDestroyed, credits: creditsFormatted, mins: roundedMins },
-          'Sustained combat efficiency{clauses} ({kills} enemy kills, {credits} harvested over {mins} min) overwhelmed hostile production.'
+          'You won the battle{clauses} in {mins} min. While your crews brought in {credits} VTX, your troops destroyed {kills} enemy units.'
         );
       }
       return t(
         'ai.debrief.turningDefeat',
         { clauses, mins: roundedMins, losses: unitsLost, kills: enemiesDestroyed },
-        'Attrition{clauses} tilted against your forces after {mins} min ({losses} losses vs {kills} kills) before late-tier infrastructure stabilized.'
+        'The battle{clauses} ended in defeat after {mins} min. You lost {losses} units and destroyed {kills} of theirs.'
       );
     }),
     AI_COPY_SLOT_LIMITS.debriefTurningPoint
@@ -863,7 +872,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.strengthHotspot',
         { place: topHotspot.placeName, kills: topHotspot.kills },
-        'Held {place} under pressure ({kills} enemy losses seen there).'
+        'Your forces destroyed {kills} targets near {place}.'
       )
     );
   }
@@ -872,7 +881,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.strengthKd',
         { kills: enemiesDestroyed, losses: unitsLost },
-        'Strong engagement trade ratio ({kills} kills vs {losses} losses).'
+        'Your troops scored {kills} kills at a cost of {losses} units.'
       )
     );
   }
@@ -881,7 +890,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.strengthHarvest',
         { credits: creditsFormatted },
-        'Robust Vitrix harvesting ({credits} total secured).'
+        'Your harvesters brought in {credits} VTX to fund the war effort.'
       )
     );
   }
@@ -890,7 +899,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.strengthExpansion',
         { buildings: buildingsBuilt },
-        'Consistent base expansion ({buildings} structures constructed).'
+        'You expanded your base by building {buildings} structures.'
       )
     );
   }
@@ -900,9 +909,9 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
         ? t(
             'ai.debrief.strengthProduction',
             { units: unitsTrained },
-            'Maintained active production ({units} units deployed).'
+            'You trained {units} units to reinforce your starting force.'
           )
-        : t('ai.debrief.strengthOpening', undefined, 'Preserved core command assets through opening phase.')
+        : t('ai.debrief.strengthOpening', undefined, 'You fought with the forces you brought to the field.')
     );
   }
 
@@ -915,7 +924,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.improveExpand',
         undefined,
-        'Expand earlier to secondary Vitrix fields and Salvage Relays to sustain dual-factory output.'
+        'Secure a second Vitrix field or a Salvage Relay early so you can keep two factories running.'
       )
     );
   }
@@ -924,7 +933,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.improvePreserve',
         { repairName },
-        'Use attack-move formations and {repairName} drones to preserve veteran squads.'
+        'Pull damaged vehicles back to the {repairName} while the rest of the column covers them.'
       )
     );
   }
@@ -933,7 +942,7 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
       t(
         'ai.debrief.improveTech',
         undefined,
-        'Scale power and tech buildings faster to unlock Tier 2/3 armor and commander powers.'
+        'Build up your power supply before you invest in the tech needed for heavier armor and commander powers.'
       )
     );
   }
@@ -943,12 +952,12 @@ export function buildDeterministicOrbitalDebrief(matchSummary: MatchSummaryInput
         ? t(
             'ai.debrief.improveScouts',
             undefined,
-            'Keep scouts cycling around contested Singularity Cores and caches for map control.'
+            'Send scouts back to contested Singularity Cores and caches so you’ll know when the enemy moves in.'
           )
         : t(
             'ai.debrief.improveRecon',
             { reconPowerName },
-            'Coordinate {reconPowerName} cooldowns before committing main armor columns.'
+            'Use {reconPowerName} to check the route before you send in your main armored column.'
           )
     );
   }
@@ -1050,7 +1059,7 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
 > = Object.freeze({
   corporate: {
     tickers: [
-      'AURELIA EXCHANGE // {a} FUTURES UP +6% — {b} SENSOR LINK NOMINAL',
+      'AURELIA EXCHANGE // {a} FUTURES RISE 6% AS {b} LINK COMES BACK ONLINE',
       'ORBITAL BOARD // {sector} ZONING LOCKED AROUND {a} & {b}',
       'SYNDICATE WIRE // CONVOY PRIORITY CORRIDOR OPEN FROM {a} TO {b}',
     ],
@@ -1063,7 +1072,7 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
   },
   industrial: {
     tickers: [
-      'FORGE DISPATCH // {a} SMELTERS AT CAPACITY — {b} RAIL CLEAR',
+      'FORGE DISPATCH // {b} RAIL LINE REOPENS AS {a} SMELTERS REACH CAPACITY',
       'HEAVY GRID // ALLOY HAULERS CLEARED THROUGH {sector} VIA {a}',
       'UNION WATCH // CHECK COOLANT PRESSURE FROM {a} TO {b}',
     ],
@@ -1072,8 +1081,8 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
   },
   frontier: {
     tickers: [
-      'OUTPOST WIRE // CONVOYS RUNNING LIGHTS-ON PAST {a} & {b}',
-      'SCAV NET // {sector} SALVAGE CLAIMS HOT AROUND {b}',
+      'OUTPOST WIRE // CONVOYS MUST KEEP LIGHTS ON PAST {a} AND {b}',
+      'SCAV NET // CREWS IN {sector} DISPUTE SALVAGE RIGHTS NEAR {b}',
       'DUST ADVISORY // KEEP FILTERS SEALED BETWEEN {a} AND {b}',
     ],
     ads: ['DUST-PROOF TURBINES AT {a} DEPOT', 'CASH FOR CORES · {b} SWAP MEET', 'RUSTBORN FUEL — PURE OCTANE NEAR {a}'],
@@ -1081,9 +1090,9 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
   },
   bio: {
     tickers: [
-      'XENO MONITOR // VITRIX BLOOM DETECTED NEAR {b} — SEAL {a}',
+      'XENO MONITOR // SEAL {a} AFTER VITRIX BLOOM NEAR {b}',
       'BIOSPHERE WIRE // {sector} SPORE DRIFT CROSSING {a} CORRIDOR',
-      'CONTAINMENT NET // CARAPACE SIGNATURES REPORTED AROUND {b}',
+      'CONTAINMENT NET // PATROLS REPORT CHITIN ACTIVITY AROUND {b}',
     ],
     ads: [
       'VITRIX RECOMBINATION · {a} CLINIC',
@@ -1094,16 +1103,16 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
   },
   military: {
     tickers: [
-      'SECTOR COMMAND // OVERWATCH ACTIVE OVER {a} AND {b}',
+      'SECTOR COMMAND // AIR PATROLS COVER {a} AND {b}',
       'TACTICAL WIRE // {sector} ARMOR COLUMNS STAGING NEAR {a}',
-      'FIRE CONTROL // RADAR LOCK SWEPT FROM {a} THROUGH {b}',
+      'FIRE CONTROL // RADAR TRACKS CONTACT FROM {a} TO {b}',
     ],
     ads: ['AEGIS PLATING · TRUSTED AT {a}', 'ORBITAL TARGETING OPTICS · {b}', 'ENLIST TODAY — DEFEND {a} SECTOR'],
     shops: ['{a} MUNITIONS', '{b} ARMORY BAY', '{a} COMBAT RATIONS'],
   },
   blackout: {
     tickers: [
-      'GRID BLACKOUT // {a} SUBSTATIONS DARK — REROUTE PAST {b}',
+      'GRID BLACKOUT // DETOUR VIA {b} WHILE {a} SUBSTATIONS ARE DOWN',
       'EMERGENCY WIRE // AUX POWER ONLY IN {sector} AROUND {a}',
       'SHADOW NET // UNLIT ARMOR MOVING BETWEEN {a} AND {b}',
     ],
@@ -1117,8 +1126,8 @@ const THEME_SIGNAGE_FALLBACKS: Readonly<
 });
 
 const TICKER_ROTATION_TEMPLATES: readonly string[] = Object.freeze([
-  'ORBITAL WIRE // {sector} GRID STABLE — {district} TELEMETRY NOMINAL',
-  'RECON ATLAS // {landmark} SENSORS ACTIVE — WATCH {district} FLANKS',
+  'ORBITAL WIRE // {district} REPORTS STEADY POWER ACROSS {sector}',
+  'RECON ATLAS // SENSORS AT {landmark} COVER THE APPROACHES TO {district}',
   'LOGISTICS NET // {faction} RESERVE {credits} CR // {alloy}T ALLOY ON LEDGER',
   'TRANSIT ADVISORY // {bridges} — {tunnels} PAST {landmark}',
   'NEON ATLAS // ORBITAL SCAN SWEEPING {district} & {landmark}',
@@ -1262,11 +1271,7 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   const unitsLost = Math.max(0, Math.round(Number(context.unitsLost ?? 0)));
 
   if (context.superweaponReady || swPct >= 100) {
-    headline = t(
-      'ai.ticker.superweaponArmed',
-      { sector },
-      'RED ALERT // SUPERWEAPON ARRAY ARMED IN {sector} — IMPACT IMMINENT'
-    );
+    headline = t('ai.ticker.superweaponArmed', { sector }, 'RED ALERT // SUPERWEAPON READY TO FIRE IN {sector}');
   } else if (disaster) {
     headline = t(
       'ai.ticker.hazardWire',
@@ -1283,13 +1288,13 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
     headline = t(
       'ai.ticker.bridgeSevered',
       { landmark, bridges },
-      'INFRASTRUCTURE ALERT // BRIDGE SPAN SEVERED NEAR {landmark} — {bridges}'
+      'INFRASTRUCTURE ALERT // BRIDGE DOWN NEAR {landmark} — {bridges}'
     );
   } else if (unitsLost >= 10 && timeBucket % 4 === 2) {
     headline = t(
       'ai.ticker.combatWire',
       { unitsLost, landmark },
-      'COMBAT WIRE // {unitsLost} CHASSIS SCRAPPED ACROSS {landmark} PERIMETER'
+      'COMBAT WIRE // {landmark} REPORTS {unitsLost} LOSSES ACROSS THE SECTOR'
     );
   } else if (Array.isArray(context.cachedBatchLines) && context.cachedBatchLines.length > 0 && timeBucket % 2 === 0) {
     headline = String(context.cachedBatchLines[timeBucket % context.cachedBatchLines.length] || '');
@@ -1308,7 +1313,7 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   return {
     headline:
       sanitizePlainText(headline, AI_COPY_SLOT_LIMITS.tickerHeadline).toUpperCase() ||
-      t('ai.ticker.defaultFallback', undefined, 'ORBITAL WIRE // SECTOR TELEMETRY NOMINAL'),
+      t('ai.ticker.defaultFallback', undefined, 'ORBITAL WIRE // SECTOR REPORTS ALL SYSTEMS NORMAL'),
     source: 'fallback',
   };
 }
@@ -1936,7 +1941,7 @@ export class LocalAiManager {
       const prompt = t(
         'ai.prompt.banter',
         { primer: persona.primer, event: eventKey, context: ctxSummary, maxLen: AI_COPY_SLOT_LIMITS.banterText },
-        '{primer}\nEvent: {event}. Context: {context}.\nReturn JSON {"text": "..."} with a 1-2 sentence in-character tactical radio transmission (max {maxLen} chars, plain text, no HTML).'
+        '{primer}\nEvent: {event}. Context: {context}.\nReturn JSON {"text": "..."} with one brief radio call in character (max {maxLen} chars, plain text, no HTML). Connect the order to what just happened in one or two natural sentences. Stick to the facts above and skip slogans.'
       );
       const raw = await this._withPromptSession(baseSession, signal, (session) =>
         session.prompt(prompt, {
@@ -2068,7 +2073,7 @@ export class LocalAiManager {
             listItemBudget: DEBRIEF_PROMPT_BUDGETS.listItem,
             signoffBudget: DEBRIEF_PROMPT_BUDGETS.signoff,
           },
-          'Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, a headline under {headlineBudget} characters, a turningPoint of 1-2 complete sentences under {turningPointBudget} characters referencing the outcome, the opponents and at most two of the places above when given (name no other place), 2-3 strengths and 2 improvements of one complete sentence under {listItemBudget} characters each, and a commanderSignoff under {signoffBudget} characters.'
+          'Requirements: plain text only (no HTML), tacticalGrade S/A/B/C/D, a headline under {headlineBudget} characters, a turningPoint of 1-2 complete sentences under {turningPointBudget} characters referencing the outcome, the opponents and at most two of the places above when given (name no other place), 2-3 strengths and 2 improvements of one complete sentence under {listItemBudget} characters each, and a commanderSignoff under {signoffBudget} characters. Brief the player as their field officer. Explain how the evidence supports each point. Never invent an attack or an objective.'
         ),
       ]
         .filter(Boolean)

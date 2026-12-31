@@ -1,62 +1,79 @@
-# MALFUTURE · Campaign field guide
+# MALFUTURE · Dead Weight
 
-From the main menu, open **Campaign** to go straight to the Command Desk. Choose any of the five factions, then select **Start campaign**. On the orders screen, check the objective and terrain. Press **Deploy** to take control. A checkpoint resumes in the field. The mission clock stops on victory or defeat. If the final target is out of frame but visible to your forces, the camera moves to it. The result appears after the blast and falling wreckage.
+At dawn an Aurelia troopship lands at Sunken Harbor. Nine hundred kilometers inland, the south gate blows off its hinges at Triad Foundry. The fleet has used the Singularity Core at Pentad to send the force of the landing straight into Ironbloom’s night shift.
+
+Open **Campaign** from the main menu to choose a side. On the Command Desk, select a faction and difficulty, then **Start campaign**. You have as long as you need to study your orders before you hit **Deploy**.
 
 ![The main menu with Campaign selected](menu.jpg)
 
 To play from a checkout, run `bun install` and `bun run dev`, then open the local URL printed by Vite.
 
-## Pick an opening
+## Choose a command
 
-Aurelia’s troopship lands at Sunken Harbor. Nine hundred kilometers inland, the impact hits Ironbloom’s foundry. The fleet used the Singularity Core at Pentad to move the shock. Each command faces a different part of the same war.
+The same strike sets all five armies in motion. As Ironbloom, you hear the Glassbone commander give the fleet clearance to land. Play as Glassbone and you’re the one who made that call. You remember telling them to wait.
 
-Ironbloom fights to keep the foundry standing. Glassbone hunts down the enemy who copied your voice to clear the landing. Chitin feeds on the crystal exposed underground and hunts all four surface armies. Admiral Orris gives you command of Aurelia’s landing forces. As Rustborn, you have six buses to get out of the fleet’s sights.
-
-| Command | A tactic to try |
-| --- | --- |
-| Ironbloom Syndicate | Block a targeting beam with armor while your other guns flank the escorts. |
-| Glassbone Collective | In **Two Trains Leave**, blind the observer and run a decoy under the rail guns. |
-| Chitin Covenant | Use the flood in **High Water** to cut off enemy armor. |
-| Aurelia Directorate | In **Hostile Takeover**, finish a Sovereign Spire under fire and turn its beam on the rival works. |
-| Rustborn Nomads | In **Steal the Factory**, fold the workshop and use a hotter machine to bait the swarm. |
+| Command | What you’re fighting for | A tactic to try |
+| --- | --- | --- |
+| Ironbloom Syndicate | Captain Venn is still getting the night shift into the bunker, and the fleet has another ship on the way. | Block the targeting beam with a tank while your guns flank the escorts. |
+| Glassbone Collective | Ironbloom is shelling the hospital district over an order you never gave. Lieutenant Pell needs the original recording to prove it. | In **Two Trains Leave**, send a decoy past the batteries so your gun train can slip through while they reload. |
+| Chitin Covenant | The crash has opened a way into your hatchery, where miners are cutting out the crystal that heals your young. | In **High Water**, sacrifice a loader to grow a living bridge across the channel. |
+| Aurelia Directorate | The tugs holding your fleet in orbit are failing. Admiral Orris has put you in charge of getting thousands of people down alive. | In **Hostile Takeover**, use the unfinished Spire to cut off the ammunition convoy. |
+| Rustborn Nomads | The highway has split under your convoy, leaving six buses in the path of the next strike. | In **Steal the Factory**, vent the furnace toward the ridge to draw Chitin through the factory wall. |
 
 ## Your first two battles
 
-![The Command Desk with Ironbloom selected](desk.jpg)
+![The Ironbloom garrison and its orders at Triad Foundry](desk.jpg)
 
-1. Choose **Ironbloom** and **Punch In**. The first beam destroys the vacant scale. The next ship is aimed at the shift bunker. Both the initial orders and the **Orders** panel pause the battle.
-2. Use **F** with the default bindings to select the force. The location buttons in the field report center the camera. Right-click the crawler itself to focus fire. If the escort pins you down, move a gun close to C3 and drop the hopper. To save the press, use the boiler flank at A3 and keep the gantry standing.
-3. When the first crawler dies, the pit crew joins you. Watch where the other crawler runs. An Anvil across the beam buys time. The bunker has to survive the last shot.
-4. After the report, visit the Time Office or choose a refit at the desk. The spare screen adds two Strikers. Fortifying the west bed gives cover. Skipping still gives you a full starting force.
-5. In **Hot Metal**, a surviving press supplies an extra hull. With either opening you have 3,990 Vitrix. A turbine, refinery and assembly building leave 540. Cut a tow before the hull reaches the garage or it comes back shooting. Destroy the garage and both road guns to break out.
+1. **Find the crawlers.** In **Punch In**, Aurelia fires at the empty scale house first. Use the location buttons to find both crawlers before they turn their beams on the bunker at B4. You can reopen **Orders** at any time to pause and check the map.
+2. **Decide what the press is worth.** Press **F** with the default bindings to select your force, then right-click a crawler to concentrate fire. If the escorts pin you down, bring a gun close to C3 and drop the hopper on them. That also buries the press. To save it, take the flank past the boiler at A3.
+3. **Protect the bunker.** When the first crawler goes down, two rocket teams join you at C4. Watch where the second crawler lines up its shot. Parking an Anvil in the beam can buy your crews time to finish it off.
+4. **Prepare for the blockade.** After the battle you can visit the Time Office or pick a refit at the desk. Casting a spare screen brings two extra Strikers to the yard, while fortifying the west bed puts three walls across the approach. You can also skip the refit and deploy with your regular force.
+5. **Break out of Number Two Works.** In **Hot Metal** you start with 3,990 Vitrix and, if you saved the press, an extra tank. Building a turbine, refinery and assembly building leaves 540 Vitrix. Keep at least one bed casting hulls while you destroy the Rustborn garage and both road guns.
 
-![The first targeting shot in the foundry](foundry.jpg)
+![Captain Venn identifies the two targeting crawlers as they enter the yard](foundry.jpg)
 
-## How to read a battle
+If a Rustborn rig hooks one of your tanks, Sergeant Tack will call for help. Shoot the rig before it gets to the garage or that tank will come back firing at you. Keep the rigs away and you’ll never hear Tack make the call.
 
-In **Hot Metal**, Sergeant Tack calls for help when an enemy rig hooks a tank. If you keep the rigs away, you’ll never hear that call. Every transmission uses the sender’s faction filter. As Chitin, listen to the Ironbloom foreman in the mine, then to Tik impersonating a trapped crew when you use Recall in the eighth operation. Captions identify the speaker even with voices muted.
+## During the fight
 
-- **A and B** describe tactics. The battlefield records what actually happened. Saving the press, reversing a loader and keeping a decoy alive can all change later fights.
-- **Space** pauses combat with the default bindings. A field action marked **Queued for resume** takes effect on the next simulation step. You can still move the camera and give unit orders. Closing **Orders** preserves a tactical pause.
-- **Orders** holds the situation, plans, public survey, previous result and recent transmissions. Map labels mark surveyed positions. A mobile contact updates while visible. Check the current view before firing.
-- **Detachment** starts with a fixed force. **Build** has a working economy. In **Turnaround** you fight for the means to produce. **Mobile** operations make the location of the works part of the fight.
-- **Gentle**, **Standard** and **Hard** change pressure, response windows and reserves. A loss report shows the cause. Choose **Retry checkpoint** to return to the last saved position or **Restart mission** for a fresh battle.
-- Each ninth chapter has one physical **Singularity Core**. Kill the carrier to force a drop, fight for a socket and interrupt enemy power. Check the cost before confirming the last order. The victory card shows which plan succeeded. A warning appears if the game could only save the result for this session.
+- **Radio** uses the speaker’s faction filter. In the first Chitin mission, listen to the Ironbloom foreman in the mine. Seven missions later, use Recall to hear what Tik learned from him. Captions identify each speaker even when voices are muted.
+- **Space** pauses combat with the default bindings. You can still move the camera and give orders while paused. Any action marked **Queued for resume** takes effect when the battle resumes. Opening and closing **Orders** preserves your pause.
+- **Orders** keeps your plans, survey, previous result and recent transmissions together. A map label tells you where a position was surveyed. Mobile contacts can move out of sight, so check the current view before firing.
+- **Detachment** gives you a fixed force, while **Build** starts with an economy. In **Turnaround** you have to fight for a way to produce units. In **Mobile** you decide when to pack up and move the works.
+- **Gentle**, **Standard** and **Hard** change the pressure, timing and reserves. After a defeat you can **Retry checkpoint** to pick up from the last save or **Restart mission** to try a different opening.
+
+Every ninth battle puts one **Singularity Core** on the field. If a rival gets to it first, kill the carrier to force a drop or cut the power to interrupt the transfer. Check what each order will cost before you commit.
 
 ![Four rival armies open fire above the Chitin colony at Pentad](pentad.jpg)
 
-## What stays with you
+## What carries forward
 
-![Result card for a victory with the press destroyed](victory.jpg)
+The game records what you actually did, so you can switch between plans A and B during the fight. When the decisive hit lands, the mission clock stops. If your forces can see the target but it’s offscreen, the camera moves over in time to catch the blast. The report follows once the wreckage falls.
 
-Each command saves separately. After operations 1, 4 and 7 you can visit home, choose equipment at the desk or skip. Each refit belongs to the next operation. A replay cannot replace your first victory. **Continue from replay** carries that alternate result forward. Open **Service record** to review operation times, victories and district choices.
+![The bunker survived, but losing the press costs Ironbloom a tank in the next battle](victory.jpg)
 
-Either final victory earns the command’s Legend and a memento. Open **The Fifth Claim** at the desk to fight the other four factions in a separate five-army skirmish. Each army fights for itself. The full skirmish tech tree is available through normal construction and research. The result leaves the campaign record alone.
+Each faction has its own record. After missions 1, 4 and 7 you can visit home for a refit that lasts through the next battle. If you win a replay a different way, select **Continue from replay** to see where that choice leads. Your first victory stays on file. Open **Service record** to compare your endings and review times and district choices.
 
-Returning from an older campaign preserves chapter access, difficulty and earned Legends. Checkpoints from retired missions stay in the old record. Start at the beginning or choose an unlocked chapter with standard forces. If storage is unavailable or a newer save needs protection, the desk warns when progress can only be held for this session.
+## When the Legends join
+
+The orders screen names the Legend who will deploy with you for that battle. Win mission 9 with either plan to unlock that faction’s Legend for Skirmish. The plan you win with first determines the memento, which you keep if you replay the ending.
+
+| Faction | Legend | First deployment |
+| --- | --- | --- |
+| Ironbloom | Forty-Seven | 9 · Return Fire |
+| Glassbone | Pell | 8 · The Targeting Archive |
+| Chitin | Tik | 7 · Two Stomachs |
+| Aurelia | June | 9 · Final Approach |
+| Rustborn | Aunt Coil | 8 · Build a Monster |
+
+![Return Fire ends with a call from Admiral Orris and the Skirmish unlock for Forty-Seven](legend.jpg)
+
+Start a new solo **Skirmish** with that faction and the Legend joins you at your construction yard. For a five-way fight, open **The Fifth Claim** at the Command Desk after winning mission 9. Each army fights for itself with the full Skirmish tech tree available through normal construction and research. The match leaves your campaign record intact.
+
+If you’re returning with an older save, you keep chapter access, difficulty and earned Legends. Checkpoints for retired missions stay in the old record, so you can begin again or enter an unlocked chapter with standard forces. If the game can’t save to disk, the desk warns you that progress will only last for this session.
 
 ## Further reading
 
 - [The forty-five battles](operations.md) lists both plans for each operation.
 - [Implementation and verification](verification.md) covers the simulation, saves, playback and tests.
-- [Recording ledger](audio.json) lists the five scores, eleven effects and 48 radio calls. The English recordings have captions in English, German, Spanish, Japanese, Korean, Russian, Ukrainian and Simplified Chinese.
+- [Recording ledger](audio.json) lists five scores, eleven effects and 48 English radio calls. Captions are available in English, German, Spanish, Japanese, Korean, Russian, Ukrainian and Simplified Chinese.

@@ -1,4 +1,4 @@
-import { deskOperation as operationFor, localVisit, warCommand, warOutcome } from '../i18n/deadWeight.js';
+import { deskOperation as operationFor, localVisit, warCommand, warOutcome, warResult } from '../i18n/deadWeight.js';
 import { type WarOperation } from '../game/campaign/deadWeight/book.js';
 import { WAR_VISITS, type WarVisit } from '../game/campaign/deadWeight/preparations.js';
 import type { WarVictory } from '../game/campaign/deadWeight/history.js';
@@ -92,8 +92,9 @@ export function buildWarArchive(options: WarArchiveOptions): HTMLElement {
       const title = node('div', 'dwd-record-head');
       title.append(node('h3', 'dwd-record-title', warCommand(id).name));
       const missionId = makeMissionId(id, 9);
+      const op = operationFor(missionId)!;
       if (final && store.commands[id].unlockedMissionIds.includes(missionId)) {
-        const replay = action(scope, word('replay'), () => onSelect(operationFor(missionId)!, false));
+        const replay = action(scope, word('replay'), () => onSelect(op, false));
         replay.dataset.campaignReplayTarget = missionId;
         title.append(replay);
       }
@@ -104,7 +105,10 @@ export function buildWarArchive(options: WarArchiveOptions): HTMLElement {
         if (result) {
           outcome.dataset.warOutcome = missionId + '-' + plan;
           outcome.append(victoryStats(plan + ' · ' + word('completed'), result));
-          outcome.append(node('p', 'dwd-account', warOutcome(operationFor(missionId)!, plan)));
+          outcome.append(
+            node('p', 'dwd-copy', warResult(op, plan, result.flags)),
+            node('p', 'dwd-account', warOutcome(op, plan))
+          );
         } else outcome.append(node('span', 'dwd-muted', plan + ' · ' + word('unearned')));
         row.append(outcome);
       }

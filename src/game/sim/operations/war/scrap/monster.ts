@@ -10,7 +10,7 @@ function assemble(b: Battle, cell: Cell, spare = false) {
   b.set('shopRoute', spare);
   b.set('carrier', rig.id);
   saveLocation(b, 'ram', rig);
-  b.say(rig, 'Axle locked. Clear a run at the door.', 'forge');
+  b.say(rig, 'Clear a path to the door now that the axle is locked.', 'forge');
   b.save(2);
   orderWarGroup(b.sim, 2, 'E1', 'defend');
 }
@@ -100,15 +100,18 @@ function repair(b: Battle) {
   const donorCount = b.n('parts') + friendly(b, 'tank').length;
   const backupPossible =
     (workshop || folded) && (donorCount >= 2 || b.flag('assembling') || (donorCount === 1 && recoverable(b, 'tank')));
-  if (!fieldPossible && !backupPossible) return b.fail('Neither chassis can take the ram. The mine stays shut.');
+  if (!fieldPossible && !backupPossible)
+    return b.fail('We lost both chassis before the ram could break through the mine door.');
   b.targets('stripper', 'picker');
   b.show(
     'Hold the wreck with a Tow-Rig and escort or fit the spare at the shop.',
     'Axle ' + Math.round((b.n('hold:axle') * 100) / 14) + '% · Spare ' + b.n('parts') + '/2 wheelsets',
-    shell ? 'Crawlers strip the field chassis.' : 'Field chassis lost. Protect the workshop.',
+    shell
+      ? 'Crawlers strip the field chassis.'
+      : 'We’ve lost the chassis. Protect the workshop so we can build a spare.',
     folded
       ? 'Unfold the Garage on clear ground.'
-      : 'Coil can rebuild a fallen escort. Strip two Brawlers to fit the spare for 190 Alloy.'
+      : 'Coil can rebuild a lost escort. To fit the spare, strip two Brawlers and spend 190 Alloy.'
   );
 }
 
@@ -121,7 +124,7 @@ function rescue(b: Battle) {
     b.set('hold:crush-ram', 0);
     const crash = lastLocation(b, 'ram', 'C3');
     scatter(b, crash, 120);
-    b.say(crash, 'Rig down. Recover the ram with a tractor.', 'hit');
+    b.say(crash, 'Send a tractor to recover the ram from the wreck.', 'hit');
     b.radio('R8');
   }
   const spot = lastLocation(b, 'ram', 'C3');
@@ -130,7 +133,8 @@ function rescue(b: Battle) {
   const loss = b.hold('crush-ram', enemies && !b.troops(spot, 18).some(armed), 20, 1);
   if (loss === 20) return b.fail('The brood tore the salvage ram apart.');
   const alive = friendly(b, 'towrig').length;
-  if (!alive && !recoverable(b, 'towrig')) return b.fail('The ram is intact. No tractor survived to tow it.');
+  if (!alive && !recoverable(b, 'towrig'))
+    return b.fail('The ram survived, but we lost the last tractor that could tow it.');
   const lift = b.hold('recover-ram', !!tractor, 5, 1);
   b.pin(b.cell(spot), 'Recover ram', 'extract', true, spot);
   if (tractor) b.fx('tow', tractor, spot, 7, lift / 5, true);
@@ -138,7 +142,7 @@ function rescue(b: Battle) {
     bind(b, 'ram', 'Salvage ram', tractor, 'protect');
     b.set('carrier', tractor.id);
     b.set('loose', false);
-    b.say(tractor, 'Rig gone. The tractor can still crack the door.', 'tow');
+    b.say(tractor, 'The tractor can still ram the door without the rig.', 'tow');
   }
   b.show(
     'Recover the dropped salvage ram with a Tow-Rig.',
@@ -159,7 +163,7 @@ function breach(b: Battle) {
     b.set('charging', true);
     b.send(rig.id, target);
     b.save(3, rig.hp > 470);
-    b.say(target, 'Crossbar in sight. Brace for impact.', 'tow');
+    b.say(target, 'Brace for impact as we hit the crossbar!', 'tow');
   }
   if (b.flag('charging')) {
     if (gap > 40) b.set('charging', false);
@@ -181,8 +185,8 @@ function breach(b: Battle) {
   b.show(
     'Drive the salvage ram through the mine door.',
     'Hull ' + percent(rig) + ' · ' + Math.round(gap) + ' m to the hinge',
-    'The ram has no siege weapon. Keep escorts between it and the guns.',
-    'Within 34 m the carrier can commit. A surviving tractor can tow a dropped ram.'
+    'The ram has no siege gun, so keep its escorts between it and the guns.',
+    'Start the charge within 34 m. If the ram drops, a surviving tractor can tow it.'
   );
 }
 

@@ -9,31 +9,31 @@ export function openingTactic(faction: FactionId): string {
       return t(
         'uiHud.ftue.base.ironbloom',
         { tiles: rules.ironbloom.furnaceMaxTileGap },
-        'Production buildings within {tiles} tiles of a turbine train units faster. Leave room beside it for your bunker.'
+        'Leave space near your turbine for a bunker. Any production building within {tiles} tiles trains units faster.'
       );
     case 'glassbone':
       return t(
         'uiHud.ftue.base.glassbone',
         { tiles: rules.glassbone.photonicLinkMaxTiles },
-        'A Prism-Cell within {tiles} tiles of your yard links to it. That link increases the credits you earn from each load of Vitrix.'
+        'Place a Prism-Cell within {tiles} tiles of your yard to link them and earn more credits from each load of Vitrix.'
       );
     case 'chitin':
       return t(
         'uiHud.ftue.base.chitin',
         undefined,
-        'Your nexus and refinery spread Vitrix roots. Buildings on roots repair themselves twice as fast.'
+        'Buildings repair themselves twice as fast on the Vitrix roots spreading out from your nexus and refinery.'
       );
     case 'aurelia':
       return t(
         'uiHud.ftue.base.aurelia',
         { power: rules.aurelia.heliosTier1Power, income: rules.aurelia.heliosTier1VtxPerSec },
-        'Keeping {power} spare power earns {income} extra credits per second and speeds up shield recovery.'
+        'Keep {power} power in reserve to earn {income} extra credits per second and recharge shields faster.'
       );
     case 'rustborn':
       return t(
         'uiHud.ftue.base.rustborn',
         undefined,
-        'Scrap smelters work faster for Rustborn. A short route from the scrapyard keeps them supplied and your crews safe.'
+        'Rustborn smelters burn through scrap fast. A short haul from the scrapyard keeps them fed and your crews out of danger.'
       );
   }
 }
@@ -44,31 +44,31 @@ export function fieldTactic(faction: FactionId): string {
       return t(
         'uiHud.ftue.field.ironbloom',
         undefined,
-        'A turret near a turbine fires faster. Covering the refinery road protects both buildings from raids.'
+        'A turret beside a turbine fires faster, so put them along the refinery road to fend off raids.'
       );
     case 'glassbone':
       return t(
         'uiHud.ftue.field.glassbone',
         undefined,
-        'Skimmers cloak between fights and hit harder from hiding. They can ambush raiders as they enter turret range.'
+        'Skimmers cloak between fights and hit harder from hiding. Wait until raiders enter turret range to spring the ambush.'
       );
     case 'chitin':
       return t(
         'uiHud.ftue.field.chitin',
         undefined,
-        'Fights on Vitrix favor your swarm. Kills on roots or crystals return credits, so a turret near the field helps fund replacements.'
+        'Kills on Vitrix roots or crystals earn credits, so a turret covering the field can help pay for replacements.'
       );
     case 'aurelia':
       return t(
         'uiHud.ftue.field.aurelia',
         undefined,
-        'Shielded defenses give your troops time to recharge. After an EMP, shields take longer to recover.'
+        'Fall back behind shielded defenses to recharge. Give your troops extra time if an EMP hit them.'
       );
     case 'rustborn':
       return t(
         'uiHud.ftue.field.rustborn',
         undefined,
-        'Your turret hits groups. After a raid, nearby fighters can collect scrap crates to heal and gain permanent combat bonuses.'
+        'Your turret hits groups of raiders. Collect their scrap crates afterward to heal and gain permanent combat bonuses.'
       );
   }
 }
@@ -79,31 +79,31 @@ export function economyTactic(faction: FactionId): string {
       return t(
         'uiHud.ftue.economy.ironbloom',
         { scout: getDefName(UNITS.scout, faction) },
-        'Your {scout} repairs nearby friendly vehicles. It can patch up damaged haulers between trips.'
+        'Station your {scout} along the haul route so it can repair passing vehicles between trips.'
       );
     case 'glassbone':
       return t(
         'uiHud.ftue.economy.glassbone',
         undefined,
-        'Glassbone harvests quickly but has fragile vehicles. A safe route behind your defenses can earn more than a shortcut through enemy territory.'
+        'Glassbone harvesters work fast but are fragile. A safe route behind your defenses can pay better than a risky shortcut.'
       );
     case 'chitin':
       return t(
         'uiHud.ftue.economy.chitin',
         undefined,
-        'Your refinery grows fresh Vitrix nearby. Short trips to those crystals help pay for a steady stream of reinforcements.'
+        'Harvesters make short trips to the Vitrix growing around your refinery, keeping credits flowing for reinforcements.'
       );
     case 'aurelia':
       return t(
         'uiHud.ftue.economy.aurelia',
         undefined,
-        'Your harvesters glide over water. A crystal field across the river may be closer than one along the road.'
+        'A field across the river may be closer than one down the road, since your harvesters can glide over water.'
       );
     case 'rustborn':
       return t(
         'uiHud.ftue.economy.rustborn',
         undefined,
-        'Both your barracks and vehicle factory can pack up and move. When the scrapyard runs dry, production can follow the convoy.'
+        'When a scrapyard runs dry, pack up your barracks and vehicle factory so they can follow the convoy.'
       );
   }
 }

@@ -184,7 +184,7 @@ export function formatMatchHistoryBadge(
       title: t(
         'uiFront.history.emptyTitle',
         undefined,
-        'Local skirmish history — complete a match to track wins by faction and AI difficulty.'
+        'Finish a local skirmish to start tracking your wins by faction and AI difficulty.'
       ),
       hasMatches: false,
     };
@@ -450,7 +450,7 @@ export function formatSiegeBestBadge(entry: SiegePersonalBestEntry | null | unde
       title: t(
         'uiFront.history.siegeEmptyTitle',
         undefined,
-        'No personal best yet for this map, difficulty, and variant.'
+        'You haven’t set a record for this map, difficulty and variant yet.'
       ),
       hasRecord: false,
     };
@@ -730,7 +730,7 @@ export function formatGauntletMedalBadge(entry: GauntletMedalEntry | null | unde
   if (!entry || !entry.bestMedal) {
     return {
       text: '',
-      title: t('uiFront.history.gauntletEmptyTitle', undefined, 'No medal earned yet for this operation.'),
+      title: t('uiFront.history.gauntletEmptyTitle', undefined, 'You haven’t earned a medal for this operation yet.'),
       medal: null,
       hasMedal: false,
     };

@@ -70,7 +70,7 @@ export async function runQuickMatch(
         if (netSession.isGuest() && netSession.roomCode === joinedCode && netSession.getStatus().peerCount === 0) {
           if (retryCount < 2) {
             live.hudRef?.showToast?.(
-              t('uiFront.main.lobbyTimedOut', undefined, 'Lobby timed out — finding another match…'),
+              t('uiFront.main.lobbyTimedOut', undefined, 'The lobby timed out. Looking for another match…'),
               3000
             );
             void runQuickMatch(
@@ -83,7 +83,7 @@ export async function runQuickMatch(
             );
           } else {
             live.hudRef?.showToast?.(
-              t('uiFront.main.couldNotReachLobby', undefined, 'Could not reach open lobby — hosting a new one'),
+              t('uiFront.main.couldNotReachLobby', undefined, 'Couldn’t reach the open lobby. Hosting a new one…'),
               3500
             );
             netSession.leave();
@@ -110,7 +110,7 @@ export async function runQuickMatch(
         t(
           'uiFront.main.hostingPublicLobby',
           { code: res.roomCode },
-          `Hosting public lobby ${res.roomCode} — waiting for players`
+          `Public lobby ${res.roomCode} is open and waiting for players`
         ),
         3500
       );
@@ -119,7 +119,7 @@ export async function runQuickMatch(
     if (retryCount === 0) {
       live.hudRef?.showToast?.(
         getErrMsg(err) ||
-          t('uiFront.main.matchmakerUnavailable', undefined, 'Matchmaker unavailable — hosting private room'),
+          t('uiFront.main.matchmakerUnavailable', undefined, 'Matchmaking is offline. Hosting a private room…'),
         4000
       );
     }
@@ -227,7 +227,7 @@ export function bindMultiplayer(bindings: GameBindings) {
       updateHudNetStatus();
       // info.reason is an internal transport code; the player only needs the way forward.
       live.hudRef?.showToast?.(
-        t('uiFront.main.reconnectFailed', undefined, 'Reconnect failed — manual invite opened'),
+        t('uiFront.main.reconnectFailed', undefined, 'Couldn’t reconnect. You can use a manual invite instead.'),
         4500
       );
     };
@@ -297,9 +297,9 @@ export function bindMultiplayer(bindings: GameBindings) {
         ? t(
             'uiFront.main.hostDisconnectedReason',
             { reason: locReason },
-            `Host disconnected (${locReason}) — use Reconnect to rejoin`
+            `The host disconnected (${locReason}). Select Reconnect to rejoin.`
           )
-        : t('uiFront.main.hostDisconnected', undefined, 'Host disconnected — use Reconnect to rejoin'),
+        : t('uiFront.main.hostDisconnected', undefined, 'The host disconnected. Select Reconnect to rejoin.'),
       5500
     );
     updateHudNetStatus();

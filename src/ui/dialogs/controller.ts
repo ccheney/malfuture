@@ -1284,7 +1284,7 @@ export class DialogsController {
           this.endgamePublishStatus.textContent = t(
             'uiFront.publish.editAndUploadEndgame',
             undefined,
-            'Edit match title and click Upload & Copy Link.'
+            'Edit the match title, then select Upload & Copy Link.'
           );
         }
       },
@@ -3544,12 +3544,12 @@ export class DialogsController {
               ? t(
                   'uiFront.lobby.slot.gauntletAllyTitle',
                   undefined,
-                  'Strike squad commanders share Alliance 1 against the Hostile Garrison'
+                  'Both commanders fight the Hostile Garrison together on Alliance 1'
                 )
               : t(
                   'uiFront.lobby.slot.siegeAllyTitle',
                   undefined,
-                  'All Siege Protocol defenders share Alliance 1 against the Wave Director'
+                  'All defenders fight the incoming waves together on Alliance 1'
                 ),
           }
         );
@@ -5429,7 +5429,7 @@ export class DialogsController {
           this.settingsKeybindStatus.textContent = t(
             'uiFront.settings.keybindSwapRefused',
             { key: key1, swappedName, otherKey: key2 },
-            `${key1} is used by ${swappedName}, which cannot take ${key2}. Press another key (Esc to cancel).`
+            `${swappedName} uses ${key1} and cannot take ${key2}. Choose another key or press Esc to cancel.`
           );
         }
         return;

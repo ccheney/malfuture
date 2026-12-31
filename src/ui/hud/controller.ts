@@ -959,7 +959,7 @@ export class HUDController {
       input.id = 'hud-mp-chat-input';
       input.maxLength = 160;
       input.autocomplete = 'off';
-      input.placeholder = t('uiHud.chat.placeholder', undefined, 'Transmit comms... (Enter to send, Esc to close)');
+      input.placeholder = t('uiHud.chat.placeholder', undefined, 'Type a message… (Enter to send, Esc to close)');
       input.style.cssText = [
         'flex:1 1 auto',
         'min-width:0',
@@ -1092,12 +1092,20 @@ export class HUDController {
       pill.setAttribute(
         'aria-label',
         showTrans
-          ? t('uiHud.chat.transAriaTranslated', { src, tgt }, `Translated (${src} to ${tgt}) — click to view Original`)
-          : t('uiHud.chat.transAriaOriginal', { src }, `Original (${src}) — click to view Translated`)
+          ? t(
+              'uiHud.chat.transAriaTranslated',
+              { src, tgt },
+              `Translated from ${src} to ${tgt}. Click to see the original.`
+            )
+          : t('uiHud.chat.transAriaOriginal', { src }, `Original message in ${src}. Click to see the translation.`)
       );
       pill.title = showTrans
-        ? t('uiHud.chat.transTipTranslated', { src, tgt }, `Translated (${src}→${tgt}) · Click for Original`)
-        : t('uiHud.chat.transTipOriginal', { src, tgt }, `Original (${src}) · Click for Translated (${src}→${tgt})`);
+        ? t('uiHud.chat.transTipTranslated', { src, tgt }, `Translated from ${src} to ${tgt} · Click for the original`)
+        : t(
+            'uiHud.chat.transTipOriginal',
+            { src, tgt },
+            `Original (${src}) · Click for the translation (${src} → ${tgt})`
+          );
       pill.textContent = showTrans ? `[${src}→${tgt}]` : t('uiHud.chat.transOrigPill', { src }, `[ORIG ${src}]`);
       pill.addEventListener(
         'click',
@@ -1695,11 +1703,7 @@ export class HUDController {
             name: t('uiHud.dock.home.name', undefined, 'Jump to Headquarters'),
             key: 'H',
             tierText: 'HOTKEY [H]',
-            desc: t(
-              'uiHud.dock.home.desc',
-              undefined,
-              'Centers the tactical camera on your primary Construction Yard (or MCV).'
-            ),
+            desc: t('uiHud.dock.home.desc', undefined, 'Centers the camera on your main Construction Yard or MCV.'),
           } as unknown as HudEntityDef,
         },
         {
@@ -1713,7 +1717,7 @@ export class HUDController {
             desc: t(
               'uiHud.dock.harv.desc',
               undefined,
-              'Selects and jumps sequentially through your active Vitrix Harvesters.'
+              'Selects the next active Vitrix Harvester and centers the camera on it.'
             ),
           } as unknown as HudEntityDef,
         },
@@ -1735,11 +1739,7 @@ export class HUDController {
             name: t('uiHud.dock.army.name', undefined, 'Select Combat Army'),
             key: 'F',
             tierText: 'HOTKEY [F]',
-            desc: t(
-              'uiHud.dock.army.desc',
-              undefined,
-              'Selects all combat-capable droids, vehicles, and aircraft under your command.'
-            ),
+            desc: t('uiHud.dock.army.desc', undefined, 'Selects all your combat droids, vehicles and aircraft.'),
           } as unknown as HudEntityDef,
         },
       ];
@@ -1772,7 +1772,7 @@ export class HUDController {
           (trigger, popover) => {
             const tip =
               trigger.dataset.tooltip ||
-              t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
+              t('uiHud.perf.nominalTooltip', undefined, 'The game is running at your full graphics settings.');
             const lvl = Number(trigger.dataset.level || 0);
             const title =
               lvl > 0
@@ -1900,7 +1900,7 @@ export class HUDController {
         t(
           'uiHud.cmd.techTreeTitle',
           { key: formatKeyCodeLabel(kb.techTree) },
-          `Open Command Progression Tech Tree (${formatKeyCodeLabel(kb.techTree)})`
+          `Open the Tech Tree (${formatKeyCodeLabel(kb.techTree)})`
         )
       );
       setTitle(
@@ -2162,7 +2162,7 @@ export class HUDController {
       this.cmdDeployMcv.title = t(
         'uiHud.cmd.deployFactionMcvTitle',
         { mcv: mcvName, yard: yardName, key: packKey },
-        `Deploy ${mcvName} into ${yardName} on clear 4×4 ground (${packKey})`
+        `Deploy ${mcvName} on a clear 4×4 patch to set up ${yardName} (${packKey})`
       );
     }
     if (this.cmdReturn) {

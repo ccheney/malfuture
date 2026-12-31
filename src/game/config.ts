@@ -719,7 +719,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 230,
     buildTime: 16,
     prereq: ['refinery', 'radar'],
-    desc: '+35% gather speed and +15 cargo capacity on both Bulk Harvesters and Salvage Crawlers.',
+    desc: 'Bulk Harvesters and Salvage Crawlers gather 35% faster and carry 15 more per load.',
   },
   upg_crystal_cracking: {
     id: 'upg_crystal_cracking',
@@ -730,7 +730,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 280,
     buildTime: 15,
     prereq: ['refinery', 'factory'],
-    desc: '+25% Refinery VTX/s processing cap and +15% Crystal Purity (more Credits per raw Vitrix).',
+    desc: 'Refineries process 25% more VTX per second and extract 15% more Credits from each load of raw Vitrix.',
   },
   upg_scrap_smelting: {
     id: 'upg_scrap_smelting',
@@ -741,7 +741,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 240,
     buildTime: 15,
     prereq: ['extractor', 'factory'],
-    desc: '+25% Scrap Smelter Alloy/s processing cap and +15% Scrap Reclamation (more Alloy per raw Scrap).',
+    desc: 'Scrap Smelters can produce 25% more Alloy per second and recover 15% more from each load of Scrap.',
   },
   upg_logistics_net: {
     id: 'upg_logistics_net',
@@ -752,7 +752,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 420,
     buildTime: 18,
     prereq: ['tech'],
-    desc: '-35% Harvester & Salvager unload time, +50% raw hopper cap, and +10% efficiency on 2nd–4th facilities.',
+    desc: 'Harvesters and Salvagers spend 35% less time unloading. Hoppers hold 50% more raw material, and the second through fourth facilities run 10% more efficiently.',
   },
   upg_armor_hp: {
     id: 'upg_armor_hp',
@@ -774,7 +774,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 400,
     buildTime: 17,
     prereq: ['tech'],
-    desc: 'Infuses shells & beams with Vitrix charge: +25% weapon damage.',
+    desc: 'A Vitrix charge increases weapon damage by 25%.',
   },
   upg_sensors: {
     id: 'upg_sensors',
@@ -785,7 +785,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 160,
     buildTime: 12,
     prereq: ['radar'],
-    desc: '+3 sight range on all units & buildings; -35% Orbital Sat-Scan cooldown.',
+    desc: 'Units and buildings gain 3 sight range, and Orbital Sat-Scan recharges in 22s instead of 35s.',
   },
   upg_power_grid: {
     id: 'upg_power_grid',
@@ -796,7 +796,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 320,
     buildTime: 14,
     prereq: ['tech'],
-    desc: '+30% Power output on Construction Yards & Turbine Plants, and +20% Prism Obelisk fire rate.',
+    desc: 'Construction Yards and Turbine Plants generate 30% more Power, while Prism Obelisks fire 20% faster.',
   },
   upg_sat_optics: {
     id: 'upg_sat_optics',
@@ -807,7 +807,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 300,
     buildTime: 16,
     prereq: ['radar'],
-    desc: 'LEO satellite visor uplink: +20% weapon range, +4 sight & faster orbital passes.',
+    desc: 'Faster satellite passes extend weapon range by 20% and sight by 4.',
   },
   upg_ai_telemetry: {
     id: 'upg_ai_telemetry',
@@ -818,7 +818,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 480,
     buildTime: 18,
     prereq: ['radar', 'tech'],
-    desc: 'Predictive battlefield AI telemetry: +20% fire rate & live targeting brackets on hostile units.',
+    desc: 'Predictive tracking marks hostile contacts with targeting brackets and raises the rate of fire by 20%.',
   },
   upg_swarm_ai: {
     id: 'upg_swarm_ai',
@@ -829,7 +829,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 450,
     buildTime: 17,
     prereq: ['tech'],
-    desc: '+4 swarm cloud clusters per Swarm Hive Turret / Hive Carrier salvo, +30% swarm speed/splash, & -25% EMP Shockwave cooldown.',
+    desc: 'Swarm Hive Turrets and Hive Carriers send 6 more drones per salvo, with 30% more speed and a 30% wider blast radius. EMP Shockwave recharges in 34s instead of 45s.',
   },
   upg_wall_t2: {
     id: 'upg_wall_t2',
@@ -840,7 +840,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 300,
     buildTime: 16,
     prereq: ['factory'],
-    desc: 'Upgrades all Walls & Wall Turrets to Tier 2: +75% max HP, reactive armor (-20% all damage), +15% Wall Turret damage & +1.5 range.',
+    desc: 'Tier 2 Walls and Wall Turrets gain 75% more HP and take 20% less damage. Their guns gain 15% more damage and 1.5 range.',
   },
   upg_wall_t3: {
     id: 'upg_wall_t3',
@@ -852,7 +852,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     buildTime: 20,
     prereq: ['tech', 'upg_wall_t2'],
     allowedFactions: ['ironbloom'],
-    desc: 'Upgrades all Walls & Wall Turrets to Tier 3 Citadel armor: +160% total HP, -32% incoming damage, +14 HP/s self-repair, +25% Wall Turret firepower & +3.0 range.',
+    desc: 'Tier 3 Citadel armor gives Walls and Wall Turrets 160% more HP, 32% less incoming damage and 14 HP/s self-repair. Their guns gain 25% more damage and 3.0 range.',
   },
   upg_edict_overdrive: {
     id: 'upg_edict_overdrive',
@@ -863,7 +863,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 200,
     buildTime: 14,
     prereq: ['radar'],
-    desc: 'Unlocks the Martial Overdrive Commander Edict (+20% unit speed, fire rate & production speed for 45s at -10% power grid efficiency; 90s cooldown).',
+    desc: 'Unlock Martial Overdrive to speed movement, fire and production by 20% for 45s. The grid loses 10% efficiency while active, and the edict has a 90s cooldown.',
   },
   upg_edict_silent_grid: {
     id: 'upg_edict_silent_grid',
@@ -874,7 +874,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 160,
     buildTime: 12,
     prereq: ['radar'],
-    desc: 'Unlocks the Silent Grid Commander Edict (-40% enemy detection radius & -25% research VTX cost for 45s; 90s cooldown).',
+    desc: 'Unlock Silent Grid to shrink enemy detection radius by 40% and cut VTX research costs by 25% for 45s. The edict has a 90s cooldown.',
   },
   upg_edict_scorched: {
     id: 'upg_edict_scorched',
@@ -885,7 +885,7 @@ export const RESEARCH: Record<string, ResearchDef> = {
     alloyCost: 340,
     buildTime: 16,
     prereq: ['tech'],
-    desc: 'Unlocks the Scorched Earth Commander Edict (+25% siege & structural damage + volatile exploding unit wrecks for 45s; 90s cooldown).',
+    desc: 'Unlock Scorched Earth to make your wrecks explode and increase damage to buildings by 25% for 45s. The edict takes 90s to recharge.',
   },
 };
 
@@ -945,7 +945,7 @@ export const POWERS: Record<string, PowerDef> = {
     reducedCooldown: 22,
     radiusTiles: 18,
     duration: 15,
-    desc: 'Orbits thermal & SAR recon over an 18-tile sector through Fog of War for 15s.',
+    desc: 'A thermal and radar sweep reveals an 18-tile radius through the Fog of War for 15s.',
   },
   emp_shockwave: {
     id: 'emp_shockwave',
@@ -957,7 +957,7 @@ export const POWERS: Record<string, PowerDef> = {
     radiusTiles: 5.25,
     damage: 85,
     empDuration: 5.0,
-    desc: 'Leonidas microwave dome: vaporizes enemy swarms/missiles in flight and EMP-stuns machines for 5s.',
+    desc: 'A microwave pulse destroys incoming swarms and missiles and stuns machines for 5s.',
   },
   catalyst_strike: {
     id: 'catalyst_strike',
@@ -967,7 +967,7 @@ export const POWERS: Record<string, PowerDef> = {
     cooldown: 90,
     radiusTiles: 3.75,
     damage: 800,
-    desc: 'Orbital Vitrix beam: 800 AoE damage and seeds volatile Voltaic vents.',
+    desc: 'The base strike deals 800 AoE damage. Each faction uses a different warhead to hit enemy positions.',
   },
 };
 
@@ -1004,7 +1004,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'wasteland',
     tag: 'Classic Valley',
     subtitle: 'Overgrown terracotta ridges flanking a luminous acid-seep valley',
-    desc: 'Overgrown terracotta ridges flanking a luminous acid-seep valley with twin bridge crossings.',
+    desc: 'From the red ridges you can watch both bridges across the acid valley.',
     layout: 'diagonal_river',
   },
   {
@@ -1014,7 +1014,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'acid_marsh',
     tag: 'Chokepoint Assault',
     subtitle: 'Industrial highway causeways spanning a glowing Vitrix chasm',
-    desc: 'Industrial highway causeways spanning a glowing Vitrix chasm; dominate the bridges to choke rival convoys.',
+    desc: 'Convoys have to cross the Vitrix chasm by highway, making the bridges a good place to catch them.',
     layout: 'chasm_bridges',
   },
   {
@@ -1024,7 +1024,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'voltaic_caldera',
     tag: 'Voltaic Risk',
     subtitle: 'Volatile central Voltaic crater ringed by mossy terraces',
-    desc: 'Volatile central Voltaic crater ringed by mossy terraces and twin crystal vents.',
+    desc: 'Two crystal vents feed the crater floor, where one stray shot can set off a field of Voltaic Vitrix.',
     layout: 'central_crater',
   },
 
@@ -1036,7 +1036,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'megacity',
     tag: '3-Way Industrial',
     subtitle: 'Three heavy smelter districts converging on a megacity foundry core',
-    desc: 'Three heavy smelter districts converging on a dense central megacity foundry plaza.',
+    desc: 'The roads from all three smelter districts meet in the foundry plaza. Watch the third approach when you commit to a fight.',
     layout: 'tri_radial',
   },
   {
@@ -1046,7 +1046,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'voltaic_caldera',
     tag: 'Crystal Hub',
     subtitle: 'Tri-axis transit boulevards radiating from a hexagonal Vitrix nexus',
-    desc: 'Tri-axis transit boulevards radiating from a volatile hexagonal Vitrix nexus.',
+    desc: 'Three boulevards meet at a six-sided Vitrix deposit that can blow under the first column to reach it.',
     layout: 'tri_spokes',
   },
   {
@@ -1056,7 +1056,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'acid_marsh',
     tag: 'Tri-River Basin',
     subtitle: 'Three-branching acid estuary dividing overgrown industrial districts',
-    desc: 'Three-branching acid estuary dividing sprawling industrial districts and rich marsh pockets.',
+    desc: 'Three arms of the acid estuary divide the factories, leaving rich pockets of marsh between them.',
     layout: 'tri_delta',
   },
 
@@ -1068,7 +1068,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'megacity',
     tag: 'Urban 4-Corner',
     subtitle: 'Four fortified megacity quadrants linked by orthogonal neon boulevards',
-    desc: 'Four fortified megacity quadrants linked by orthogonal neon boulevards and central salvage plazas.',
+    desc: 'Four fortified districts face the same salvage plazas across long, straight avenues with little room to turn.',
     layout: 'quad_grid',
   },
   {
@@ -1078,7 +1078,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'acid_marsh',
     tag: 'Bridge Skirmish',
     subtitle: 'Cruciform acid canals crossed by four elevated highway causeways',
-    desc: 'Cruciform acid canals crossed by four elevated highway causeways ideal for 2v2 or 4P FFA.',
+    desc: 'Four highways cross a pair of intersecting acid canals, giving teams a choice of fronts in 2v2 or a four-way free-for-all.',
     layout: 'quad_cross',
   },
   {
@@ -1088,7 +1088,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'voltaic_caldera',
     tag: 'Crystal Bowl',
     subtitle: 'Four outer command plateaus overlooking a sunken Vitrix super-deposit',
-    desc: 'Four outer command plateaus overlooking a sunken Vitrix super-deposit primed for chain blasts.',
+    desc: 'All four command plateaus overlook a rich Vitrix deposit where a single blast can set off a chain reaction.',
     layout: 'quad_basin',
   },
 
@@ -1100,7 +1100,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'megacity',
     tag: '5-Way Metro Ring',
     subtitle: 'Five perimeter arcology wards orbiting a pentagonal boulevard and contested transit core',
-    desc: 'Five symmetrical perimeter arcology districts orbiting a pentagonal ring boulevard and contested megacity interchange.',
+    desc: 'A ring road connects five districts, so you can go around the fighting at the interchange and come in from the side.',
     layout: 'pent_ring',
   },
   {
@@ -1110,7 +1110,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'voltaic_caldera',
     tag: '5P Voltaic Bowl',
     subtitle: 'Five elevated basalt command ridges overlooking a volatile pentagonal Vitrix crater',
-    desc: 'Five terraced basalt command ridges converge on a sunken Voltaic super-crater ringed by high-yield crystal vents.',
+    desc: 'Five basalt ridges overlook the Voltaic crater. Harvesters working the rich vents below are in range of fire from above.',
     layout: 'pent_caldera',
   },
   {
@@ -1120,7 +1120,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'acid_marsh',
     tag: '5-Bridge Island',
     subtitle: 'Five-armed glowing acid estuary bridged by five highway causeways into a central refinery island',
-    desc: 'Five branching acid estuary channels isolate five sectors around a central refinery island linked by five bridgeable causeways.',
+    desc: 'Each of the five sectors has a bridge to the refinery island, and every crossing gives a rival another way in.',
     layout: 'pent_estuary',
   },
 
@@ -1132,7 +1132,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'megacity',
     tag: '6-Way Metro Ring',
     subtitle: 'Six perimeter districts orbiting a ring boulevard and contested metro core',
-    desc: 'Six outer perimeter districts orbiting a ring boulevard and contested megacity core.',
+    desc: 'A ring road lets forces from six districts swing around the city center and strike a neighbor’s flank.',
     layout: 'hex_ring',
   },
   {
@@ -1142,7 +1142,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'voltaic_caldera',
     tag: 'Voltaic Citadel',
     subtitle: 'Six symmetrical bastions converging on an elevated Voltaic citadel',
-    desc: 'Six symmetrical bastions converging on an elevated Voltaic citadel packed with Salvage Relays.',
+    desc: 'Six bastions face a hilltop citadel where the Salvage Relays sit among volatile crystal deposits.',
     layout: 'hex_citadel',
   },
   {
@@ -1152,7 +1152,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'acid_marsh',
     tag: '3v3 Split Theater',
     subtitle: 'Three western and three eastern strongholds split by a bridged acid canal',
-    desc: 'Three western and three eastern strongholds separated by a grand bridged acid canal.',
+    desc: 'Three strongholds stand on each side of the acid canal. A push across one bridge leaves the others open to a counterattack.',
     layout: 'hex_causeway',
   },
 
@@ -1169,7 +1169,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'solarpunk',
     tag: 'Solarpunk 2–6P',
     subtitle: 'Sunlit biophilic garden terraces, turquoise canals, and vertical forests around a central conservatory',
-    desc: 'Radially terraced Solarpunk eco-city built from scratch for balanced 2P, 3P, 4P, 5P, and 6P skirmishes.',
+    desc: 'Garden terraces radiate from the conservatory, giving 2 to 6 players an even start along the canals.',
     layout: 'radial_terrace',
   },
 
@@ -1182,7 +1182,7 @@ export const MAP_CATALOG: MapMeta[] = [
     theme: 'megacity',
     tag: 'Seeded Generator',
     subtitle: 'Custom seeded battlefield with tunable biome, resources, city density, and water',
-    desc: 'Generate a custom seeded battlefield with configurable player count, biome, resources, city density, and water.',
+    desc: 'Choose the player count, terrain, resources, city density and water, then save the seed to play the same battlefield again.',
     layout: 'procedural',
   },
 ];
@@ -1240,17 +1240,25 @@ export function getMapsForMode(mode: GameModeId): MapMeta[] {
 export const PROCEDURAL_OPTIONS = {
   players: [2, 3, 4, 5, 6],
   themes: [
-    { id: 'megacity', label: 'Megacity', desc: 'Dense cyberpunk urban blocks, neon avenues, and concrete plazas.' },
-    { id: 'wasteland', label: 'Wasteland', desc: 'Sun-baked ochre ridges, rusted outposts, and open flanking lanes.' },
+    {
+      id: 'megacity',
+      label: 'Megacity',
+      desc: 'Neon avenues cut through dense city blocks and open onto broad concrete plazas.',
+    },
+    {
+      id: 'wasteland',
+      label: 'Wasteland',
+      desc: 'Open ground between the rusted outposts gives fast columns room to flank along the ochre ridges.',
+    },
     {
       id: 'acid_marsh',
       label: 'Acid Marsh',
-      desc: 'Saturated acid channels, fertile Vitrix marshes, and bridge chokepoints.',
+      desc: 'Rich Vitrix beds line the acid channels, funneling traffic toward the bridges.',
     },
     {
       id: 'voltaic_caldera',
       label: 'Voltaic Caldera',
-      desc: 'High-yield volatile Voltaic vents and rugged basalt terraces.',
+      desc: 'The richest vents lie on broken basalt terraces where Voltaic crystals can erupt under fire.',
     },
   ],
   resources: [

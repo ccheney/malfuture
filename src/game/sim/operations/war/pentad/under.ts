@@ -29,7 +29,7 @@ function openingClash(b: Battle) {
     scorch(b, 'B3', 14);
     b.strike(spot);
     b.scan('C2', 4);
-    b.say('C2', 'Spotter down. West guns blind.', 'breach');
+    b.say('C2', 'Without their spotter, the west guns can’t aim.', 'breach');
     return '';
   }
   if (spot.empTimer > 0 || spot.poweredOff) return '';
@@ -104,7 +104,7 @@ export const underPentad = finalBattle({
         if (b.disabled(k) && b.once('crack:' + k)) {
           b.blast(cell, 12, 420, 0);
           grow(b, cell, 13);
-          b.say(cell, 'Heat sink split. New root bed.', 'breach');
+          b.say(cell, 'A new root bed is growing through the broken heat sink.', 'breach');
         }
       }
     }
@@ -122,7 +122,7 @@ export const underPentad = finalBattle({
         cell: 'E3',
         condition: infest,
         reason: clamps ? 'Infest clamps' : 'Anchor wreck with Mite',
-        cost: 'Infest the flagship. Break the shield pylon.',
+        cost: 'Break the shield pylon to infest the flagship.',
       },
       B: {
         label: 'Rupture the vein',
@@ -137,7 +137,7 @@ export const underPentad = finalBattle({
           ? 'Every live junction can power a hostile purge.'
           : shield
             ? 'D2 protects the clamps.'
-            : 'Clamps exposed. The pylon is down.'),
+            : 'Losing the pylon exposed the clamps.'),
       metric: sinks + '/2 sinks · ' + (infest ? 'Clamps infested' : 'Clamps contested'),
     };
   },

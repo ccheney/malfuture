@@ -20,7 +20,7 @@ const wrongVoice: OperationScript = {
         orderWarGroup(b.sim, 1, 'B2', 'attack');
         const tower = b.building('pits');
         if (tower) tower.poweredOff = true;
-        b.say('B2', 'Grid transferred. Dye pits exposed.', 'static');
+        b.say('B2', 'Rerouting the power left the dye pits exposed.', 'static');
       }
       if (
         !b.flag('bait') &&
@@ -50,14 +50,14 @@ const wrongVoice: OperationScript = {
       const crews = ['erase', 'erase2'].filter((k) => b.unit(k));
       if (b.once('fire')) {
         if (crews.length) {
-          b.say('E2', 'Master reel in the wreckage. Cleanup crew coming.', 'burn');
+          b.say('E2', 'Their cleanup crew is closing on the master reel in the wreckage.', 'burn');
           b.radio('G5', 'E2');
         } else b.say('E2', 'The wreck is still readable.');
         b.save(1);
       }
       for (const key of crews) b.travel(key, ['E2'], false, 10);
       const fire = b.hold('erase', crews.some((k) => b.near(k, 'E2', 15)) && !b.troops('E2', 19).some(armed), 42, 1);
-      if (fire >= 42) return b.fail('The cleanup team burned the last clean recording.');
+      if (fire >= 42) return b.fail('The cleanup team burned the last copy of the original recording.');
       b.fx('heat', 'E2', undefined, 15, fire / 42);
       b.pin('E2', 'Master reel', 'primary', fire > 0);
       b.show(
@@ -87,7 +87,7 @@ const underWater: OperationScript = {
     b.spawn(0, 'A5', ['skimmer', 'skimmer', 'gunship', 'gunship']);
   },
   step(b) {
-    if (!b.owns('foundation')) return b.fail('The hospital folded into the drowned district.');
+    if (!b.owns('foundation')) return b.fail('The hospital collapsed when the flood undermined its foundations.');
     const down = b.count(['west', 'east']);
     if (down === 2) return b.win(b.flag('diverted') ? 'B' : 'A');
     const tide = Math.floor(b.now / 38) % 2;
@@ -110,7 +110,7 @@ const underWater: OperationScript = {
     if (down > 0) b.save(1);
     if (down > 0 && b.once('freed')) {
       const key = b.disabled('east') ? 'east' : 'west';
-      b.say(key === 'east' ? 'D2' : 'B2', 'Broken sonar. The pack is hunting by heat.', 'breach');
+      b.say(key === 'east' ? 'D2' : 'B2', 'Without the sonar, the pack is tracking heat.', 'breach');
       const targets = b.buildings.filter(
         (x) =>
           x.team !== 1 &&
@@ -138,7 +138,9 @@ const underWater: OperationScript = {
       'Sink both sonar platforms',
       down + '/2 sunk · Hospital ' + percent(b.get('foundation')),
       'Flood at ' + lane + ' · turns in ' + seconds(38 - (b.now % 38)),
-      b.flag('diverted') && among ? 'Chitin is among the Aurelia machines.' : 'Skimmers and aircraft clear the flood.'
+      b.flag('diverted') && among
+        ? 'Chitin has reached the machines on Aurelia’s pier.'
+        : 'Skimmers and aircraft clear the flood.'
     );
   },
 };
@@ -155,7 +157,7 @@ const openChannel: OperationScript = {
   step(b) {
     const mast = b.get('mast'),
       table = b.get('turn');
-    if (!mast && !table) return b.fail('Coil stripped both transfer sites. The transmitter is gone.');
+    if (!mast && !table) return b.fail('Coil stripped both sites, leaving us nowhere to rebuild the transmitter.');
     for (const [key, target] of [
       ['rig1', 'turn'],
       ['rig2', 'mast'],
@@ -241,8 +243,8 @@ const openChannel: OperationScript = {
         ? 'Transmitter powered.'
         : mast
           ? 'The mast needs power and a crew.'
-          : 'The turntable can carry a spare mast.',
-      'Original redirects fire to the Index receiver. Forgery diverts the first salvo.'
+          : 'We can rebuild the mast on the turntable.',
+      'The original draws fire to the Index receiver. The forgery diverts only the first salvo.'
     );
   },
 };
@@ -263,7 +265,7 @@ const lastWitness: OperationScript = {
     if (flood && b.once('drain')) {
       scorch(b, 'D3', 38);
       b.blast('D3', 24, 540, 0);
-      b.say('E3', 'Steam released. Drain clear.', 'water');
+      b.say('E3', 'Venting the steam cleared the drain.', 'water');
       b.radio('G8', 'E3');
       orderWarGroup(b.sim, 2, 'D2', 'attack');
     }
@@ -275,7 +277,7 @@ const lastWitness: OperationScript = {
     }
     if (b.units.some((u) => u.team === 0 && u.isDecoy && u.hp > 0 && distance(u, b.at('C3')) < 28) && b.once('echo')) {
       orderWarGroup(b.sim, 1, 'C3', 'attack');
-      b.say('C3', 'Echoes in the scope. They turned.', 'static');
+      b.say('C3', 'They turned to follow the echoes on their scopes.', 'static');
       for (const u of b.enemy('C3', 27)) u.cooldown = Math.max(u.cooldown, 3);
     }
     if (!b.disabled('archive')) {
@@ -293,7 +295,7 @@ const lastWitness: OperationScript = {
     if (b.once('purge')) {
       b.set('codeX', b.at('C3').x);
       b.set('codeZ', b.at('C3').z);
-      b.say('C3', 'Archive breached. Purge charge burning.', 'burn');
+      b.say('C3', 'Breaching the archive lit the fuse on the purge charge.', 'burn');
       b.save(1);
     }
     const point = { x: b.n('codeX'), z: b.n('codeZ') };

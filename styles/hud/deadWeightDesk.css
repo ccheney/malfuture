@@ -342,6 +342,7 @@
 .dwd-context,
 .dwd-account {
   white-space: pre-line;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
   color: #edf4fb;
   font: 500 clamp(14px, 1.06vw, 18px)/1.46 var(--font-ui);
@@ -365,6 +366,7 @@
 }
 .dwd-objective {
   font: 600 clamp(17px, 1.4vw, 24px)/1.25 var(--font-ui);
+  text-wrap: balance;
   max-width: 48ch;
   color: #fff;
 }
@@ -606,6 +608,10 @@
 }
 .dwd-take .dwd-label {
   color: var(--dw-amber);
+}
+.dwd-take .dwd-copy {
+  font-weight: 650;
+  text-wrap: balance;
 }
 .dwd-muted {
   font-size: 14px;

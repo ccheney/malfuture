@@ -12,7 +12,7 @@ function orbitalPass(b: Battle) {
     b.pin(b.cell(mark), 'Impact ' + seconds(time), 'primary', true, mark);
     if (time <= 0) {
       b.blast(mark, 17, 1050);
-      b.say(mark, 'Booster returning. Catch terrace exposed.', 'rail');
+      b.say(mark, 'The booster’s return exposed the catch terrace.', 'rail');
       b.set('marked', false);
       b.reset('exposed', 12);
       b.reset('pass', 29);
@@ -30,14 +30,14 @@ function orbitalPass(b: Battle) {
   if (!source) {
     b.reset('exposed', 8);
     b.reset('pass', 24);
-    b.say('C4', 'No firing solution. The booster is on final approach.', 'flight');
+    b.say('C4', 'The booster is on final approach and we still have no clear shot.', 'flight');
     return;
   }
   b.set('trace', false);
   b.set('marked', true);
   b.reset('strike', 8);
   saveLocation(b, 'mark', source);
-  b.say(source, 'Orbital lock. Clear the blast circle.', 'flight');
+  b.say(source, 'Clear the blast circle! They’ve locked on from orbit.', 'flight');
 }
 
 export const shootTheCatch: OperationScript = {
@@ -63,7 +63,7 @@ export const shootTheCatch: OperationScript = {
         b.strike('power');
         b.set('blind', true);
         b.reset('exposed', 19);
-        b.say('D2', 'Spotter line blind. The catch is open.', 'static');
+        b.say('D2', 'Their spotters have lost sight of the catch.', 'static');
         b.save(1);
       }
       b.mark('power');
@@ -96,7 +96,7 @@ export const shootTheCatch: OperationScript = {
         b.reset('exposed', 13);
         b.set('trace', true);
         saveLocation(b, 'trace', west);
-        b.say('C1', 'Dome turning west. Fire the high gun.', 'rail');
+        b.say('C1', 'Fire the high gun while the dome turns west.', 'rail');
         b.radio('R6', 'C1');
         b.save(1);
       }
@@ -128,9 +128,9 @@ export const shootTheCatch: OperationScript = {
         !friendly(b, 'mcv').length &&
         !b.troops(center, 27).some(armed)
       )
-        return b.fail('No gun line, forward assault or factory remains.');
+        return b.fail('We lost the guns, the assault force and the factory that could replace them.');
       b.show(
-        'Destroy the orbital port. Take its booster cradle.',
+        'Destroy the orbital port and take its booster cradle.',
         (covered ? 'Dome online' : cut ? 'Spotter circuit cut' : 'Open ' + seconds(left)) +
           ' · ' +
           guns.length +
@@ -144,7 +144,7 @@ export const shootTheCatch: OperationScript = {
       b.set('halt:1', true);
       b.scan('C4', 14);
       b.save(2);
-      b.say('C4', 'Port down. Take the cradle or strip its frame.', 'breach');
+      b.say('C4', 'Now that the port is down, take the cradle or strip its frame.', 'breach');
     }
     const cradle = b.building('cradle');
     const anchor = cradle ?? b.at('C4');
@@ -155,7 +155,7 @@ export const shootTheCatch: OperationScript = {
     if (b.owns('cradle') || progress >= duration) return b.win(b.flag('blind') && !b.flag('split') ? 'B' : 'A');
     b.pin('C4', cradle ? 'Secure cradle' : 'Strip wreck', 'extract', true, anchor);
     b.show(
-      'Clear the catch terrace. Recover the cradle.',
+      'Clear the catch terrace so we can recover the cradle.',
       'Cradle ' + Math.floor((progress * 100) / duration) + '%',
       'The port has stopped launching.',
       'Tow-Rigs can pull the frame free in three seconds.'

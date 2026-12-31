@@ -36,9 +36,9 @@ export async function publishReplayToServer(
             ? t(
                 'uiFront.main.publishAskedHost',
                 undefined,
-                'Asked the host for the match replay. Publish again once it arrives.'
+                'Waiting for the host to send the replay. Select Publish again when it arrives.'
               )
-            : t('uiFront.main.publishNoneAvailable', undefined, 'No match replay available to publish yet.'),
+            : t('uiFront.main.publishNoneAvailable', undefined, 'There’s no replay to publish yet.'),
         });
         return;
       }
@@ -116,7 +116,11 @@ export async function exportCurrentReplay(bindings: GameBindings): Promise<void>
   if (!canExport) {
     if (netSession.isGuest() && netSession.requestReplayFromHost()) {
       live.hudRef?.showToast?.(
-        t('uiFront.main.exportAskedHost', undefined, 'Asked the host for the match replay. Try again once it arrives.'),
+        t(
+          'uiFront.main.exportAskedHost',
+          undefined,
+          'Waiting for the host to send the replay. Try exporting it again when it arrives.'
+        ),
         2600
       );
     } else {
@@ -156,7 +160,7 @@ export async function exportCurrentReplay(bindings: GameBindings): Promise<void>
           ? t(
               'uiFront.main.exportQuotaSkippedArchive',
               undefined,
-              'Storage quota exceeded — replay downloaded but not archived locally'
+              'Replay downloaded. Local storage is full, so there’s no copy in the archive.'
             )
           : saveRes.error || t('uiFront.main.exportArchiveFailed', undefined, 'Failed to archive replay locally'),
         3400

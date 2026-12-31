@@ -888,7 +888,7 @@
   "uiHud.sites.freight": "3秒確保 · 到着毎に合金+65、VTX+180",
   "uiHud.sites.freightHold": "武装地上部隊で占領。",
   "uiHud.sites.fuel": "資源供給源",
-  "uiHud.sites.gantry": "戦闘後、マップ全域の自軍ユニットと完成した建物の耐久力を毎秒2.5回復。",
+  "uiHud.sites.gantry": "非交戦中の自軍ユニットと完成済みの建物を、マップ全域で合金を消費して毎秒2.5 HP修復する。ワンダーは対象外。",
   "uiHud.sites.guard": "保管庫の守衛",
   "uiHud.sites.harvest": "採取車が結晶を精製所へ運搬。",
   "uiHud.sites.haul": "回収車で採取",

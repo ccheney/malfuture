@@ -549,7 +549,7 @@ export function updateEconomyAndPower(this: HUDController, sim: HudSimLike, team
       upkeepDetail = t(
         'uiHud.econ.upkeepPenaltyTip',
         { loss },
-        `Unit speed and fire rate −${loss}%. Both recover as upkeep is paid.`
+        `Unit speed and fire rate −${loss}% until you catch up on upkeep.`
       );
     } else {
       const grace = UPKEEP_GRACE_SEC;
@@ -558,7 +558,7 @@ export function updateEconomyAndPower(this: HUDController, sim: HudSimLike, team
       upkeepDetail = t(
         'uiHud.econ.upkeepGraceTip',
         { grace },
-        `Unit speed and fire rate drop after ${grace}s of missed upkeep.`
+        `Units move and fire more slowly after ${grace}s of unpaid upkeep.`
       );
     }
   }

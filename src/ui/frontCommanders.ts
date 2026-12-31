@@ -161,7 +161,7 @@ export function getFactionBriefData(rawFaction: string | undefined): FactionBrie
     : t(
         'uiFront.commanders.faction.random.desc',
         undefined,
-        'Assigns Ironbloom, Glassbone, Chitin, Aurelia, or Rustborn doctrine at orbital drop.'
+        'At orbital drop, you’ll take command of Ironbloom, Glassbone, Chitin, Aurelia or Rustborn at random.'
       );
   const role = t(`uiFront.commanders.faction.${key}.role`, undefined, meta.role);
   const chips = meta.chips.map((c, idx) => ({

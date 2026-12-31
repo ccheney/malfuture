@@ -356,7 +356,7 @@ export class SiegeCueTracker {
           subtitle: t(
             'uiHud.siegeCue.leviathanHoloSub',
             { faction: fShort, sector: portalsLabel },
-            `${fShort} apex Leviathan column entering sector ${portalsLabel}!`
+            `${fShort} Leviathan column spotted in sector ${portalsLabel}!`
           ),
           severity: 'critical',
           durationMs: 3600,
@@ -409,43 +409,39 @@ export class SiegeCueTracker {
         },
         ion_storm: {
           title: t('uiHud.siegeCue.event.ionStormTitle', undefined, '⚡ ION STORM SURGE — [B] JUMP'),
-          subtitle: t('uiHud.siegeCue.event.ionStormSub', undefined, 'Electromagnetic storm sweeping ingress sector.'),
+          subtitle: t('uiHud.siegeCue.event.ionStormSub', undefined, 'An ion storm is sweeping across the approaches.'),
           tone: 'alert',
           sfx: 'ion_thunder',
           sev: 'critical',
         },
         acid_surge: {
           title: t('uiHud.siegeCue.event.acidSurgeTitle', undefined, '⚠ ACID SEEP SURGE — [B] JUMP'),
-          subtitle: t(
-            'uiHud.siegeCue.event.acidSurgeSub',
-            undefined,
-            'Corrosive fissure erupting across perimeter lanes.'
-          ),
+          subtitle: t('uiHud.siegeCue.event.acidSurgeSub', undefined, 'Acid is spilling across the perimeter roads.'),
           tone: 'alert',
           sfx: 'acid_surge',
           sev: 'critical',
         },
         orbital_crash: {
           title: t('uiHud.siegeCue.event.orbitalCrashTitle', undefined, '☄ ORBITAL DERELICT CRASH — [B] JUMP'),
-          subtitle: t(
-            'uiHud.siegeCue.event.orbitalCrashSub',
-            undefined,
-            'Debris impact vector tracked in outer sector.'
-          ),
+          subtitle: t('uiHud.siegeCue.event.orbitalCrashSub', undefined, 'Debris is heading for the outer sector.'),
           tone: 'alert',
           sfx: 'orbital_reentry',
           sev: 'critical',
         },
         orbital_supply_drop: {
           title: t('uiHud.siegeCue.event.supplyDropTitle', undefined, '◈ ORBITAL SUPPLY POD — [B] JUMP'),
-          subtitle: t('uiHud.siegeCue.event.supplyDropSub', undefined, 'Lull resupply pod dropped in contested ring.'),
+          subtitle: t(
+            'uiHud.siegeCue.event.supplyDropSub',
+            undefined,
+            'A supply pod landed in the contested ring between waves.'
+          ),
           tone: 'amber',
           sfx: 'cache_pickup',
           sev: 'normal',
         },
         guarded_vault: {
           title: t('uiHud.siegeCue.event.guardedVaultTitle', undefined, '◆ GUARDED VAULT OBJECTIVE — [B] JUMP'),
-          subtitle: t('uiHud.siegeCue.event.guardedVaultSub', undefined, 'Corporate vault security locks disengaged.'),
+          subtitle: t('uiHud.siegeCue.event.guardedVaultSub', undefined, 'The vault’s security locks are open.'),
           tone: 'amber',
           sfx: 'relic_alert',
           sev: 'alert',
@@ -496,7 +492,7 @@ export class SiegeCueTracker {
         subtitle: t(
           'uiHud.siegeCue.waveNeutralizedSub',
           { score: clearedScore },
-          `Hostile wave eliminated. Score: ${clearedScore}.`
+          `Wave cleared · Score ${clearedScore}`
         ),
         severity: 'normal',
         durationMs: 2600,
@@ -1628,16 +1624,8 @@ export class DoomsdayCueTracker {
             `${teamLabel} // ${swName} ONLINE`
           ),
           subtitle: isOwnOrAlly
-            ? t(
-                'uiHud.doomsdayCue.builtHoloOwn',
-                { weapon: swName },
-                `${swName} operational. Charging strategic capacitor.`
-              )
-            : t(
-                'uiHud.doomsdayCue.builtHoloEnemy',
-                { weapon: swName },
-                `Hostile ${swName} detected on global telemetry.`
-              ),
+            ? t('uiHud.doomsdayCue.builtHoloOwn', { weapon: swName }, `Your ${swName} is online and charging.`)
+            : t('uiHud.doomsdayCue.builtHoloEnemy', { weapon: swName }, `Enemy ${swName} detected.`),
           severity: isOwnOrAlly ? 'normal' : 'alert',
           durationMs: 3000,
           captions: captionsEnabled,
@@ -1677,7 +1665,7 @@ export class DoomsdayCueTracker {
             : t(
                 'uiHud.doomsdayCue.readyHoloEnemy',
                 { weapon: catName },
-                `Enemy ${catName} armed! Raise Aegis Domes or prepare Lockdown.`
+                `Enemy ${catName} armed! Raise Aegis Domes or prepare for Lockdown.`
               ),
           severity: 'alert',
           durationMs: 2800,
@@ -1707,9 +1695,9 @@ export class DoomsdayCueTracker {
           ? t(
               'uiHud.doomsdayCue.launchDetailRevealed',
               { key: lockKey },
-              `2.5s windup — Lockdown [${lockKey}] or scatter units!`
+              `Impact in 2.5s · Lockdown [${lockKey}] or scatter!`
             )
-          : t('uiHud.doomsdayCue.launchDetailHidden', undefined, '2.5s windup — impact outside sensor range');
+          : t('uiHud.doomsdayCue.launchDetailHidden', undefined, 'Impact in 2.5s · Target beyond sensor range');
         hooks.onToast?.(title, detail, 'alert', 7500, {
           family: 'doomsday_launch',
           ...(targetRevealed
@@ -1730,13 +1718,9 @@ export class DoomsdayCueTracker {
             ? t(
                 'uiHud.doomsdayCue.launchHoloRevealed',
                 undefined,
-                'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
+                'Catalyst Strike in 2.5s! Trigger Lockdown or scatter!'
               )
-            : t(
-                'uiHud.doomsdayCue.launchHoloHidden',
-                { sec: windupSec },
-                `Strategic launch detected (${windupSec}s impact).`
-              ),
+            : t('uiHud.doomsdayCue.launchHoloHidden', { sec: windupSec }, `Launch detected. Impact in ${windupSec}s.`),
           severity: 'critical',
           durationMs: 3600,
           captions: captionsEnabled,
@@ -1766,7 +1750,7 @@ export class DoomsdayCueTracker {
             );
         const detail =
           stage >= 3
-            ? t('uiHud.doomsdayCue.wonderDetailFinal', undefined, 'Ascendance Victory countdown active!')
+            ? t('uiHud.doomsdayCue.wonderDetailFinal', undefined, 'Ascendance countdown started!')
             : t('uiHud.doomsdayCue.wonderDetailProgress', { stage }, `Sovereignty Spire advancing (${stage}/3)`);
         hooks.onToast?.(title, detail, stage >= 3 ? 'alert' : 'warning', 7000, {
           family: 'wonder_stage',
@@ -1786,12 +1770,12 @@ export class DoomsdayCueTracker {
               ? t(
                   'uiHud.doomsdayCue.wonderHoloFinal',
                   undefined,
-                  'Sovereignty Spire complete! Neutralize spire before countdown expires!'
+                  'Sovereignty Spire complete! Take it down before the countdown ends!'
                 )
               : t(
                   'uiHud.doomsdayCue.wonderHoloProgress',
                   { wonder: wonderName, stage },
-                  `${wonderName} upgraded to Stage ${stage}/3.`
+                  `${wonderName} reached Stage ${stage} of 3.`
                 ),
           severity: stage >= 3 ? 'critical' : 'alert',
           durationMs: 3200,
@@ -1828,7 +1812,7 @@ export class DoomsdayCueTracker {
         t(
           'uiHud.doomsdayCue.launchDetailRevealed',
           { key: lockKey },
-          `2.5s windup — Lockdown [${lockKey}] or scatter units!`
+          `Impact in 2.5s · Lockdown [${lockKey}] or scatter!`
         ),
         'alert',
         7500,
@@ -1841,7 +1825,7 @@ export class DoomsdayCueTracker {
         subtitle: t(
           'uiHud.doomsdayCue.launchHoloRevealed',
           undefined,
-          'Incoming Catalyst Strike! 2.5s until impact — trigger Lockdown or split units!'
+          'Catalyst Strike in 2.5s! Trigger Lockdown or scatter!'
         ),
         severity: 'critical',
         durationMs: 3600,
@@ -2509,7 +2493,7 @@ export function updatePerfGovernorPill(
     el.dataset.tooltip = t(
       'uiHud.perf.nominalTooltip',
       undefined,
-      'System load nominal — full graphics settings active.'
+      'The game is running at your full graphics settings.'
     );
     return el;
   }
@@ -2534,7 +2518,7 @@ export function updatePerfGovernorPill(
   const tooltip = t(
     'uiHud.perf.highLoadTooltip',
     { items: scaledItems },
-    `Low frame rate — temporarily reduced: ${scaledItems}. Full quality returns when the frame rate recovers.`
+    `The frame rate dropped, so we temporarily reduced ${scaledItems}. Full quality returns when the frame rate recovers.`
   );
 
   if (el.hidden) el.hidden = false;

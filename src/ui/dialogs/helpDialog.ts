@@ -157,7 +157,7 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
     refineryCopy.textContent = t(
       'uiFront.manual.note.refinery',
       { refinery },
-      `Grounded bio-mineral crusts. Spread 2.2× faster near acid seeps; harvest via ${refinery} structures.`
+      `Viridian Vitrix spreads 2.2× faster near acid seeps. Build your ${refinery} nearby to process the harvest.`
     );
   }
   setNote(
@@ -167,20 +167,20 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
       t(
         'uiFront.manual.note.alloyBody',
         { alloySilo },
-        `Advanced units require Alloy capped by storage; build more ${alloySilo} structures to expand capacity.`
+        `You’ll need Alloy for advanced units. If storage fills up, build another ${alloySilo}.`
       ),
     ]
   );
   setNote(
     'mcv',
-    [t('uiFront.manual.note.mcvTitle', { mcvShort }, `${mcvShort} Relocation & Scaling`)],
+    [t('uiFront.manual.note.mcvTitle', { mcvShort }, `${mcvShort} Relocation and Expansion`)],
     [
       t('uiFront.manual.note.mcvBodyPre', { yard }, `Pack your ${yard} `),
       { k: formatKeyCodeLabel(this._keybinds.packDeploy) },
       t(
         'uiFront.manual.note.mcvBodyPost',
         { mcvShort, factory, droidbay, helipad },
-        ` or build another ${mcvShort} at a ${factory} to expand. Multiple ${factory}, ${droidbay}, or ${helipad} structures speed training linearly.`
+        ` to move your base, or build another ${mcvShort} at the ${factory} to expand. Each extra ${factory}, ${droidbay} or ${helipad} speeds up training for its units.`
       ),
     ]
   );
@@ -191,7 +191,7 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
       t(
         'uiFront.manual.note.orbitalBody',
         { launchpad },
-        `Launch your 5-satellite Starshield array from the ${launchpad} to sweep the sector and clear Fog of War along its ground track.`
+        `Launch five Starshield satellites from the ${launchpad} to clear the Fog of War along their flight path.`
       ),
     ]
   );
@@ -202,14 +202,20 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
       t(
         'uiFront.manual.note.hiveBody',
         { empTower, empWalker },
-        `Launches rocket-armed micro-drone sorties; countered cleanly by ${empTower} & ${empWalker} interception.`
+        `Both launch rocket-armed micro-drones. Use the ${empTower} or ${empWalker} to intercept them.`
       ),
     ]
   );
   setNote(
     'emp',
     [`${empWalker} & ${empPower} `, { k: formatKeyCodeLabel(this._keybinds.powerEmp) }],
-    [t('uiFront.manual.note.empBody', undefined, 'Vaporizes airborne micro-drones and EMP-stuns enemy forces.')]
+    [
+      t(
+        'uiFront.manual.note.empBody',
+        undefined,
+        'The EMP destroys airborne micro-drones and briefly stuns enemy forces.'
+      ),
+    ]
   );
   setNote(
     'railgun',
@@ -218,7 +224,7 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
       t(
         'uiFront.manual.note.railgunBody',
         undefined,
-        'High-velocity kinetic bolt pierces heavy armor across long sightlines.'
+        'Its high-velocity rounds punch through heavy armor from long range.'
       ),
     ]
   );
@@ -229,7 +235,7 @@ export function syncHelpManualFactionCopy(this: DialogsController, fac: string):
       t(
         'uiFront.manual.note.researchBody',
         { tech, yardShort },
-        `${tech} (${yardShort} Tier 3) research expanding weapon range, sight & targeting brackets.`
+        `At ${yardShort} Tier 3, research both upgrades at the ${tech} to see farther, improve targeting and extend weapon range.`
       ),
     ]
   );

@@ -128,7 +128,7 @@ export const stomachs: OperationScript = {
       b.buildings.some((x) => x.team === 0 && x.type === 'yard' && x.hp > 0) ||
       b.units.some((u) => u.team === 0 && u.type === 'mcv' && live(u));
     if (!remaining) {
-      b.fail('Both nests are dead. No Matriarch survived.');
+      b.fail('Both nests fell and no Matriarch survived to regrow them.');
       return;
     }
     district(b);
@@ -158,7 +158,7 @@ export const stomachs: OperationScript = {
     }
     for (const side of banks) sprout(b, side, down > 0);
     const warning = down
-      ? 'Pipe flooded. The channel stays open.'
+      ? 'Water from the pipe keeps the channel open.'
       : b.now % 33 > 23
         ? 'Mid-channel frozen'
         : 'Channel freezes in ' + seconds(23 - (b.now % 33));

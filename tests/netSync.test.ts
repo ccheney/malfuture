@@ -977,7 +977,7 @@ test('Mismatched or unversioned saves, net snapshots, and lobby handshakes are r
   assert.equal(must(hostNet.lobbyState).slots[1].type, 'open', 'Mismatched peer must not be assigned a lobby slot');
   assert.equal(hostNet._peerToSlot.has('guest-old'), false);
   assert.ok(
-    hostErrors.some((m) => /A player tried to join with a different version of the game/.test(m)),
+    hostErrors.includes('A player couldn’t join because they’re running a different version of the game.'),
     'Host must report plain mapgen version mismatch error'
   );
   assert.ok(

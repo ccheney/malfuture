@@ -599,24 +599,20 @@ export function frame(bindings: GameBindings, now: number): void {
       sacred_resonator: t(
         'uiFront.main.victoryReason.sacred_resonator',
         undefined,
-        'ALL 3 SACRED RESONATORS HELD TO ASCENDANCE'
+        'ALL 3 SACRED RESONATORS HELD UNTIL VICTORY'
       ),
       relic_ascendance: t(
         'uiFront.main.victoryReason.relic_ascendance',
         undefined,
-        'SINGULARITY CORE VAULT ASCENDANCE COMPLETE'
+        'RELIC ASCENDANCE · ALL SINGULARITY CORES HELD'
       ),
       wonder_ascendance: t(
         'uiFront.main.victoryReason.wonder_ascendance',
         undefined,
         'STAGE 3 WONDER ASCENDANCE COMPLETE'
       ),
-      siege_holdout: t(
-        'uiFront.main.victoryReason.siege_holdout',
-        undefined,
-        'ALL HOLDOUT WAVES REPELLED — CITADEL SECURED'
-      ),
-      siege_defeat: t('uiFront.main.victoryReason.siege_defeat', undefined, 'CITADEL DEFENSES OVERRUN BY WAVE ASSAULT'),
+      siege_holdout: t('uiFront.main.victoryReason.siege_holdout', undefined, 'ALL WAVES REPELLED · CITADEL SECURE'),
+      siege_defeat: t('uiFront.main.victoryReason.siege_defeat', undefined, 'DEFENSES OVERRUN'),
       citadel_fallen: t(
         'uiFront.main.victoryReason.citadel_fallen',
         undefined,
@@ -632,11 +628,7 @@ export function frame(bindings: GameBindings, now: number): void {
         undefined,
         'ORBITAL RELIEF ARRIVED — CITADEL SECURED'
       ),
-      gauntlet_victory: t(
-        'uiFront.main.victoryReason.gauntlet_victory',
-        undefined,
-        'PRIMARY OBJECTIVES COMPLETE — SECTOR NEUTRALIZED'
-      ),
+      gauntlet_victory: t('uiFront.main.victoryReason.gauntlet_victory', undefined, 'ALL PRIMARY OBJECTIVES COMPLETE'),
       gauntlet_defeat: t(
         'uiFront.main.victoryReason.gauntlet_defeat',
         undefined,

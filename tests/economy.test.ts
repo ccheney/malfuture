@@ -276,7 +276,9 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   assert.equal(added, 25);
   // The storage alert names the team's own silo (#125).
   assert.ok(
-    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Bolted Hopper Tanks needed! Credit storage full.'),
+    sim.alerts.some(
+      (a) => a.type === 'storage' && a.message === 'You need a Bolted Hopper Tank to store more credits.'
+    ),
     'Partial storage overflow must name the Rustborn silo'
   );
   sim.time = 25;
@@ -284,7 +286,9 @@ test('Harvester autonomously seeks, harvests, returns, unloads, and deposits cre
   sim.teams[0].faction = 'chitin';
   sim.depositCredits(0, 100, ref2.x, ref2.z);
   assert.ok(
-    sim.alerts.some((a) => a.type === 'storage' && a.message === 'Nutrient Cyst-Clusters needed! Credit storage full.'),
+    sim.alerts.some(
+      (a) => a.type === 'storage' && a.message === 'You need a Nutrient Cyst-Cluster to store more credits.'
+    ),
     'Partial storage overflow must name the Chitin silo'
   );
 });

@@ -500,8 +500,8 @@ export class UpdateNoticeController {
     this._announcedBuildId = this._availableBuildId;
     // The chip shows the title only; screen readers also hear what the Refresh action does.
     const actionDesc = this._desktopUpdater
-      ? t('updateNotice.desktopActionDesc', undefined, 'Update to download and restart with the latest release.')
-      : t('updateNotice.webActionDesc', undefined, 'Refresh to load the latest deployment.');
+      ? t('updateNotice.desktopActionDesc', undefined, 'Download the update and restart the game.')
+      : t('updateNotice.webActionDesc', undefined, 'Refresh to play the latest version.');
     const titleText = this._titleEl?.textContent || t('updateNotice.newUpdateReady', undefined, 'NEW UPDATE READY');
     const text = t(
       'updateNotice.announcement',

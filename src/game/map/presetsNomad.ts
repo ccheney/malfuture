@@ -37,7 +37,7 @@ export const NOMAD_MAPS: MapMeta[] = [
       'Seven canyon oasis basins linked by wide MCV highways, Stealth Bio-Park ambush gorges, and Cryo bottlenecks',
     subtitle:
       'Seven canyon oasis basins linked by wide MCV highways, Stealth Bio-Park ambush gorges, and Cryo bottlenecks',
-    desc: 'Seven distinct frontier oasis basins ringed by wide MCV-friendly canyon highways. Ambush migrating convoys from overgrown Stealth Bio-Park gorges or bog down pursuing armor through ruptured Cryo-Coolant bottlenecks.',
+    desc: 'Seven oases lie along highways wide enough for an MCV convoy. Ambush one in the Bio-Park gorges or rupture a coolant line to slow pursuit.',
     teamsHint: '2P, 4P, 5P, or 6P Nomadic Protocol Caravan Theater',
     suggestedAlliances: ['1v1', '2v2', '3v3', 'FFA'],
     layout: 'nomad_oasis_canyons',

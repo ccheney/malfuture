@@ -888,7 +888,7 @@
   "uiHud.sites.freight": "驻守3秒 · 每班列车 +65合金和 +180 VTX",
   "uiHud.sites.freightHold": "使用地面作战单位占领。",
   "uiHud.sites.fuel": "资源来源",
-  "uiHud.sites.gantry": "脱离战斗后，每秒为全图己方单位及已建成的建筑恢复2.5点生命值。",
+  "uiHud.sites.gantry": "脱战后消耗合金，每秒为全图己方单位和已建成的建筑恢复 2.5 点生命值，奇观除外。",
   "uiHud.sites.guard": "宝库守卫",
   "uiHud.sites.harvest": "采集车将晶体运到精炼厂。",
   "uiHud.sites.haul": "使用回收车采集",
