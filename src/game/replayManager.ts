@@ -741,6 +741,7 @@ export function collectRelicEvents(
             x?: number;
             z?: number;
             carrierTeam?: number;
+            exposed?: boolean;
             socketTeam?: number;
             socketBuildingId?: number | null;
           }
@@ -758,7 +759,8 @@ export function collectRelicEvents(
   for (let i = 0; i < relics.length; i++) {
     const r = relics[i];
     if (!r || !Number.isInteger(r.id)) continue;
-    const carrierTeam = Number.isInteger(r.carrierTeam) ? (r.carrierTeam as number) : -1;
+    // Binding a Core is private and must not create a camera bookmark.
+    const carrierTeam = r.exposed !== false && Number.isInteger(r.carrierTeam) ? (r.carrierTeam as number) : -1;
     const socketTeam = r.socketBuildingId != null && Number.isInteger(r.socketTeam) ? (r.socketTeam as number) : -1;
     const prev = seen.get(r.id) || { carrierTeam: -1, socketTeam: -1 };
     const pos = {

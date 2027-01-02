@@ -1,3 +1,4 @@
+import { launch, watchFire, impact } from '../ordnance.js';
 import { getWonderStageCost } from '../../../../strategySystem.js';
 import type { SimBuildingState } from '../../../../simulation.js';
 import { armed, distance, live, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
@@ -98,19 +99,46 @@ function beam(b: Battle, tower: SimBuildingState, stage: number) {
   if (convoy && !b.flag('delivered')) {
     const line = (onDial && lit(relay)) || stage >= 2;
     if (line && b.visible(convoy)) b.fx('laser', tower, convoy, 4, charge / 11);
-    if (b.action('cut-supply', 'Strike column', 'B3', line && ready, line ? 'Charging' : 'Dial or stage 2 needed')) {
-      b.strike(convoy);
+    const visible = b.visible(convoy);
+    const reason = !line ? 'Dial or stage 2 needed' : visible ? 'Charging' : 'No ranging solution';
+    if (
+      b.action(
+        'cut-supply',
+        'Strike column',
+        b.cell(tower),
+        line && ready && visible,
+        reason,
+        visible ? b.cell(convoy) : 'B3'
+      )
+    ) {
+      launch(
+        b,
+        'cut-supply',
+        tower,
+        convoy,
+        1.35,
+        {
+          site: 'column',
+          message: 'Cutting off their supply column left the battery short of shells.',
+        },
+        true
+      );
       b.set('firstLight', true);
       b.set('hold:beam', 0);
-      b.say(tower, 'Cutting off their supply column left the battery short of shells.', 'volley');
     }
   }
-  if (stage >= 2 && !b.disabled('guns') && b.action('suppress', 'Silence the guns', 'A2', ready, 'Beam charging')) {
-    b.strike('guns');
+  if (
+    stage >= 2 &&
+    !b.disabled('guns') &&
+    b.action('suppress', 'Silence the guns', b.cell(tower), ready, 'Beam charging', 'A2')
+  ) {
+    launch(b, 'suppress', tower, b.get('guns')!, 1.5, { site: 'guns', message: 'Gun line broken.' }, true);
     b.set('hold:beam', 0);
-    b.say('A2', 'Gun line broken.', 'volley');
   }
-  if (stage === 3 && !b.flag('lance') && b.action('lance', 'Cut the siege ring', 'D2', ready, 'Beam charging')) {
+  if (stage === 3 && !b.flag('lance') && b.action('lance', 'Cut the siege ring', 'A2', ready, 'Beam charging', 'E2')) {
+    b.scan('A2', 9, 8);
+    b.scan('E2', 9, 8);
+    watchFire(b, tower, b.at('E2'), 6);
     b.set('lance', true);
     b.say(tower, 'Spire beam sweeping from A2 to E2.', 'load');
   }
@@ -126,6 +154,7 @@ function beam(b: Battle, tower: SimBuildingState, stage: number) {
   if (left <= 0) {
     b.strike('guns');
     b.strike('clutch');
+    impact(b, 'E2', 10);
     b.win(b.flag('firstLight') ? 'B' : 'A');
   }
 }
@@ -172,7 +201,7 @@ export const takeover: OperationScript = {
       b.reset('rain', 73);
     }
     if (b.unit('column') && !b.flag('delivered')) {
-      if (b.now > 56 && b.travel('column', ['B3', 'A2'], false, 14)) {
+      if (b.elapsed > 56 && b.travel('column', ['B3', 'A2'], false, 14)) {
         b.set('delivered', true);
         b.reset('rain', 9);
         b.say('A2', 'Fresh ammunition on the hill.', 'rail');
@@ -314,7 +343,7 @@ function escape(b: Battle) {
     b.set('wreckX', car.x);
     b.set('wreckZ', car.z);
     b.mark('shunter', true);
-    if (b.now > 0 && b.deadline('shuttle', 31) <= 0 && b.travel('shunter', ['D5', 'E5'], false, 10))
+    if (b.elapsed > 0 && b.deadline('shuttle', 31) <= 0 && b.travel('shunter', ['D5', 'E5'], false, 10))
       return b.fail('Rustborn got the flight recorder out through the engine yard.');
     return;
   }

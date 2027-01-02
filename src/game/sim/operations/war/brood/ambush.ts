@@ -180,7 +180,7 @@ function siegeWalker(b: Battle): void {
       b.send(walker.id, 'D2');
       b.say('B3', 'The walker has the scent.', 'load');
     }
-    if (!b.flag('baited') && b.now >= 26 && b.once('roll')) b.send(walker.id, 'C3', true);
+    if (!b.flag('baited') && b.elapsed >= 26 && b.once('roll')) b.send(walker.id, 'C3', true);
   } else if (!b.flag('burned')) {
     if (b.near('walker', 'B3', 11)) {
       if (b.once('blast')) b.say('B3', 'The plate is cracking.', 'load');
@@ -237,7 +237,7 @@ function salvage(b: Battle): void {
   const fog = b.sim.teamFogs[2];
   const seen = fog?.isWorldVisible?.(gun.x, gun.z);
   if (!seen) {
-    if (b.now >= 8 && b.every('search', 5, 0.5)) b.send(rig.id, 'D3');
+    if (b.elapsed >= 8 && b.every('search', 5, 0.5)) b.send(rig.id, 'D3');
     return;
   }
   if (!b.every('tow', 1, 0.1)) return;

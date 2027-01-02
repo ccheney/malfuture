@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "Постройте орбитальную стартовую площадку.",
+  "war.Build-Starshields": "Создать Starshield",
+  "war.Assemble-Starship": "Собрать Starship",
+  "war.Move-out": "Выдвинуться",
+  "war.Enemy-offensive-in-v0-s": "До наступления врага {v0} с",
+  "war.Prepare-your-force": "Подготовьте войска",
   "war.West-bed-needs-a-turbine": "Западной площадке нужна турбина.",
   "war.West-tow-returning-to-v0": "Западный тягач возвращается в {v0}",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "Двойника опознали. Захватите или уничтожьте рельсовые пушки.",

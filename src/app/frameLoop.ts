@@ -450,7 +450,7 @@ export function frame(bindings: GameBindings, now: number): void {
       if (!campaign || !live.sim.gameOver) dispatchAudioCues();
       const catActive = Boolean(
         live.sim.disasters?.activeDisaster ||
-        live.sim.relics?.relics?.some((r) => r && r.carrierId != null) ||
+        live.sim.relics?.relics?.some((r) => r && r.carrierId != null && r.exposed !== false) ||
         live.sim.relics?.ascendance?.active ||
         live.sim.worldMechanics?.sacredVictory?.active
       );

@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "軌道打ち上げ台を建設する。",
+  "war.Build-Starshields": "スターシールドを製造",
+  "war.Assemble-Starship": "スターシップを組み立てる",
+  "war.Move-out": "出撃",
+  "war.Enemy-offensive-in-v0-s": "敵の攻勢まで{v0}秒",
+  "war.Prepare-your-force": "部隊を編成",
   "war.West-bed-needs-a-turbine": "西鋳床にはタービンが必要。",
   "war.West-tow-returning-to-v0": "西の牽引車が{v0}へ帰還中",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "替え玉が見破られた。レール砲を奪うか破壊しろ。",

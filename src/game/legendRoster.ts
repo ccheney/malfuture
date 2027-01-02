@@ -1,6 +1,8 @@
 import type { FactionId } from './types.js';
 import type { CampaignCommandProfileRecord, CampaignProfileStore } from './campaign/profiles.js';
 
+export const LEGEND_RADIUS_TILES = 24;
+
 export type Memento = 'first' | 'second';
 export type LegendRoster = Partial<Record<FactionId, Memento>>;
 export type LegendSeats = Record<number, LegendRoster>;

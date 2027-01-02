@@ -1,7 +1,7 @@
 import { projectToScreen } from '../engine/math.js';
 import { renderX, renderZ } from '../engine/render/motion.js';
 import { LEGENDS } from '../game/legendRoster.js';
-import type { LegendSystem } from '../game/sim/legends.js';
+import { LEGEND_RADIUS, type LegendSystem } from '../game/sim/legends.js';
 
 // Only draw the local command's signals. The audit mark is a saved point,
 // never a pointer to a moving enemy in the fog.
@@ -12,7 +12,8 @@ export function drawLegendSignals(
   view: Float32Array | number[],
   w: number,
   h: number,
-  alpha = 1
+  alpha = 1,
+  selected?: readonly number[]
 ) {
   const l = system.get(team);
   if (!l) return;
@@ -48,8 +49,16 @@ export function drawLegendSignals(
     }
   } else {
     const actor = alpha === 1 ? l : (system.unit(l.id) ?? l);
+    const hero = system.unit(l.id);
+    if (selected?.includes(l.id) && hero && hero.hp > 0 && !hero.empTimer && l.disabledUntil <= now) {
+      ctx.save();
+      ctx.globalAlpha = 0.55;
+      ctx.setLineDash([7, 5]);
+      ring(hero, LEGEND_RADIUS);
+      ctx.restore();
+    }
     if (l.channel) ring(actor, 1.8 + 0.25 * Math.sin(now * 3));
-    if (l.stanceUntil > now) ring(actor, 12);
+    if (l.stanceUntil > now) ring(actor, l.faction === 'ironbloom' ? LEGEND_RADIUS : 12);
     if (l.gateUntil > now && l.barrier > 0) {
       const x = renderX(actor, alpha);
       const z = renderZ(actor, alpha);

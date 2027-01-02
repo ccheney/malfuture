@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { advance, battle, order, construct, force } from '../tools/deadWeightTrial.js';
+import { advance, battle, order, construct, force } from './deadWeightArmiesSupport.js';
 import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { isArmyUnit } from '../src/game/tacticalGauntletSystem.js';
@@ -259,6 +259,8 @@ test('I8 redirects the attack to Venn’s cab if the battery falls before his re
   assert.ok(report.actions.some((a) => a.id === 'magazine' && a.available));
   assert.ok(report.actions.some((a) => a.id === 'free-venn'));
   order(b, 'magazine');
+  assert.ok(b.get('cab') && !b.ended);
+  advance(b, 2.2);
   assert.ok(b.flag('win'));
   assert.equal(b.flag('plan:I8'), 'B');
 });
@@ -283,7 +285,7 @@ test('I9 Venn checks in with the reserve battery only if he survived the cab', (
     const b = battle('I9', 'standard', false, warSeed('ironbloom-09'), flags);
     advance(b, 0.25);
     const guns = b.units.filter((u) => u.team === 0 && u.type === 'siege' && b.cell(u) === 'B1');
-    assert.equal(guns.length, saved ? 4 : 2);
+    assert.equal(guns.length, saved ? 2 : 0);
     assert.equal(!!b.get('breach'), saved !== false);
     assert.deepEqual(radioCalls(b), saved ? [['B1', 'dw-command-I9']] : []);
   }
@@ -441,5 +443,53 @@ test('older impacts, an occupied foundation, corrosion and a fresh shell shield 
     advance(copy, 2.1);
     assert.equal(copy.sim.unitById.get(unit.id)?.overshield, 0);
     assert.ok(copy.sim.buildingById.get(target.id)!.corrosionTimer! < 2.4);
+  }
+});
+
+test('Four Bridges fires from the captured mill, then destroys E5 on impact even across a save', () => {
+  const b = battle('I5', 'standard', false, warSeed('ironbloom-05'));
+  b.seize('mill');
+  const gun = b.get('mill')!;
+  for (const defender of b.enemy(gun, 25)) b.strike(defender);
+  advance(b, 0.1);
+  const command = fieldReport(b.rt)?.actions.find((a) => a.id === 'bombard');
+  assert.equal(command?.cell, 'D3');
+  assert.equal(command?.target, 'E5');
+  assert.ok(command?.available);
+  const target = b.get('landing')!;
+  const hp = target.hp;
+  order(b, 'bombard');
+  assert.ok(b.sim.effects.some((fx) => fx.type === 'muzzle' && Math.hypot(fx.x - gun.x, fx.z - gun.z) < 2));
+  assert.equal(b.sim.executeNetCommand(0, 'campaign_field_order', { order: 'bombard' }), false);
+  advance(b, 1.5);
+  const [shell] = JSON.parse(String(b.flag('visuals')));
+  assert.equal(shell.kind, 'shell');
+  assert.equal(shell.x, gun.x);
+  assert.equal(shell.tz, target.z);
+  assert.ok(Math.abs(shell.progress - 0.5) < 0.001);
+  assert.ok(!b.ended && b.visible(target));
+  assert.equal(target.hp, hp);
+  const save = JSON.parse(JSON.stringify(b.sim.serializeState()));
+  const copy = battle('I5', 'standard', false, warSeed('ironbloom-05'));
+  assert.ok(copy.sim.restoreState(save));
+  const guest = battle('I5', 'standard', true, warSeed('ironbloom-05'));
+  const packet = encodeBinarySnapshot(b.sim.packNetSnapshot(0));
+  assert.ok(packet);
+  const snap = decodeBinarySnapshot(packet);
+  assert.ok(snap && guest.sim.applyNetSnapshot(snap));
+  assert.equal(guest.flag('rounds'), b.flag('rounds'));
+  assert.equal(guest.flag('fireView'), b.flag('fireView'));
+  for (const field of [b, copy]) {
+    advance(field, 1.4);
+    assert.equal(field.get('landing')?.hp, hp);
+    assert.ok(!field.ended);
+    advance(field, 0.2);
+    assert.ok(!field.get('landing'));
+    assert.ok(field.flag('win'));
+    assert.equal(field.flag('rounds'), '');
+    assert.ok(
+      field.sim.effects.some((fx) => fx.type === 'explosion' && Math.hypot(fx.x - target.x, fx.z - target.z) < 1)
+    );
+    assert.ok(field.visible(target));
   }
 });

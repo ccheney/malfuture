@@ -1,5 +1,7 @@
 // Compiled in memory by verify-dead-weight.mjs for its disposable Chrome
 // profile. The shipped app contains no test pilot or victory shortcut.
+import { allowance, playSecond } from './deadWeightMuster.js';
+import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { operationFor, type Plan } from '../src/game/campaign/deadWeight/book.js';
 import { legendAppearance } from '../src/game/campaign/runtime/legendAppearances.js';
 import { SIM_DT } from '../src/game/config.js';
@@ -7,17 +9,27 @@ import type { Field } from '../src/game/sim/operations/types.js';
 import { Battle } from '../src/game/sim/operations/war/battle.js';
 import { routes } from './deadWeightRoutes.js';
 
-function playDeployedMission(sim: Field, id: string, plan: Plan) {
+function playDeployedMission(sim: Field, id: string, plan: Plan, stopAtGun = false) {
   const op = operationFor(id);
   if (!op || sim.campaignRuntime?.scenarioId !== id || sim.teams.length !== op.enemies.length + 1) {
     throw new Error('Deployment mismatch at ' + id);
   }
   const b = new Battle(sim, op, SIM_DT);
   const pilot = routes[op.code + plan];
-  for (let second = Math.max(1, Math.ceil(sim.time)); second <= pilot.timeout && !b.ended && !sim.gameOver; second++) {
+  for (
+    let second = Math.max(1, Math.ceil(sim.time));
+    second <= pilot.timeout + allowance(b) && !b.ended && !sim.gameOver;
+    second++
+  ) {
     const until = Math.round(second / SIM_DT);
     for (let tick = sim.tick; tick < until && !b.ended && !sim.gameOver; tick++) sim.step(SIM_DT);
-    if (!b.ended && !sim.gameOver) pilot.orders(b, second);
+    if (
+      stopAtGun &&
+      sim.campaignRuntime?.getFlag('dw:report') &&
+      fieldReport(b.rt)?.actions.some((a) => a.id === 'bombard' && a.available)
+    )
+      return 'bombard';
+    if (!b.ended && !sim.gameOver) playSecond(b, pilot, second);
   }
   if (!b.flag('win') || b.flag('plan:' + op.code) !== plan) {
     throw new Error(id + ' ' + plan + ' at tick ' + sim.tick + ' · ' + (b.flag('reason') || b.flag('report')));
@@ -93,7 +105,10 @@ function checkFoundryLoadout(sim: Field, choice: string) {
     strikers.length !== (choice === 'A' ? 6 : 4) ||
     walls.length !== (choice === 'B' ? 3 : 0) ||
     !walls.every((wall) => b.cell(wall) === 'B3')
-  ) throw new Error('Hot Metal ' + choice + ' deployed ' + strikers.length + ' Strikers and ' + walls.length + ' walls');
+  )
+    throw new Error(
+      'Hot Metal ' + choice + ' deployed ' + strikers.length + ' Strikers and ' + walls.length + ' walls'
+    );
   return true;
 }
 

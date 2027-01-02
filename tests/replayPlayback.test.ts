@@ -300,6 +300,8 @@ test('Issue #123: the replay summary records the winning alliance and its teams,
   Object.assign(relics[0], { carrierTeam: -1, socketTeam: 2, socketBuildingId: 99 });
   const secured = collectRelicEvents(relics, seen, 30, names);
   assert.match(secured[0].label, /T2 SOCKETED A SINGULARITY CORE/);
+  Object.assign(relics[0], { carrierTeam: 2, socketTeam: -1, socketBuildingId: null, exposed: false });
+  assert.deepEqual(collectRelicEvents(relics, seen, 35, names), [], 'no capture marker at a bound Legend');
   for (const ev of [...picked, ...secured]) rm.recordEvent(ev);
   const data = rm.stopRecording(40, {
     winner: 1,

@@ -1,3 +1,4 @@
+import { allowance, playSecond } from './deadWeightMuster.js';
 import assert from 'node:assert/strict';
 import type { Trial, Orders } from './deadWeightOrders.js';
 export * from './deadWeightOrders.js';
@@ -129,7 +130,7 @@ export function runTrial(code: string, trial: Trial, options: TrialOptions = {})
     );
   let b = create();
   const resume = options.onResume ? withResumes(b, create, options.onResume) : undefined;
-  for (let time = 1; time <= trial.timeout && !b.ended && !b.sim.gameOver; time++) {
+  for (let time = 1; time <= trial.timeout + allowance(b) && !b.ended && !b.sim.gameOver; time++) {
     if (resume) b = resume();
     else advance(b, 1);
     options.observe?.(b, time);
@@ -137,7 +138,7 @@ export function runTrial(code: string, trial: Trial, options: TrialOptions = {})
     for (const { id: order } of fieldReport(b.rt)?.actions ?? []) {
       assert.ok(sanitizeCampaignCommandPayload('campaign_field_order', { order }).ok, code + ' illegal order ' + order);
     }
-    trial.orders(b, time);
+    playSecond(b, trial, time);
   }
   return b;
 }

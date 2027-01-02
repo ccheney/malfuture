@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "攻撃移動 (G)",
   "html.dock.cmd.attackMove": "攻撃移動",
   "html.dock.cmd.patrolTitle": "哨戒ルート設定",
+  "html.dock.cmd.basePatrol": "基地巡回",
   "html.dock.cmd.patrol": "哨戒",
   "html.dock.cmd.stopTitle": "停止 (Z)",
   "html.dock.cmd.stop": "停止",

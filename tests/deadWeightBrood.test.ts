@@ -3,7 +3,7 @@ import { test } from 'vite-plus/test';
 import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { aliveBed, erupt, scorch } from '../src/game/sim/operations/war/brood/colony.js';
-import { advance, battle, order, runTrial, type Orders } from '../tools/deadWeightTrial.js';
+import { advance, battle, order, runTrial, type Orders } from './deadWeightArmiesSupport.js';
 import { chitin } from '../tools/deadWeightBrood.js';
 
 function fight(route: string, observe?: Orders) {

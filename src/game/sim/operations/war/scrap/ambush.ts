@@ -1,3 +1,4 @@
+import { shootSite } from '../ordnance.js';
 import { armed, distance, live, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { armedAt, bind, friendly, lastLocation, nearest, saveLocation, scatter, towAt } from './equipment.js';
 
@@ -101,7 +102,7 @@ export const findersKeepers: OperationScript = {
     }
     if (bridge && !b.flag('detour')) {
       b.mark('bridge');
-      if (b.action('cut-east', 'Drop east bridge', 'D2', armedAt(b, 'D2', 29), 'Guns within 29 m')) b.strike(bridge);
+      shootSite(b, 'cut-east', 'Drop east bridge', 'D2', 'bridge', 29, 'Guns within 29 m');
     }
     if (!b.get('bridge') && !b.flag('detour') && b.once('bridge-down')) {
       b.set('blocked', true);

@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "Build the orbital launchpad.",
+  "war.Build-Starshields": "Build Starshields",
+  "war.Assemble-Starship": "Assemble Starship",
+  "war.Move-out": "Move out",
+  "war.Enemy-offensive-in-v0-s": "Enemy offensive in {v0}s",
+  "war.Prepare-your-force": "Prepare your force",
   "war.West-bed-needs-a-turbine": "West bed needs a turbine.",
   "war.West-tow-returning-to-v0": "West tow returning to {v0}",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "Twin identified. Seize or destroy the rail guns.",

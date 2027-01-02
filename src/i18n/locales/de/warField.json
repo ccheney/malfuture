@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "Baue die Orbitalstartrampe.",
+  "war.Build-Starshields": "Starshields bauen",
+  "war.Assemble-Starship": "Starship zusammenbauen",
+  "war.Move-out": "Ausrücken",
+  "war.Enemy-offensive-in-v0-s": "Feindoffensive in {v0} s",
+  "war.Prepare-your-force": "Truppe vorbereiten",
   "war.West-bed-needs-a-turbine": "Das Westbett braucht eine Turbine.",
   "war.West-tow-returning-to-v0": "Westschlepper kehrt nach {v0} zurück",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "Doppelgänger erkannt. Erobere oder zerstöre die Railgeschütze.",

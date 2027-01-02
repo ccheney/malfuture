@@ -1,3 +1,4 @@
+import { isPatrolUgvType } from '../ugvPatrolAutomation.js';
 import { acceptsFieldOrder } from '../campaign/deadWeight/fieldOrders.js';
 import { packHarvest } from './harvestState.js';
 import { packPropStates } from './propState.js';
@@ -1263,6 +1264,14 @@ export const netCommandsMethods = {
         return this.legends.canAct(team, p) ? null : { code: 'REJECTED' };
       case 'sacrificeCore':
         return coreDelayAllowed(this, team, p) ? null : { code: 'REJECTED' };
+      case 'setBasePatrol':
+        if (typeof p.enabled !== 'boolean' || !Array.isArray(p.unitIds)) return { code: 'REJECTED' };
+        return p.unitIds.some((id) => {
+          const u = typeof id === 'number' && this.unitById.get(id);
+          return u && u.hp > 0 && u.team === team && isPatrolUgvType(u.type);
+        })
+          ? null
+          : { code: 'NOT_YOUR_UNIT' };
       case 'stop':
       case 'setStance':
       case 'pickupRelic':
@@ -1627,6 +1636,12 @@ export const netCommandsMethods = {
         return b.type !== 'wonder' || repairing;
       }
 
+      case 'setBasePatrol':
+        return (
+          typeof p.enabled === 'boolean' &&
+          Array.isArray(p.unitIds) &&
+          this.strategy.ugvPatrol.setEnabled(team, ownUnitIds(p.unitIds), p.enabled)
+        );
       case 'setStance': {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         if (ids.length === 0 || typeof p.stance !== 'string' || !p.stance) return false;

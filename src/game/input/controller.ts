@@ -74,6 +74,9 @@ import {
   isWorkerUnit,
 } from './keybinds.js';
 
+const YAW_STEP = Math.PI / 9;
+const YAW_STEP_SECONDS = 0.2;
+
 export class InputController {
   canvas: HTMLCanvasElement;
   camera: InputCameraLike;
@@ -105,6 +108,7 @@ export class InputController {
   nativeRtsControls: boolean;
   keybinds: KeybindMap;
   private readonly _panCodes = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+  private yawTapRemaining = 0;
   private _codeToAction: Map<string, KeybindActionId>;
   keysDown: Set<string>;
   private _edgeScrollEnabled: boolean;
@@ -3623,6 +3627,8 @@ export class InputController {
           this._edgeSuppressY = rect.top + this.pointerClientY;
         }
         const wasDown = this.keysDown.has(e.code);
+        // A late repeat after a reset or focus loss must not restart rotation.
+        if (!wasDown && e.repeat && (e.code === this.keybinds.yawLeft || e.code === this.keybinds.yawRight)) return;
         if (!wasDown) {
           this._panKeySoloSinceDown.add(e.code);
           this._panKeyRepeated.delete(e.code);
@@ -3716,12 +3722,16 @@ export class InputController {
     const action = this._codeToAction.get(e.code);
     switch (action) {
       case 'yawLeft':
-        this.camera.nudgeYaw?.(-Math.PI / 9);
-        break;
       case 'yawRight':
-        this.camera.nudgeYaw?.(Math.PI / 9);
+        // A tap turns one step. Holding the key uses frame time instead of OS repeat.
+        if (!e.repeat) {
+          this.camera.nudgeYaw?.(action === 'yawLeft' ? -YAW_STEP : YAW_STEP);
+          this.yawTapRemaining = YAW_STEP_SECONDS;
+        }
         break;
       case 'yawReset':
+        this._deletePanCode(this.keybinds.yawLeft);
+        this._deletePanCode(this.keybinds.yawRight);
         this.camera.resetYaw?.();
         break;
       case 'siegeAnchor':
@@ -3983,6 +3993,9 @@ export class InputController {
   private _rebuildKeybindLookup(): void {
     this._clearHeldPanKeys();
     this._panCodes.clear();
+    // Rotation needs the same focus, modifier and lost-keyup handling as panning.
+    this._panCodes.add(this.keybinds.yawLeft);
+    this._panCodes.add(this.keybinds.yawRight);
     for (const dir of ['Left', 'Right', 'Up', 'Down'] as const) {
       this._panCodes.add('Arrow' + dir);
       this._panCodes.add(this.keybinds[`pan${dir}`]);
@@ -4317,6 +4330,13 @@ export class InputController {
           this._deletePanCode(code);
         }
       }
+    }
+
+    const turn = Number(this.keysDown.has(this.keybinds.yawRight)) - Number(this.keysDown.has(this.keybinds.yawLeft));
+    if (turn && dt > 0) {
+      const heldTime = Math.max(0, dt - this.yawTapRemaining);
+      this.yawTapRemaining = Math.max(0, this.yawTapRemaining - dt);
+      if (heldTime) this.camera.nudgeYaw?.((turn * YAW_STEP * heldTime) / YAW_STEP_SECONDS);
     }
 
     let forward = 0;

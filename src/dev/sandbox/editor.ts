@@ -21,7 +21,7 @@ export async function boot() {
   models.props = { ...models.ambient, ...models.debris, ...models.expansion, ...models.wave2, ...models.props };
   const renderer = await ComicRenderer.createAsync(canvas, models as unknown as ModelLibraryLike);
   renderer.ignoreFog = true;
-  const camera = new RTSCamera({ maxHeight: 1600, far: 3000, yawNudgeMaxDeg: 180 });
+  const camera = new RTSCamera({ maxHeight: 1600, far: 3000 });
   const pitch = camera.pitch;
   const run = el<HTMLButtonElement>('run');
   const step = el<HTMLButtonElement>('step');

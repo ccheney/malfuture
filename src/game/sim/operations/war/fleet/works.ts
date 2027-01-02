@@ -1,3 +1,4 @@
+import { impact, inFlight, shootGround, watchFire } from '../ordnance.js';
 import { CRYSTAL_VOLTAIC } from '../../../../crystalSim.js';
 import { armed, distance, live, percent, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { erupt, grow, scorch, takeOre } from '../brood/colony.js';
@@ -64,15 +65,14 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
   b.pin(cell, rich ? 'Volatile shelf' : 'Root intake', 'secondary');
   if (!b.n('draw:' + cell)) return;
   erupt(b, 'roots:' + cell, 1, cell, ['droid', 'droid', 'droid', 'rocket'], 'C1', rich ? 11 : 16);
-  const escorts = b.troops(cell, 24).filter(armed);
   if (rich) {
     const hissing = b.n('draw:' + cell) >= 48;
     const left = b.clock('leak', 19, hissing);
     b.fx('heat', cell, undefined, 17, 1 - left / 19, hissing);
     if (hissing) {
       b.pin(cell, 'Flashover ' + seconds(left), 'primary', left <= 7);
-      const hazard = b.action('rupture', 'Fire on leaks', cell, escorts.length > 0, 'A gun within 24 m');
-      if (hazard || !left) {
+      const hazard = shootGround(b, 'rupture', 'Fire on leaks', cell, 24, 'A gun within 24 m');
+      if (hazard || (!left && !inFlight(b, 'rupture'))) {
         b.blast(cell, 17, 2040);
         scorch(b, cell, 19);
         b.set('vented:' + cell, true);
@@ -91,12 +91,14 @@ function cut(b: Battle, cell: (typeof seams)[number]) {
     const exposed = b.n('draw:' + cell) >= 90;
     b.fx('burrow', cell, undefined, 12, b.n('draw:' + cell) / 90);
     if (
-      b.action(
+      shootGround(
+        b,
         'scorch-roots',
         'Scorch roots',
         cell,
-        exposed && !!escorts.length,
-        exposed ? 'Gun crew needed' : 'Intake still covered'
+        24,
+        exposed ? 'Gun crew needed' : 'Intake still covered',
+        exposed
       )
     ) {
       for (const a of b.enemy(cell, 19)) b.strike(a, 1020);
@@ -138,7 +140,7 @@ export const scorchedEarth: OperationScript = {
     if (
       full &&
       !b.flag('burn') &&
-      b.action('fire-bank', 'Fire sterilizers', 'C1', !b.player.lowPower, 'Restore power')
+      b.action('fire-bank', 'Fire sterilizers', 'C1', !b.player.lowPower, 'Restore power', 'C3')
     ) {
       b.set('burn', true);
       b.save(2);
@@ -151,8 +153,20 @@ export const scorchedEarth: OperationScript = {
     }
     if (b.flag('burn')) {
       const time = b.clock('firing', 11, !b.player.lowPower);
+      if (time <= 3) {
+        const gun = b.get(intact[0])!;
+        for (const cell of seams) {
+          if (b.once('burn:' + cell)) b.scan(cell, 7, 7);
+          b.fx('shell', gun, cell, 9, 1 - time / 3, true);
+        }
+        if (b.once('fireBank')) {
+          watchFire(b, gun, b.at('C3'), 3);
+          b.cue('volley');
+        }
+      }
       if (time <= 0) {
         for (const cell of seams) {
+          impact(b, cell, 14);
           scorch(b, cell, 22);
           b.blast(cell, 22, 1600, 0);
         }

@@ -2,7 +2,8 @@ import { buildingFootprintVisible } from '../../../../fogMemory.js';
 import { armed, distance, live, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { grow, scorch } from '../brood/colony.js';
 import { orderWarGroup, warHeat } from '../../warEnemy/index.js';
-import { armedAt, friendly, recoveredShop, works } from './equipment.js';
+import { shootGround } from '../ordnance.js';
+import { friendly, recoveredShop, works } from './equipment.js';
 import { relocate, trailer } from './workshop.js';
 
 const blockade = ['bank', 'barricade'] as const;
@@ -38,7 +39,7 @@ function signal(b: Battle) {
       b.pin('E3', 'Heat signal', 'secondary');
     }
   }
-  if (!b.flag('cut') && b.action('cut-seam', 'Cut saddle vein', 'C2', armedAt(b, 'C2', 20), 'Guns on saddle')) {
+  if (!b.flag('cut') && shootGround(b, 'cut-seam', 'Cut saddle vein', 'C2', 20, 'Guns on saddle')) {
     b.set('cut', true);
     scorch(b, 'C2', 25);
     b.say('C2', 'We cut the vein at the saddle, but it still runs through the canyon.', 'burn');
@@ -100,7 +101,7 @@ export const stealTheFactory: OperationScript = {
   step(b) {
     // The half-built Brawler is an ordinary, paid job. It increases real heat,
     // can be cancelled, and stalls when the factory folds.
-    if (!b.flag('started') && b.now < 4 && b.sim.queueProduction(0, 'vehicle', 'tank')) {
+    if (!b.flag('started') && b.elapsed < 4 && b.sim.queueProduction(0, 'vehicle', 'tank')) {
       const first = b.player.queues.vehicle[0];
       if (first) first.progress = first.buildTime * 0.5;
       b.set('started', true);

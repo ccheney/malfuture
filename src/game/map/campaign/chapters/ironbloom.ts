@@ -115,6 +115,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // cart leaves wet footprints on both its way to the laundry and down
     // the long return to the sample bath at the canteen.
     'ironbloom-02': {
+      yardLandmark: 'splitPattern',
       surface: 'foundry',
       sites: {
         B3: ['splitPattern', '@spNoticeBoard', '@goldenBroom'],
@@ -178,6 +179,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // Acid Bridgehead. Frozen work racks follow the slag rail. Opposite
     // the suspended piano, two winding houses serve the freight float.
     'ironbloom-03': {
+      yardLandmark: '@magnetCrane',
       surface: 'scrap',
       sites: {
         C3: ['pianoScale', 'carbons', '@traceFoldoutBank'],
@@ -240,6 +242,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // Picket. Matching parcel clocks at the works, West and Bond. Paper stubs
     // leave the freight circuit at the proof shop for the little city.
     'ironbloom-04': {
+      yardLandmark: '@monorailStation',
       surface: 'rail',
       sites: {
         C3: ['littleCity', '@holoMall', '@traceCourierBike'],
@@ -306,6 +309,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // Four bridges by height. The high road carries materials. Checks on
     // the lower, orange span echo the ballot counter at the workers' cafe.
     'ironbloom-05': {
+      yardLandmark: '@worksRollingMill',
       surface: 'foundry',
       sites: {
         D3: ['rollingStand', '@traceTwinRolls', 'halfCast'],
@@ -326,7 +330,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
         E3: ['@worksRollingMill', '@steamVentGrate', '@campaign_door_shutter_closed'],
         A4: ['@tracePickerTractor', '@railInspectionPad'],
         C4: ['@checkpointBarricade', 'picket', '@foldingRoadSigns'],
-        D4: ['@campaign_shift_clock', 'picket', '@campaign_door_shutter_open'],
+        D4: ['@worksChargeBank', 'picket', '@campaign_door_shutter_open'],
         E4: ['@worksSiliconBath', '@traceOpenJunction'],
         A5: ['@roadsideGuardrail', '@chevronPostRow'],
         B5: ['@worksDrydock', '@harborBollards'],
@@ -372,6 +376,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // and a local gauge reach the south of this map. The holes and dots
     // from the two stamps reappear in the silt outside the pump huts.
     'ironbloom-06': {
+      yardLandmark: '@worksDrydock',
       surface: 'harbor',
       sites: {
         C2: ['surveyBlock', 'siltPole', '@traceFieldRadio'],
@@ -437,6 +442,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // The first shift's clock, spoon and bus stop reappear on the west
     // arm. The percussion club and the north picket share a drum trail.
     'ironbloom-07': {
+      yardLandmark: '@worksCoalKiln',
       surface: 'rail',
       sites: {
         A4: ['percussionClub', 'lunchStop', 'snare'],
@@ -503,6 +509,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // The chalk mile ends at two old footprints below Venn's cab.
     // Student plates, fallen cones and parked test cars stay south of it.
     'ironbloom-08': {
+      yardLandmark: '@repairBarn',
       surface: 'scrap',
       sites: {
         E2: ['instructorCab', 'firstSteps', '@campaign_lamp_service_lit'],
@@ -569,6 +576,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
     // Forty-seven. Match both winding houses. Keep the empty well at
     // C3 clear and resume the white scale line on the far lip.
     'ironbloom-09': {
+      yardLandmark: 'hingeHouse',
       surface: 'harbor',
       sites: {
         B2: ['hingeHouse', 'catchPin', '@goldenBroom'],
@@ -579,7 +587,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
         A1: ['raisedHand', '@worksBellowsHall', '@spNoticeBoard'],
         E1: ['@tracePickerTractor', '@spTerracedPlanter'],
         A2: ['@weighbridgeShack', 'carbons', '@campaign_lamp_service_lit'],
-        C2: ['@bearingControlPod', 'firstSteps', '@campaign_shift_clock'],
+        C2: ['@bearingControlPod', 'firstSteps', '@railContactFrame'],
         E2: ['@enamelKilns', '@traceTwinRolls', '@barrelCluster'],
         A3: ['@railContactFrame', '@campaign_door_shutter_open'],
         B3: ['@reclaimPitHoist', 'catchPin', '@cableSpool'],

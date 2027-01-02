@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "Движение с боем (G)",
   "html.dock.cmd.attackMove": "АТК-ХОД",
   "html.dock.cmd.patrolTitle": "Патрулирование маршрута",
+  "html.dock.cmd.basePatrol": "ПАТРУЛЬ БАЗЫ",
   "html.dock.cmd.patrol": "ПАТРУЛЬ",
   "html.dock.cmd.stopTitle": "Стоп (Z)",
   "html.dock.cmd.stop": "СТОП",

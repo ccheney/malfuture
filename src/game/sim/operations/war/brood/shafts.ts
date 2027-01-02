@@ -29,7 +29,7 @@ function retreat(b: Battle, key: string, seam: Cell, turn: Cell): void {
     }
     return;
   }
-  if (tank.hp >= tank.maxHp * 0.57 - 2 && b.now < 28 && !b.troops(tank, 22).length) return;
+  if (tank.hp >= tank.maxHp * 0.57 - 2 && b.elapsed < 28 && !b.troops(tank, 22).length) return;
   if (b.travel(key, [seam, turn, 'C5'], false, 12)) {
     b.set(key + ':home', true);
     b.sim.setUnitStance(tank.id, 'guard');
@@ -81,7 +81,7 @@ export const drill: OperationScript = {
           cutter.empTimer = Math.max(cutter.empTimer, 4);
         }
       }
-      if (b.now >= 12 && b.travel('cutter', ['B3', 'A3', 'B4', 'C5'], false, 13) && b.owns('lift', 1)) {
+      if (b.elapsed >= 12 && b.travel('cutter', ['B3', 'A3', 'B4', 'C5'], false, 13) && b.owns('lift', 1)) {
         b.set('jammed', true);
         b.sim.issueStop(cutter.id);
         cutter.empTimer = 18;

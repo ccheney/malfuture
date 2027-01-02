@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "Atacar en movimiento (G)",
   "html.dock.cmd.attackMove": "ATQ-MOV",
   "html.dock.cmd.patrolTitle": "Ruta de patrulla",
+  "html.dock.cmd.basePatrol": "PATRULLA DE BASE",
   "html.dock.cmd.patrol": "PATRULLA",
   "html.dock.cmd.stopTitle": "Detener (Z)",
   "html.dock.cmd.stop": "ALTO",

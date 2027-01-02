@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "경유지 예약 (이동 / 공격 이동 / 정찰 / 채취)",
   "uiFront.manual.hotkey.5": "보병 또는 차량 5기 일괄 생산 예약",
   "uiFront.manual.hotkey.6": "전술 카메라 이동 (또는 마우스 휠 드래그)",
-  "uiFront.manual.hotkey.7": "줌 고도 / 카메라 회전 ±20° / 각도 초기화",
+  "uiFront.manual.hotkey.7": "줌 고도 / 카메라 회전 360° / 각도 초기화",
   "uiFront.manual.hotkey.8": "부대 호출 (2회 누르면 중심 이동) / 지정 / 추가 / 분리 편성",
   "uiFront.manual.hotkey.9": "모든 전투 유닛 선택 (전체 병력)",
   "uiFront.manual.hotkey.ordersPowers": "공격 이동 / 정지 / {mcv} 접기·전개 / {emp} / {recon} / {catalyst}",

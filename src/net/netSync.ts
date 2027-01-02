@@ -173,6 +173,7 @@ export const SUPPORTED_COMMAND_LIST: readonly SupportedNetCommandName[] = Object
   'setRally',
   'sellBuilding',
   'repairBuilding',
+  'setBasePatrol',
   'setStance',
   'packYard',
   'deployMcv',
@@ -268,6 +269,12 @@ export function sanitizeGuestCommandPayload(
     return sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, raw);
   }
   switch (cmd) {
+    case 'setBasePatrol': {
+      if (typeof raw?.enabled !== 'boolean') return { ok: false, reason: 'REJECTED' };
+      const unitIds = extractSanitizedIntIds(raw.unitIds, 512).filter((id) => id > 0 && Number.isSafeInteger(id));
+      if (!unitIds.length) return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { unitIds, enabled: raw.enabled } };
+    }
     case 'decommissionLeviathan': {
       const { unitId } = raw;
       if (typeof unitId !== 'number' || !Number.isSafeInteger(unitId) || unitId <= 0)

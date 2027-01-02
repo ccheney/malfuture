@@ -685,6 +685,24 @@
   line-height: 1.4;
 }
 
+#cmd-base-patrol::before {
+  content: '□';
+  margin-right: 0.35em;
+}
+
+#cmd-base-patrol[aria-pressed='true']::before {
+  content: '✓';
+}
+
+#cmd-base-patrol[aria-pressed='mixed']::before {
+  content: '−';
+}
+
+#cmd-base-patrol[aria-pressed='true'] {
+  background: var(--voltaic);
+  color: #06121a;
+}
+
 .stance-group {
   display: inline-flex;
   border: 1px solid rgba(132, 190, 228, 0.36);

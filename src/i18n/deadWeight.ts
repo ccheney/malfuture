@@ -1,6 +1,6 @@
 import { t } from './format.js';
 import { reportText } from './warReports.js';
-import { LEGENDS } from '../game/legendRoster.js';
+import { LEGENDS, LEGEND_RADIUS_TILES } from '../game/legendRoster.js';
 import { getLocalizedFactionName } from './catalogFormat.js';
 import { makeMissionId, type CampaignCommandId, type CampaignMissionIndex } from '../game/campaign/types.js';
 import {
@@ -28,6 +28,7 @@ export const warTheater = () => local('vesper', '');
 export const warCast = (id: CampaignCommandId) => local(id + '.cast', '');
 export const warBriefing = (op: WarOperation) => local(op.code + '.brief', '');
 export const warLegendJoin = (id: CampaignCommandId) => t('dw.legendJoin', { name: reportText(LEGENDS[id].name) });
+export const legendAura = (id: CampaignCommandId) => t('dw.' + id + '.aura', { radius: LEGEND_RADIUS_TILES });
 export const warLegendTactic = (op: WarOperation) => local(op.code + '.legend', '');
 export const warLegendAwaken = (id: CampaignCommandId) =>
   t('dw.legendAwaken', { ability: reportText(LEGENDS[id].actions.at(-1)!) });
@@ -104,8 +105,10 @@ export function warResult(
   const report = local(keyForPlan, '');
   const key = materialResults[op.code];
   const held = key ? flags['dw:result:' + op.code + ':' + key] : undefined;
-  if (typeof held !== 'boolean') return report;
-  // Each language can fit the consequence into the sentence where it belongs.
-  // Records without asset information still use the plan alone.
-  return local(keyForPlan + (held ? '.held' : '.lost'), report);
+  const outcome = typeof held === 'boolean' ? local(keyForPlan + (held ? '.held' : '.lost'), report) : report;
+  const count = flags['dw:result:' + op.code + ':returning'];
+  if (op.index === 9 || typeof count !== 'number' || count <= 0) return outcome;
+  const next = operationFor(makeMissionId(op.commandId, (op.index + 1) as CampaignMissionIndex))!;
+  const location = local(next.code + '.location', next.location);
+  return outcome + ' ' + t('dw.returning', { count, location });
 }

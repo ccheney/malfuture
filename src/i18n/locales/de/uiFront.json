@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "Wegpunkte einreihen (Bewegen / Angriffsmarsch / Patrouille / Sammeln)",
   "uiFront.manual.hotkey.5": "5× Droiden oder Fahrzeuge in Warteschleife einreihen",
   "uiFront.manual.hotkey.6": "Taktikkamera schwenken (oder mittlere Maustaste ziehen)",
-  "uiFront.manual.hotkey.7": "Zoomhöhe / Drehung ±20° / Drehung zurücksetzen",
+  "uiFront.manual.hotkey.7": "Zoomhöhe / Drehung 360° / Drehung zurücksetzen",
   "uiFront.manual.hotkey.8": "Kontrollgruppe wählen (2× zentrieren) / zuweisen / ergänzen / übernehmen",
   "uiFront.manual.hotkey.9": "Alle Kampfeinheiten auswählen (Heer)",
   "uiFront.manual.hotkey.ordersPowers": "Angriffsmarsch / Stopp / {mcv} packen od. aufbauen / {emp} / {recon} / {catalyst}",

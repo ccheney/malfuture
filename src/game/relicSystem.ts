@@ -34,6 +34,15 @@ export const RELIC_DROP_SHOCKWAVE_RADIUS = 6.0;
 /** Per-core voice throttle for transit cues (pickup 18 s, drop 20 s), sharing lastAlertTime. */
 export const RELIC_PICKUP_VOICE_COOLDOWN = 18.0;
 export const RELIC_DROP_VOICE_COOLDOWN = 20.0;
+const LEGEND_DROP_COOLDOWN = 3;
+
+interface RelicSpawnOptions {
+  force?: boolean;
+  revealAt?: number;
+  expose?: boolean;
+  cooldown?: number;
+  source?: string;
+}
 
 export interface RelicEntry {
   id: number;
@@ -425,14 +434,20 @@ export class RelicSystem {
     emitWorldAudio(this.sim, kind, data, true);
   }
 
-  spawnRelicAt(
-    wx: number,
-    wz: number,
-    opts: { force?: boolean; revealAt?: number; expose?: boolean; cooldown?: number; source?: string } = {}
-  ): RelicEntry | null {
+  spawnRelicAt(wx: number, wz: number, opts: RelicSpawnOptions = {}): RelicEntry | null {
     const sim = this.sim;
     if (this.storyCore() && (opts.source !== 'pentad' || this.relics.length)) return null;
     if (sim?.mutators?.relics === false && !opts.force) return null;
+    const relic = this.createRelic(wx, wz, opts);
+    if (relic.exposed && sim?._simInitialized) {
+      this._emitAudio('relic_alert', { x: relic.x, z: relic.z, relicId: relic.id });
+      sim.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DETECTED', 'relic_detected');
+    }
+    return relic;
+  }
+
+  private createRelic(wx: number, wz: number, opts: RelicSpawnOptions): RelicEntry {
+    const sim = this.sim;
     const safe = findSafeDropSpot(sim, wx, wz, 8);
     const revealAt =
       typeof opts.revealAt === 'number' && Number.isFinite(opts.revealAt) ? opts.revealAt : RELIC_REVEAL_TIME;
@@ -461,10 +476,6 @@ export class RelicSystem {
     if (this.ascendance.active) this._resetAscendance(true, previousCount, this.relics.length);
     if (this.relics.length >= 3) this.replenishAt = 0;
     this._netVer++;
-    if (relic.exposed && sim?._simInitialized) {
-      this._emitAudio('relic_alert', { x: relic.x, z: relic.z, relicId: relic.id });
-      sim.pushAlertPing?.('relic', relic.x, relic.z, 'SINGULARITY CORE DETECTED', 'relic_detected');
-    }
     return relic;
   }
 
@@ -575,6 +586,18 @@ export class RelicSystem {
     return bestRelic;
   }
 
+  dropLegendCore(unit: UnitState): void {
+    if (this.sim.legends?.bound(unit.id) || unit.hasRelicId) {
+      this.dropFromCarrier(unit, 'killed');
+      return;
+    }
+    // Campaigns suppress map spawns. A fallen Legend's Core is separate
+    // from Pentad's original, whose ID alone determines mission custody.
+    if (!this.sim.campaignRuntime && this.sim.mutators?.relics === false) return;
+    const relic = this.createRelic(unit.x, unit.z, { source: 'legend', cooldown: LEGEND_DROP_COOLDOWN });
+    this.announceDrop(relic, unit.team, 'killed');
+  }
+
   dropFromCarrier(
     unitOrId: number | UnitState | { id: number; x?: number; z?: number; team?: number },
     reason = 'dropped'
@@ -600,16 +623,16 @@ export class RelicSystem {
       this._clearCarrierModifiers(unitObj);
     }
 
-    relic.carrierId = null;
-    relic.carrierTeam = -1;
-    relic.x = dropPos.x;
-    relic.y = getGroundY(this.sim, dropPos.x, dropPos.z);
-    relic.z = dropPos.z;
-    relic.cooldown = bound ? 3 : reason === 'manual' ? 2.5 : 0.75;
+    this._placeRelicOnGround(relic, dropPos, bound ? LEGEND_DROP_COOLDOWN : reason === 'manual' ? 2.5 : 0.75);
     relic.exposed = true;
     this._netVer++;
 
     if (!installed && !bound) this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
+    this.announceDrop(relic, prevTeam, reason);
+    return relic;
+  }
+
+  private announceDrop(relic: RelicEntry, prevTeam: number, reason: string): void {
     this._emitPopup(popupText('popup.coreDropped'), relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
     {
@@ -628,7 +651,6 @@ export class RelicSystem {
         voiceForTeam: prevTeam >= 0 ? prevTeam : undefined,
       });
     }
-    return relic;
   }
 
   _triggerDropShockwave(wx: number, wy: number, wz: number, carrierTeam: number, carrierId: number): void {

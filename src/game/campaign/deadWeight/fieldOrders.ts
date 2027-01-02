@@ -8,6 +8,7 @@ export interface FieldAction {
   readonly id: string;
   readonly label: string;
   readonly cell?: Cell;
+  readonly target?: Cell;
   readonly available: boolean;
   readonly reason?: string;
 }
@@ -20,6 +21,9 @@ export interface FieldPin {
   readonly urgent?: boolean;
 }
 export interface FieldReport {
+  readonly goal?:
+    | { faction: string; building: string }
+    | { faction: string; unit: string; trained: number; total: number };
   readonly task: string;
   readonly metric: string;
   readonly threat: string;

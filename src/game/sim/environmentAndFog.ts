@@ -180,8 +180,12 @@ function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fa
     for (let i = 0; i < sim.relics.relics.length; i++) {
       const r = sim.relics.relics[i];
       if (r && (r.exposed || r.carrierId != null)) {
-        // The installed Core still has its public beacon. It does not scout for opponents.
-        if (r.carrierId != null && sim.unitById.get(r.carrierId)?.type === 'leviathan') continue;
+        // Bound Cores are silent. A Leviathan has a public beacon but grants no sight either.
+        if (
+          r.carrierId != null &&
+          (sim.legends?.bound(r.carrierId) || sim.unitById.get(r.carrierId)?.type === 'leviathan')
+        )
+          continue;
         fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
       }
     }
@@ -1050,6 +1054,9 @@ export const environmentAndFogMethods = {
     u.windRoll = clamp(Math.sin(this.time * 4.5 + u.id) * excess * 0.045, -0.35, 0.35);
 
     // Extreme windstorm / blizzard gusts can slam aircraft into tall megacity towers or base buildings
+    // The command barge cruises above the towers on its scripted approach.
+    // Gusts can push it off course, but only combat can end the sortie.
+    if (u.type === 'dropship' && this.campaignRuntime?.getFlag('dw:site:barge') === u.id) return;
     if (w.windSpeed >= 10.5) {
       const matchedBuildings = this._acquireAoeBuildingsBuf();
       let crashedBuilding: SimBuildingState | null = null;

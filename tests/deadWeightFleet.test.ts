@@ -3,6 +3,8 @@ import { test } from 'vite-plus/test';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
 import { Battle, type Cell } from '../src/game/sim/operations/war/battle.js';
 import { fleet } from '../src/game/sim/operations/war/fleet/index.js';
+import { battle as deployField } from '../tools/deadWeightTrial.js';
+import { playSecond } from '../tools/deadWeightMuster.js';
 import { advance, battle, order } from './deadWeightArmiesSupport.js';
 
 // Resolve long mission-specific timers in isolation. Formation, construction,
@@ -119,6 +121,8 @@ for (const [cell, action, expected] of [
     assert.ok(available(b, action));
     if (cell === 'E3') Object.assign(rig, b.at('C2'));
     order(b, action);
+    assert.ok(!available(b, action) && !available(b, 'fire-bank'));
+    advance(b, 1.1);
     assert.ok(b.n('charge') >= 144);
     assert.ok(rig.hp > 0, 'departing rig survives');
     wipe(b, 'middleTank');
@@ -176,7 +180,13 @@ test('A5. One shot per live platform. The sealed loop instead shields the assaul
     assert.ok(b.building('platform')!.empTimer > 0);
     assert.ok(available(b, 'salvo'));
     order(b, 'salvo');
-    tick(b, 4);
+    assert.ok(b.get('west'));
+    if (route === 'single') {
+      wipe(b, 'west');
+      car.empTimer = 5;
+    }
+    advance(b, 3.5);
+    assert.ok(b.get('gate'), 'the round stays on its original target');
     assert.equal(b.n('shots'), 0);
     assert.ok(!b.get('west'));
     Object.assign(car, b.at('D2'));
@@ -199,12 +209,27 @@ test('A5. One shot per live platform. The sealed loop instead shields the assaul
 
 for (const divert of [true, false]) {
   test('A6. Native Starshield flight and ' + (divert ? 'a diverted return' : 'a shielded catch'), () => {
-    const b = deploy('A6');
+    const b = deployField('A6');
+    assert.ok(!b.building('port') && !available(b, 'orbital-launch'));
+    const stages = new Set();
+    for (let t = 1; t < 180; t++) {
+      advance(b, 1);
+      const stage = b.building('port')?.rocketStage;
+      if (stage) stages.add(stage);
+      if (
+        available(b, 'orbital-launch') &&
+        (divert || b.buildings.some((v) => v.team === 0 && v.type === 'aegis_dome' && v.buildProgress >= 1))
+      )
+        break;
+      playSecond(b, { timeout: 0, orders() {} }, t);
+    }
+    assert.ok(stages.has('building_rocket') && stages.has('building_sat') && stages.has('ready_to_launch'));
     const pad = b.building('port')!;
-    if (!divert) b.post('cover', 'C4', 'Aegis', 0, 'aegis_dome');
+    assert.ok(b.flag('staging'));
     order(b, 'orbital-launch');
     advance(b, 0.2);
     assert.equal(pad.rocketStage, 'launching');
+    assert.ok(!b.flag('staging'));
     assert.ok(available(b, 'divert'));
     if (divert) order(b, 'divert');
     advance(b, 13.6);
@@ -218,6 +243,8 @@ for (const divert of [true, false]) {
     } else {
       assert.ok(available(b, 'counterfire'));
       order(b, 'counterfire');
+      assert.ok(b.get('ridge'));
+      advance(b, 2.1);
       assert.ok(!b.get('ridge'));
     }
     wipe(b, 'valley');
@@ -259,7 +286,12 @@ test('A7. Spire sections spend resources. Power loss pauses the charge. A first-
     tower.poweredOff = false;
     tick(b, 10);
     if (direct) {
+      // Let the dial's survey of B2 reach the fog map before targeting the convoy.
+      advance(b, 0.4);
+      assert.ok(b.visible(b.get('column')!));
       order(b, 'cut-supply');
+      assert.ok(b.get('column'));
+      advance(b, 1.45);
       assert.ok(!b.get('column'));
     } else {
       order(b, 'light-mast');

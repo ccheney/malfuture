@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "建造轨道发射台。",
+  "war.Build-Starshields": "制造星盾卫星",
+  "war.Assemble-Starship": "组装星舰",
+  "war.Move-out": "出击",
+  "war.Enemy-offensive-in-v0-s": "敌军将在 {v0} 秒后进攻",
+  "war.Prepare-your-force": "集结部队",
   "war.West-bed-needs-a-turbine": "西铸台需要一台涡轮机。",
   "war.West-tow-returning-to-v0": "西侧拖车正返回{v0}",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "替身车已被识破。夺取或摧毁轨道炮。",

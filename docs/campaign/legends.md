@@ -2,7 +2,19 @@
 
 ## Learning to command a Legend
 
-Each faction’s Legend joins your force in [the fourth mission of Dead Weight](dead-weight/README.md#when-the-legends-join) and deploys with you for the rest of that campaign. Press **0** or click the portrait to select the Legend and center the camera. Choose an ability on the command card. If it needs a target, click a location or visible opponent. Escape cancels targeting.
+Each faction’s Legend joins your force in [the fourth mission of Dead Weight](dead-weight/README.md#when-the-legends-join) and deploys with you for the rest of that campaign. Press **0** or click the portrait to select the Legend and center the camera. The dashed circle shows the reach of their passive bonus. You can also choose an ability on the command card. If it needs a target, click a location or visible opponent. Escape cancels targeting.
+
+Legends carry a light sidearm and follow group attack orders against ground and air targets. Their passive bonuses travel with them and affect your other units within 24 tiles. EMP and disruption interrupt these bonuses.
+
+| Legend | Base HP | Passive bonus |
+| --- | ---: | --- |
+| Forty-Seven | 2,200 | Your troops take 15% less damage from enemies. |
+| Pell | 1,850 | Weapons recharge 10% faster. |
+| Tik | 1,850 | Units recover 5 HP each second. |
+| June | 1,850 | Units recover 6 shield points each second. |
+| Aunt Coil | 2,050 | Units move 10% faster. |
+
+When an incoming hit threatens a unit at or below 75% health, Forty-Seven automatically activates **Hold the Line** if ready. Protection rises to 30% for 12 seconds. At or below half health, an incoming shot can also trigger **The Great Gate** if unlocked and ready. Forty-Seven can move at full speed through both effects. Calling either defense early uses the same cooldown.
 
 The briefing suggests a tactic for each battle. Here’s how those early moves pay off later.
 
@@ -14,7 +26,7 @@ The briefing suggests a tactic for each battle. Here’s how those early moves p
 | June | Take a photograph before your tanks lose their shields. | Time a gunship run so the pilots return to the frame just as the shields reset. |
 | Aunt Coil | Bring both Tow-Rigs close enough to repair with one part. | Follow the armor into battle, then protect Coil as she rebuilds a tank from its wreck. |
 
-In the campaign, the signature ability is available from the moment the Legend arrives. You keep the Singularity Core for the mission. Checkpoints preserve the Legend’s condition, active orders and cooldowns. In a district without a Yard, keep a Sapper alive for field recovery.
+In the campaign, the signature ability is available from the moment the Legend arrives. Every fallen Legend leaves a Singularity Core that either side can recover after three seconds. At Pentad, only the original Core marked on the map counts toward your mission. Checkpoints preserve the Legend’s condition, active orders, cooldowns and dropped Cores. In a district without a Yard, keep a Sapper alive for field recovery.
 
 ## Earning a Legend for Skirmish
 
@@ -24,7 +36,7 @@ Start a standard Skirmish as that faction. The Legend deploys at the Yard alongs
 
 | Legend | Field role | Awakened ability |
 | --- | --- | --- |
-| Forty-Seven | Brace for 12 seconds to reduce incoming damage. Stay near a failing structure to save it from one lethal hit per minute. | Aim the Great Gate toward incoming fire. It absorbs up to 600 damage over 15 seconds while Forty-Seven advances at half speed. |
+| Forty-Seven | Brace for 12 seconds to reduce incoming damage. Stay near a failing structure to save it from one lethal hit per minute. | Aim the Great Gate toward incoming fire. It absorbs up to 600 damage over 15 seconds while Forty-Seven advances. |
 | Pell | Stand still to extend vision. Leave a mirror to watch a route. Send up to six fragile vehicle echoes ahead. | Return to Sender recalls up to five nearby ground units to the mirror after three seconds. Destroying the mirror interrupts the recall. |
 | Tik | Moving allies leave healing trails. A listening shell senses movement. Sever the Chorus disrupts enemy support. | Living District grows a destructible heart for 40 seconds. Nearby losses feed a burst of healing. |
 | June | Divert power in a shortage, redistribute shields, or record a sighting of a visible opponent. | The 05:17 Photograph restores missing shields after six seconds for surviving units still inside the frame. |
@@ -34,7 +46,9 @@ Start a standard Skirmish as that faction. The Legend deploys at the Yard alongs
 
 In Skirmish, you start with the ordinary abilities. To unlock the signature ability, bring your Legend close to a completed, powered Yard or Resonance Lab with a socketed Singularity Core. Confirm **Awaken**. Movement, damage, disruption, or losing access to the socket interrupts the 20-second process. Until it completes the Core stays in the vault.
 
-The bound Core leaves the vault count and stops contributing to Ascendance. The Legend gains 20% maximum health and its signature ability. If the Legend falls, the same Core lands near the fall site and becomes available to either side after three seconds. Recovery always returns the Legend in ordinary form.
+The bound Core leaves the vault count and stops contributing to Ascendance. The Legend gains 20% maximum health and its signature ability. The Core gives off no beacon while bound. Enemies need normal vision to see the Legend.
+
+With Cores enabled, every Legend drops one Core when killed. An awakened Legend drops the same Core it bound. An ordinary Legend leaves a new one. The dropped Core lights up on the map and either side can claim it after three seconds. Recovery always returns the Legend in ordinary form.
 
 Bring a friendly Sapper close to the recovery marker for eight seconds or rebuild at the Yard after 90 seconds for 450 VTX. Cooldowns survive recovery.
 

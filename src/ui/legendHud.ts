@@ -1,8 +1,10 @@
+import { legendAura } from '../i18n/deadWeight.js';
 import { reportText } from '../i18n/warReports.js';
 import { LEGENDS, type LegendRoster, type Memento } from '../game/legendRoster.js';
 import type { Legend } from '../game/sim/legends.js';
 import type { Simulation } from '../game/simulation.js';
 import type { FactionId } from '../game/types.js';
+import { isEnemyUnitConcealedToViewer } from '../game/visibilityHelpers.js';
 import type { AudioEngine } from '../engine/audio.js';
 import { LegendAudio } from '../engine/legendAudio.js';
 
@@ -46,7 +48,7 @@ export function legendBadge(target: HTMLElement, key: unknown, roster?: LegendRo
   copy.appendChild(name);
   copy.appendChild(sub);
   badge.appendChild(copy);
-  badge.title = reportText(def.trait);
+  badge.title = legendAura(id) + ' · ' + reportText(def.trait);
   target.appendChild(badge);
 }
 type Point = { x: number; z: number };
@@ -166,12 +168,21 @@ export class LegendHud {
     }
     this.simulation = sim;
     if (sim && enabled && team >= 0) {
-      // Announce the strategic change, never an enemy position.
+      // Only announce a change witnessed by this command.
       for (const other of sim.legends.roster)
         if (sim.isEnemyTeam(team, other.team)) {
           const previous = this.rivalCores.get(other.team);
-          if (previous !== undefined && previous !== other.core)
-            this.controls.toast(reportText(LEGENDS[other.faction].name + (other.core ? ' awakened' : ' lost a Core')));
+          if (previous !== undefined && previous !== other.core) {
+            const unit = sim.legends.unit(other.id);
+            const at = unit ?? other;
+            if (
+              sim.getTeamFog(team).isWorldVisible?.(at.x, at.z) &&
+              (!unit || !isEnemyUnitConcealedToViewer(unit, sim, team))
+            )
+              this.controls.toast(
+                reportText(LEGENDS[other.faction].name + (other.core ? ' awakened' : ' lost a Core'))
+              );
+          }
           this.rivalCores.set(other.team, other.core);
         }
     }
@@ -227,7 +238,10 @@ export class LegendHud {
     const allowed = selected
       ? def.actions.map((_, i) =>
           sim.legends.needsPoint(l, i)
-            ? !l.channel && l.disabledUntil <= now && l.stanceUntil <= now && !u?.empTimer
+            ? !l.channel &&
+              l.disabledUntil <= now &&
+              (l.faction === 'ironbloom' || l.stanceUntil <= now) &&
+              !u?.empTimer
             : sim.legends.canAct(team, { action: i })
         )
       : [];
@@ -306,6 +320,9 @@ export class LegendHud {
       action(-2, 'Cancel');
       return;
     }
+    const passive = document.createElement('p');
+    passive.textContent = legendAura(l.faction);
+    this.root.append(passive);
     const detail = [guest ? '' : memory, l.faction === 'rustborn' ? l.parts + '/6 parts' : ''].filter(Boolean);
     if (detail.length) text(detail.join(' · '));
     def.actions.forEach((name, i) => {

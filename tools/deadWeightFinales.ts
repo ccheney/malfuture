@@ -101,6 +101,7 @@ function pilot(plan: Plan): Trial {
     orders(b, t) {
       const report = fieldReport(b.rt);
       if (!report) return;
+      if (b.op.code === 'C9' && plan === 'A' && act(b, 'blind-west')) return;
       if (act(b, 'confirm') || act(b, 'arm-' + plan.toLowerCase())) return;
       if (b.player.lowPower) {
         const home = b.get('yard') ?? b.buildings.find((x) => x.team === 0 && x.hp > 0);
@@ -138,6 +139,7 @@ function pilot(plan: Plan): Trial {
       if (b.op.code === 'R9') {
         const load = b.unit('cradle'),
           rigs = team.filter((u) => u.type === 'towrig' || u.type === 'leviathan');
+        if (plan === 'A' && act(b, 'rebuild-rig')) return;
         if (load) {
           if (!b.flag('haul') && act(b, 'hitch')) return;
           march(b, b.flag('haul') ? 'C1' : load, [], false, rigs);

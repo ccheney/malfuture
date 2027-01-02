@@ -60,6 +60,9 @@ export class Battle {
   get now() {
     return this.sim.time;
   }
+  get elapsed() {
+    return this.flag('staging') ? 0 : this.now - this.n('attackStart');
+  }
   get hard() {
     return this.rt.difficulty === 'hard';
   }
@@ -361,12 +364,12 @@ export class Battle {
   targets(...keys: string[]) {
     for (const k of keys) if (!this.disabled(k)) this.mark(k);
   }
-  action(id: string, label: string, cell: Cell | undefined, available = true, reason?: string) {
-    this.actions.push({ id, label, cell, available, reason: available ? undefined : reason });
+  action(id: string, label: string, cell: Cell | undefined, available = true, reason?: string, target?: Cell) {
+    this.actions.push({ id, label, cell, target, available, reason: available ? undefined : reason });
     return available && this.flag('issued') === id;
   }
-  show(task: string, metric: string, threat = '', opportunity = '') {
-    this.report = { task, metric, threat, opportunity, actions: this.actions, pins: this.pins };
+  show(task: string, metric: string, threat = '', opportunity = '', goal?: FieldReport['goal']) {
+    this.report = { goal, task, metric, threat, opportunity, actions: this.actions, pins: this.pins };
   }
   save(index: number, viable = true) {
     if (viable && index > this.n('saved', -1)) this.checkpoint = Math.max(index, this.checkpoint);

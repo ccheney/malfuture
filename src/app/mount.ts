@@ -40,6 +40,7 @@ import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { type generateMap, MAPGEN_VERSION, resolveMapSeed } from '../game/mapGen.js';
 import { matchMap, OPENING_MAP } from '../game/matchMap.js';
 import { getSceneKitLore } from '../game/mapObjects.js';
+import { isPatrolUgvType } from '../game/ugvPatrolAutomation.js';
 import { acceptsStance } from '../ui/supportHud.js';
 import { Simulation, validateSavedMatchPayload, type SimUnitState } from '../game/simulation.js';
 import { clearPendingPlacementGhost } from '../engine/render/placementOverlay.js';
@@ -4791,6 +4792,18 @@ async function mountGame(app: GameApp) {
         }
         audio.playClick();
       }
+    },
+    onCommandBasePatrol: (enabled: boolean) => {
+      const sim = live.sim;
+      if (!sim) return;
+      const team = getLocalTeam();
+      const unitIds = sim.units
+        .filter((u) => u.team === team && u.hp > 0 && isPatrolUgvType(u.type) && uiState.selectedIds.includes(u.id))
+        .map((u) => u.id);
+      if (!unitIds.length) return;
+      const order = { unitIds, enabled };
+      if (!dispatchCommand('setBasePatrol', order)) sim.executeNetCommand(team, 'setBasePatrol', order);
+      audio.playClick();
     },
     onCommandStance: (stance: string) => {
       if (!live.sim) return;

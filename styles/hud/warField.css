@@ -109,7 +109,8 @@
   font-size: 12px;
   padding: 4px 7px;
 }
-.dwf-rail.is-folded > :not(.dwf-top):not(.dwf-metric) {
+.dwf-rail.is-folded > :not(.dwf-top):not(.dwf-metric):not(.has-shot),
+.dwf-rail.is-folded .has-shot > :not(.is-shot:enabled) {
   display: none;
 }
 .dwf-task {
@@ -153,6 +154,18 @@
   background: #12333c;
   color: #9dfaff;
   border-color: #58b6bd;
+}
+.dwf-actions .dwf-btn.is-shot:enabled {
+  order: -1;
+  flex-basis: 100%;
+  background: #74f1fa;
+  border-color: #cefbff;
+  color: #06121a;
+  box-shadow: 0 0 12px #43dce740;
+  font-weight: 750;
+}
+.dwf-actions .dwf-btn.is-shot:enabled:hover {
+  background: #b1faff;
 }
 .dwf-pins .dwf-btn {
   font-size: 12px;

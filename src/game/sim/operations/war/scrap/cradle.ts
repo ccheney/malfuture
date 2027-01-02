@@ -1,3 +1,4 @@
+import { launch } from '../ordnance.js';
 import { armed, distance, seconds, type Battle, type OperationScript } from '../battle.js';
 import { friendly, lastLocation, saveLocation, towAt, works } from './equipment.js';
 
@@ -88,7 +89,7 @@ export const shootTheCatch: OperationScript = {
         b.action('split', 'Draw the shield west', 'C1', !!west, 'One Thunderhead at C1, another 40 m west') &&
         west
       ) {
-        b.fx('rail', west, center, 5, 1, true);
+        launch(b, 'split', west, center, 1.3, undefined, true);
         port.shieldHp = 0;
         // Later collateral damage on the shoulder cannot rewrite a split
         // attack after the battery has already turned the shield.
@@ -107,17 +108,20 @@ export const shootTheCatch: OperationScript = {
           'High-square barrage',
           'C1',
           !!deck && !waits,
-          waits ? 'Reload ' + seconds(waits) : 'Thunderhead at C1'
+          waits ? 'Reload ' + seconds(waits) : 'Thunderhead at C1',
+          'C4'
         ) &&
         deck
       ) {
-        b.fx('rail', deck, center, 9, 1, true);
+        launch(b, 'salvo', deck, center, 2.3, {
+          site: 'port',
+          damage: covered ? 550 : 1920,
+          message: covered ? 'Shield swallowed it.' : 'Direct hit on the port.',
+        });
         b.reset('salvo', 6);
         b.set('trace', true);
         saveLocation(b, 'trace', deck);
         b.scan(center, 6);
-        b.strike(port, covered ? 550 : 1920);
-        b.say('C4', covered ? 'Shield swallowed it.' : 'Direct hit on the port.', 'rail');
       }
       b.pin('C1', 'High square', 'secondary');
       b.targets('port', 'dome');

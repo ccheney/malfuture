@@ -45,7 +45,8 @@ for (const faction of CAMPAIGN_COMMAND_ORDER) {
       assert.equal(hero.faction, faction);
       const actor = sim.legends.unit(hero.id)!;
       assert.equal(actor.popCost, 0);
-      assert.equal(actor.weapon, null);
+      assert.equal(actor.weapon?.damage, 12);
+      assert.ok(actor.maxHp >= 1850);
       assert.equal(hero.core, 0);
       assert.equal(
         sim.campaignRuntime!.getFlag('campaign:named_unit:' + actor.id),

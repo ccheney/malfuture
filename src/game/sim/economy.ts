@@ -1669,3 +1669,15 @@ export const economyMethods = {
     return b.repairing;
   },
 };
+
+export function reinforceFacility(sim: Simulation, b: SimBuildingState, hpBonus: number) {
+  const prevMax = b.maxHp;
+  const def = resolveBuildingDef(b.type, sim.teams[b.team]?.faction) || BUILDINGS[b.type];
+  const fac = sim.getFaction(b.team);
+  const facHpMult = fac.buildingHpMult ?? fac.hpMult ?? 1.0;
+  const baseMax = b._baseMaxHp || Math.round((def?.hp || prevMax) * facHpMult);
+  b._baseMaxHp = baseMax;
+  const nextMax = Math.round(baseMax * (1 + hpBonus));
+  b.maxHp = Math.max(prevMax, nextMax);
+  if (b.maxHp > prevMax) b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
+}

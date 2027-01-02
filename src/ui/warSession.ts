@@ -73,6 +73,8 @@ export function createWarSession(host: WarHost): WarSession {
     | undefined;
   let volumes = host.getAudioSettings?.() ?? {};
   let subtitles = host.isSoundCaptionsEnabled?.() ?? false;
+  let fireView = '',
+    landed = false;
   let lastReport = '',
     lastCue = '',
     subtitle = '',
@@ -102,6 +104,7 @@ export function createWarSession(host: WarHost): WarSession {
     );
   }
   function resetDisplay() {
+    fireView = '';
     lastReport = lastCue = subtitle = call = lastLog = '';
     heardThrough = -1;
     until = airEnd = 0;
@@ -283,6 +286,13 @@ export function createWarSession(host: WarHost): WarSession {
         // The Nexus pin returns to the colony. Never pan away during play.
         const lip = map.campaign.cells.C2.worldCenter;
         host.frameDeployment(lip.x, lip.z, 82);
+      } else if (
+        host.frameDeployment &&
+        req.mode !== 'resume_checkpoint' &&
+        operation.index > 2 &&
+        (operation.mode === 'Build' || operation.mode === 'Mobile')
+      ) {
+        host.frameDeployment(start.x, start.z, 68);
       } else host.focusLocation?.(start.x, start.z);
       const prior = OPERATIONS.find((o) => o.commandId === operation.commandId && o.index === operation.index - 1);
       const lastPlan = prior && flags['dw:plan:' + prior.code];
@@ -383,6 +393,20 @@ export function createWarSession(host: WarHost): WarSession {
       return;
     }
     if (!field || !op) return;
+    // Two brief camera cuts, never a continuous lock. The player can pan
+    // immediately. Only explicit orders can supply these surveyed coordinates.
+    const shot = rt.getFlag('dw:fireView');
+    if (typeof shot === 'string' && shot && (shot !== fireView || !landed) && !sim.gameOver) {
+      const { x, z, tx, tz, start, duration } = JSON.parse(shot);
+      const elapsed = t - start;
+      const first = shot !== fireView;
+      fireView = shot;
+      landed = elapsed >= duration * 0.54 || !!host.isReducedMotion?.();
+      if (elapsed <= duration && [x, z, tx, tz].every(Number.isFinite)) {
+        if (landed) host.frameDeployment?.(tx, tz, 56);
+        else if (first) host.frameDeployment?.(x, z, 54);
+      }
+    }
     if (op.code === 'R4' || op.code === 'R5' || op.code === 'R8') host.syncWorkshopSelection?.();
     if (op.code === 'R5') field.inspect(host.selectionHeat?.() ?? null);
     // The log preserves simultaneous calls and bearings, independently of

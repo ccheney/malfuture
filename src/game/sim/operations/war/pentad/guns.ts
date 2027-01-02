@@ -49,8 +49,8 @@ export const returnFire = finalBattle({
         b.fail('The flagship fired through the open vault and destroyed Triad.');
       }
     }
-    conduitAttack(b, 'left', b.now > 23, 'B2', ['droid', 'droid', 'tank', 'tank'], 'B1', 14);
-    conduitAttack(b, 'right', b.now > 66, 'D2', ['rocket', 'tank', 'droid', 'droid'], 'C1', 15);
+    conduitAttack(b, 'left', b.elapsed > 23, 'B2', ['droid', 'droid', 'tank', 'tank'], 'B1', 14);
+    conduitAttack(b, 'right', b.elapsed > 66, 'D2', ['rocket', 'tank', 'droid', 'droid'], 'C1', 15);
     for (const [key, cell] of [
       ['west', 'B2'],
       ['east', 'D2'],
@@ -76,6 +76,7 @@ export const returnFire = finalBattle({
       },
       B: {
         label: 'Drop the arsenal',
+        impact: 'A4',
         cell: 'D4',
         condition: hinges === 2,
         reason: 'Cut both hinges',
@@ -123,7 +124,7 @@ export const deadAir = finalBattle({
     const holder = seizeControl(b, 'receiver', 'C1', 'Index receiver');
     const west = seizeControl(b, 'west', 'B3', 'West fire control'),
       east = seizeControl(b, 'east', 'D3', 'East fire control');
-    if (b.unit('auditor') && b.now > 25) {
+    if (b.unit('auditor') && b.elapsed > 25) {
       const target = b.get('east')?.team === 0 ? b.get('east') : b.get('receiver');
       if (target && target.team !== 2 && b.every('audit', 5, 0)) {
         const unit = b.unit('auditor')!;
@@ -166,6 +167,7 @@ export const deadAir = finalBattle({
     return {
       A: {
         label: 'Crush Ironbloom',
+        impact: 'E1',
         cell: 'C1',
         condition: stable,
         reason: 'Seize or refit receiver',

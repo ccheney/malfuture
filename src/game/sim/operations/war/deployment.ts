@@ -1,10 +1,15 @@
+import { constructionGrant } from './mobilization.js';
+import { refitCompany, refitWorks, returningCompany } from './company.js';
 import { departure } from '../../../campaign/deadWeight/scenario.js';
 import type { WarOperation } from '../../../campaign/deadWeight/book.js';
 import type { Battle, Cell } from './battle.js';
 import { repeat } from './battle.js';
 import { spawnSiteBuilding } from './sites.js';
+import { buildCamp, formColumn } from './fieldCamps.js';
 
 export function openingFunds(op: WarOperation) {
+  const grant = constructionGrant(op);
+  if (grant) return grant.credits;
   if (op.mode === 'Detachment') return 0;
   if (op.index === 2) return 3990;
   if (op.mode === 'Turnaround') return 2850;
@@ -14,14 +19,14 @@ export function openingFunds(op: WarOperation) {
 const roster: Record<string, string[]> = {
   I1: ['tank', 'tank', ...repeat(4, 'droid'), 'scout'],
   I2: repeat(4, 'droid'),
-  I3: ['tank', 'tank', 'scout', 'scout', 'rocket', 'rocket', 'engineer', ...repeat(4, 'droid')],
+  I3: ['tank', 'scout', 'rocket', 'engineer', ...repeat(4, 'droid')],
   I4: ['tank', 'tank', 'engineer', 'engineer', 'scout', 'rocket', 'rocket', ...repeat(5, 'droid')],
-  I6: ['tank', 'tank', 'tank', 'engineer', ...repeat(5, 'rocket'), ...repeat(5, 'droid')],
-  I7: ['interceptor', 'interceptor', 'tank', 'tank', 'tank', 'engineer', ...repeat(5, 'rocket'), ...repeat(5, 'droid')],
-  I8: ['tank', 'tank', 'engineer', 'engineer', 'railgun', 'railgun', ...repeat(5, 'rocket'), ...repeat(6, 'droid')],
+  I6: ['tank', 'engineer', 'rocket', ...repeat(3, 'droid')],
+  I7: ['tank', 'engineer', 'rocket', ...repeat(3, 'droid')],
+  I8: ['tank', 'engineer', 'rocket', ...repeat(3, 'droid')],
   G1: ['skimmer', 'skimmer', 'scout', 'scout', 'scout', 'scout', ...repeat(4, 'rocket')],
   G2: ['skimmer', 'skimmer', 'engineer', 'engineer', ...repeat(4, 'droid')],
-  G3: ['engineer', 'engineer', 'scout', 'scout', 'tank', 'rocket', ...repeat(6, 'droid')],
+  G3: ['engineer', 'scout', 'tank', 'rocket', ...repeat(4, 'droid')],
   G4: [...repeat(4, 'scout'), 'engineer', 'engineer', ...repeat(3, 'skimmer')],
   G8: [
     'skimmer',
@@ -37,20 +42,10 @@ const roster: Record<string, string[]> = {
   C1: [...repeat(13, 'droid'), ...repeat(4, 'rocket'), 'scout'],
   C2: [...repeat(7, 'droid'), 'rocket', 'rocket', 'engineer'],
   C4: ['engineer', 'engineer', ...repeat(3, 'tank'), ...repeat(10, 'droid'), ...repeat(4, 'rocket')],
-  C6: ['tank', 'tank', ...repeat(6, 'droid'), 'engineer', 'engineer'],
-  C7: [
-    'engineer',
-    'engineer',
-    'engineer',
-    'tank',
-    'tank',
-    'tank',
-    'siege',
-    ...repeat(7, 'droid'),
-    ...repeat(5, 'rocket'),
-  ],
-  C8: ['siege', 'siege', ...repeat(8, 'droid'), ...repeat(4, 'rocket')],
-  C9: [...repeat(16, 'droid'), ...repeat(6, 'rocket'), ...repeat(4, 'tank'), 'engineer', 'engineer', 'siege', 'siege'],
+  C6: ['tank', ...repeat(3, 'droid'), 'engineer'],
+  C7: ['engineer', 'tank', ...repeat(3, 'droid'), 'rocket'],
+  C8: [...repeat(3, 'droid'), 'rocket'],
+  C9: [...repeat(3, 'droid'), 'rocket', 'tank', 'engineer'],
   A1: ['scout', 'scout', 'scout', 'skimmer', 'skimmer', ...repeat(5, 'droid'), 'rocket', 'rocket'],
   A2: ['tank', 'tank', 'scout', 'engineer', ...repeat(4, 'droid')],
   A4: ['engineer', 'engineer', 'engineer', 'tank', 'tank', 'skimmer', 'skimmer', 'scout', ...repeat(5, 'droid')],
@@ -66,23 +61,12 @@ const roster: Record<string, string[]> = {
     'rocket',
     'rocket',
   ],
-  A9: [
-    ...repeat(4, 'tank'),
-    'engineer',
-    'engineer',
-    'gunship',
-    'gunship',
-    'gunship',
-    'interceptor',
-    'interceptor',
-    ...repeat(6, 'droid'),
-    ...repeat(4, 'rocket'),
-  ],
+  A9: ['tank', 'engineer', ...repeat(3, 'droid'), 'rocket'],
   R1: ['towrig', 'scout', 'scout', 'scout', 'tank', 'rocket', 'rocket', ...repeat(4, 'droid')],
   R2: ['salvager', 'towrig', 'tank', 'rocket', ...repeat(5, 'droid')],
-  R3: ['towrig', 'towrig', 'towrig', 'scout', 'scout', 'tank', 'tank', ...repeat(5, 'droid')],
-  R4: ['towrig', 'towrig', 'scout', 'scout', 'tank', 'tank', 'tank', 'rocket', 'rocket', 'engineer', 'engineer'],
-  R5: ['scout', 'scout', 'tank', 'tank', 'towrig'],
+  R3: ['towrig', 'towrig', 'scout', 'tank', ...repeat(4, 'droid')],
+  R4: ['towrig', 'towrig', 'scout', 'tank', 'rocket', 'engineer'],
+  R5: ['scout', 'tank', 'towrig'],
   R8: [
     'towrig',
     'towrig',
@@ -96,19 +80,7 @@ const roster: Record<string, string[]> = {
     'rocket',
     ...repeat(6, 'droid'),
   ],
-  R9: [
-    'towrig',
-    'towrig',
-    'towrig',
-    'leviathan',
-    ...repeat(4, 'tank'),
-    'siege',
-    'siege',
-    'scout',
-    'engineer',
-    ...repeat(6, 'droid'),
-    ...repeat(4, 'rocket'),
-  ],
+  R9: ['towrig', 'towrig', 'tank', 'scout', 'engineer', ...repeat(3, 'droid'), 'rocket'],
 };
 
 export function powerUp(b: Battle, home: Cell, team = 0) {
@@ -124,6 +96,7 @@ export function outpost(b: Battle, cell: Cell, tier = 2) {
   for (const type of ['power', 'refinery', 'droidbay', 'factory']) {
     if (!b.buildings.some((x) => x.team === 0 && x.hp > 0 && x.type === type)) base(type);
   }
+  refitWorks(b);
   powerUp(b, cell);
   b.say(cell, 'Field works online', 'forge');
 }
@@ -133,31 +106,13 @@ export function muster(b: Battle) {
     cell = departure(op),
     funds = openingFunds(op);
   const tier = op.index === 2 ? 1 : op.index < 5 ? 2 : 3;
+  player.baseAlloyStorage = Math.max(player.baseAlloyStorage, constructionGrant(op)?.alloy ?? 0);
   player.baseStorage = Math.max(2000, funds);
   player.credits = funds;
-  if (op.mode === 'Build' || op.mode === 'Mobile') {
-    b.post('yard', cell, op.commandId === 'chitin' ? 'Nexus' : 'Yard', 0, 'yard', 'support', tier);
-    const base = (type: string) => spawnSiteBuilding(b.sim, 0, cell, type, tier, b.buildings.length);
-    if (op.index > 2) {
-      base('power');
-      base('refinery');
-      base('droidbay');
-      if (op.code === 'R5') b.post('garage', cell, 'Folding garage', 0, 'factory', 'support');
-      else base('factory');
-      base('extractor');
-      if (op.index >= 5 && op.code !== 'R5') {
-        base('radar');
-        base('tech');
-      }
-      if (['I7', 'A6', 'A9', 'G9', 'R7'].includes(op.code)) base('helipad');
-      if (op.code === 'A7') base('alloysilo');
-    } else if (op.code === 'R2') base('extractor');
-  }
-  const defaultUnits = ['tank', 'tank', 'engineer', 'engineer', 'scout', ...repeat(5, 'droid'), ...repeat(3, 'rocket')];
-  if (op.index >= 5) defaultUnits.push('tank', 'siege', 'rocket', 'rocket', 'droid', 'droid');
-  if (op.index >= 8) defaultUnits.push('tank', 'tank', 'railgun', 'siege');
-  const units = roster[op.code] ?? defaultUnits;
-  b.spawn(0, cell, units);
+  if (op.mode === 'Build' || op.mode === 'Mobile') buildCamp(b, cell, tier);
+  const { types, crews } = returningCompany(b, openingUnits(op));
+  refitCompany(b, formColumn(b, cell, types), crews);
+  refitWorks(b);
   if (op.code === 'C9') b.pawn('observer', 'C2', 'Locust', 0, 'scout', 'support');
   // The I2 grant already includes the chapter stipend. The extra hull never
   // changes the amount available for the first three buildings.
@@ -180,6 +135,13 @@ export function fund(b: Battle) {
   player.credits = openingFunds(op);
   player.alloy = Math.min(
     player.alloyStorageCap,
-    op.code === 'C1' ? 180 : op.mode === 'Detachment' ? 0 : op.index === 2 ? 100 : op.index < 6 ? 400 : 825
+    constructionGrant(op)?.alloy ??
+      (op.code === 'C1' ? 180 : op.mode === 'Detachment' ? 0 : op.index === 2 ? 100 : op.index < 6 ? 400 : 825)
   );
+}
+
+export function openingUnits(op: WarOperation) {
+  // Construction missions start with a screen. The player produces the
+  // line troops and air wing, with the same crew slots on victory and arrival.
+  return roster[op.code] ?? ['tank', 'engineer', 'scout', ...repeat(op.index === 3 ? 4 : 3, 'droid'), 'rocket'];
 }

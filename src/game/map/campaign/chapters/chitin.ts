@@ -223,6 +223,7 @@ export const chitinChapters: ChapterPlan<'chitin'> = {
         '@spWildflowerTuft',
         '@tarpedCargo',
       ],
+      yardLandmark: '@frontierGlassPollen',
       lots: [
         'milkTrolley',
         '@frontierBroodBeds',
@@ -355,6 +356,7 @@ export const chitinChapters: ChapterPlan<'chitin'> = {
         '@spWildflowerTuft',
         '@rockCrag',
       ],
+      yardLandmark: '@frontierRainLilies',
       lots: [
         'saltPump',
         '@field_salt_2',
@@ -422,6 +424,7 @@ export const chitinChapters: ChapterPlan<'chitin'> = {
         '@tarpedCargo',
         '@cableSpool',
       ],
+      yardLandmark: '@worksCatchExchange',
       lots: [
         'eelRack',
         '@worksCatchExchange',
@@ -489,6 +492,7 @@ export const chitinChapters: ChapterPlan<'chitin'> = {
         '@spWindChimeTotem',
         '@cableSpool',
       ],
+      yardLandmark: '@frontierSapHouse',
       lots: [
         '@frontierGlassPollen',
         '@frontierRootBurrow',
@@ -625,6 +629,7 @@ export const chitinChapters: ChapterPlan<'chitin'> = {
         '@palletStack',
         '@fallenDeckSlab',
       ],
+      yardLandmark: '@worksBellowsHall',
       lots: [
         'pressureShoe',
         '@worksBellowsHall',

@@ -76,6 +76,33 @@ test('Pentad has one original. A socket supplies custody but no economy or comma
   }
 });
 
+test('a fallen Legend leaves recoverable loot at Pentad without granting custody of the original', () => {
+  for (const code of ['I9', 'G9', 'C9', 'A9', 'R9']) {
+    const b = play(code);
+    advance(b);
+    const system = b.sim.relics;
+    const original = system.relics[0];
+    b.strike(b.sim.legends.unit(b.sim.legends.get(0)!.id));
+    assert.equal(system.relics.length, 2, code);
+    const drop = system.relics[1];
+    const runner = b.units.find((u) => u.team === 0 && u.type === 'droid')!;
+    Object.assign(runner, { x: drop.x, z: drop.z });
+    assert.ok(!system.tryPickup(runner, drop.id));
+    drop.cooldown = 0;
+    assert.ok(system.tryPickup(runner, drop.id));
+    const yard = b.building('yard')!;
+    Object.assign(runner, { x: yard.x, z: yard.z });
+    assert.ok(system.trySocket(runner, yard));
+    advance(b, 0.3);
+    assert.equal(b.flag('original'), original.id);
+    assert.equal(original.carrierId, null);
+    assert.equal(original.socketBuildingId, null);
+    assert.equal(b.n('lastOwner', -1), -1);
+    assert.equal(drop.socketBuildingId, yard.id);
+    assert.equal(system.ascendance?.active, false);
+  }
+});
+
 test('Bearer loses stealth and airlift privileges. The same Core drops on death and can be stolen back', () => {
   const b = play('A9'),
     vault = b.sim.relics;
@@ -360,6 +387,9 @@ test('The radio orders require an actual live choice, obey pause, and cannot be 
   assert.equal(press(), false);
   assert.equal(b.sim.executeNetCommand(1, 'campaign_field_order', { order: 'drop-hopper' }), false);
   advance(b);
+  assert.ok(b.get('hopper') && b.get('press'));
+  assert.equal(press(), false);
+  advance(b, 1.1);
   assert.equal(b.get('hopper'), undefined);
   assert.equal(b.get('press'), undefined);
   assert.equal(press(), false);

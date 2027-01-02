@@ -635,6 +635,7 @@ export const combatMethods = {
         0,
         u.cooldown -
           dt *
+            this.legends.fireRate(u) *
             upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) *
             ((u.empTimer || 0) > 0 ? COMBAT_RULES.status.empCooldownRateMult : 1.0)
       );
@@ -1213,7 +1214,10 @@ export const combatMethods = {
     const effWeaponRange = weapon ? this._getEffectiveRange(u.team, weapon, u) : 0;
     const isRetreatingRig = u.type === 'towrig' && Boolean(this.strategy?.towAuto?.isRetreating?.(u.id));
     if (!target && weapon && !isRetreatingRig && (u.state === 'IDLE' || u.state === 'ATTACK_MOVE')) {
-      const scanRange = acquireRange(this, u, effWeaponRange);
+      // A support Legend holds formation while idle. Explicit attack and
+      // attack-move orders still pursue the target with the rest of the army.
+      const scanRange =
+        u.state === 'IDLE' && this.legends?.owner(u.id) ? effWeaponRange : acquireRange(this, u, effWeaponRange);
       target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
       if (stance === 'guard') target = leashTarget(this, u, target, scanRange, weapon, effWeaponRange);
     }

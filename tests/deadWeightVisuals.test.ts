@@ -82,3 +82,14 @@ test('malformed and stale telemetry is ignored, and static hazard markings respe
     { lines: [], beams: [] }
   );
 });
+
+test('shell tracers climb, descend and cannot trace through a hidden tile', () => {
+  const round: WarVisual = { ...trace, kind: 'shell', radius: 5 };
+  const at = (progress: number) => field([{ ...round, progress }]).beams[0];
+  const launch = at(0.1),
+    top = at(0.5),
+    arrival = at(0.95);
+  assert.ok(launch[0] < top[0] && top[0] < arrival[0]);
+  assert.ok(launch[1] < top[1] && top[1] > arrival[1]);
+  assert.ok(field([round], (x) => x < 23 || x > 50).beams.every(([x, , , end]) => x > 50 || end < 23));
+});

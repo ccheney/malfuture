@@ -1,56 +1,12 @@
 import type { WarOperation } from '../../../campaign/deadWeight/book.js';
 import type { SurveyGridCoord as Cell } from '../../../campaign/types.js';
-import { resolveBuildingDef, resolveUnitDef } from '../../../config.js';
-import type { SimBuildingState } from '../../../simulation.js';
+import { placeCampBuilding, deployTroop } from '../war/formation.js';
 import type { Field } from '../types.js';
 import { startingGroups, type Detachment, type Role } from './forces.js';
 import { seedVeins } from './heat.js';
 import { warFronts, type WarFront } from './orders.js';
-import { center, distance, loadArmy, saveArmy, type ArmyState, type Column, type Point } from './state.js';
+import { center, loadArmy, saveArmy, type ArmyState, type Column, type Point } from './state.js';
 import { warSites } from '../war/sites.js';
-
-/** Concentric tile search. The same map and orders always yield the same layout. */
-function* rings(tx: number, tz: number, radius: number) {
-  yield { tx, tz };
-  for (let d = 1; d <= radius; d++) {
-    for (let n = -d; n < d; n++) {
-      yield { tx: tx + n, tz: tz - d };
-      yield { tx: tx + d, tz: tz + n };
-      yield { tx: tx - n, tz: tz + d };
-      yield { tx: tx - d, tz: tz - n };
-    }
-  }
-}
-
-function pad(sim: Field, team: number, type: string, cell: Cell, dx: number, dz: number): SimBuildingState | null {
-  const def = resolveBuildingDef(type, sim.teams[team].faction);
-  if (!def) return null;
-  const { tx: x, tz: z } = sim.map.campaign.cells[cell].center;
-  const sx = x + dx - Math.floor(def.w / 2);
-  const sz = z + dz - Math.floor(def.h / 2);
-  const options = { free: true, instant: true, ignoreInfluence: true };
-  // Never flatten a cliff, bury a starter deposit or obstruct an exit.
-  candidates: for (const { tx, tz } of rings(sx, sz, 19)) {
-    if (!sim.map.inBounds(tx, tz) || !sim.map.inBounds(tx + def.w - 1, tz + def.h - 1)) continue;
-    for (let j = tz; j < tz + def.h; j++) {
-      for (let i = tx; i < tx + def.w; i++) {
-        const k = j * sim.map.size + i;
-        if (
-          !sim.map.buildGrid[k] ||
-          !sim.map.walkGrid[k] ||
-          sim.pathfinder.buildingGrid[k] ||
-          sim.crystalSim?.amount[k] ||
-          sim.crystalSim?.roots[k]
-        )
-          continue candidates;
-      }
-    }
-    if (sim.canPlaceBuilding(team, type, tx, tz, options)) {
-      return sim.placeBuilding(team, type, tx, tz, options);
-    }
-  }
-  return null;
-}
 
 function buildCamp(sim: Field, op: WarOperation, team: number, front: WarFront, state: ArmyState): void {
   const ts = sim.teams[team];
@@ -58,7 +14,7 @@ function buildCamp(sim: Field, op: WarOperation, team: number, front: WarFront, 
   // exposed generator. It is part of the real economy and can be knocked out.
   const station = (type: string, x: number, z: number) =>
     sim.buildings.find((b) => b.team === team && b.type === type && b.hp > 0) ??
-    pad(sim, team, type, front.origin, x, z);
+    placeCampBuilding(sim, team, type, front.origin, x, z);
 
   const yard = station('yard', -5, -5);
   const works = station('factory', 5, -4);
@@ -77,7 +33,7 @@ function buildCamp(sim: Field, op: WarOperation, team: number, front: WarFront, 
   sim.recalculateEconomy();
   for (const dx of [0, 9, -9, 0]) {
     if (!ts.lowPower) break;
-    if (!pad(sim, team, 'power', front.origin, dx, dx === 0 ? -8 : 6)) break;
+    if (!placeCampBuilding(sim, team, 'power', front.origin, dx, dx === 0 ? -8 : 6)) break;
   }
   const rally = center(sim, front.origin);
   for (const b of sim.buildings) {
@@ -122,20 +78,9 @@ function spawnGroup(sim: Field, team: number, group: Detachment, towards: Point)
     [0, 3],
   ];
   const [dx, dz] = offsets[team];
-  const options = { teamId: team, teamAlliance: sim._getAlliance(team) };
   for (const type of group.troops) {
-    const def = resolveUnitDef(type, sim.teams[team].faction);
-    if (!def) throw new Error(`Unknown detachment unit ${type}`);
-    for (const { tx, tz } of rings(cx + dx, cz + dz, 14)) {
-      if (!sim.map.inBounds(tx, tz) || !sim.pathfinder.isTileWalkable(tx, tz, options)) continue;
-      const w = sim.map.tileToWorld(tx, tz);
-      if (sim.units.some((u) => u.hp > 0 && distance(w, u) < (u.radius || 1) + (def.radius || 1) + 0.3)) continue;
-      const unit = sim.spawnUnit(team, type, w.x, w.z, Math.atan2(towards.x - w.x, towards.z - w.z));
-      if (unit) {
-        ids.push(unit.id);
-        break;
-      }
-    }
+    const unit = deployTroop(sim, team, type, cx + dx, cz + dz, towards);
+    if (unit) ids.push(unit.id);
   }
   if (ids.length !== group.troops.length) throw new Error(`Incomplete deployment in ${group.cell}`);
   sim.setUnitStance(ids, 'hold');

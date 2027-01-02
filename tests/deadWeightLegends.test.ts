@@ -35,7 +35,8 @@ test('all five Legends deploy with their own command for battles four through ni
     const hero = sim.legends.get(0)!;
     const unit = sim.legends.unit(hero.id)!;
     assert.equal(hero.faction, op.commandId, op.code);
-    assert.equal(unit.weapon, null);
+    assert.equal(unit.weapon?.damage, 12);
+    assert.ok(unit.maxHp >= 1850);
     assert.equal(unit.popCost, 0);
     assert.equal(hero.core, 0);
     assert.ok(sim.legends.signatureAvailable(hero));
@@ -113,11 +114,24 @@ test('an engineer can recover a disabled Legend without losing its name or spawn
   b.strike(b.sim.legends.unit(oldId));
   advance(b, 0.2);
   assert.equal(hero.id, 0);
+  assert.equal(b.sim.relics.relics.length, 1);
+  const drop = b.sim.relics.relics[0];
+  assert.equal(drop.source, 'legend');
+  assert.equal(drop.carrierId, null);
+  const saved = captureCampaignCheckpointBundle(target(b), { checkpointId: 'ironbloom-04:recovery' });
+  const retry = battle('I4');
+  assert.ok(restoreCampaignCheckpointBundle(target(retry), serializeCampaignCheckpointBundle(saved)).ok);
+  advance(retry);
+  assert.deepEqual(
+    retry.sim.relics.relics.map((r) => r.id),
+    [drop.id]
+  );
   const engineer = b.units.find((u) => u.team === 0 && u.isEngineer)!;
   Object.assign(engineer, { x: hero.x, z: hero.z });
   advance(b, 8.2);
   assert.ok(hero.id && hero.id !== oldId);
   assert.equal(b.sim.legends.roster.length, 1);
+  assert.equal(b.sim.relics.relics.length, 1);
   assert.equal(b.rt.getFlag('campaign:named_unit:' + hero.id), 'FORTY-SEVEN');
   assert.ok(b.sim.legends.signatureAvailable(hero));
 });

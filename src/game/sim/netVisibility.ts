@@ -339,9 +339,13 @@ export function projectSnapshot(sim: Simulation, source: Wire, mask: number): Wi
   if (source.relics)
     out.relics = {
       ...source.relics,
-      relics: rows(source.relics.relics).filter(
-        (r) => visible(r[1], r[3]) && (r[4] == null || known(r[4])) && (r[6] == null || known(r[6]))
-      ),
+      relics: rows(source.relics.relics).filter((r) => {
+        // Only allies have the Legend roster. Other clients would treat this
+        // as ordinary cargo, attach a public beacon and slow the visible unit.
+        const carrier = r[4];
+        if (typeof carrier === 'number' && sim.legends?.bound(carrier)) return ally(r[5]) && known(carrier);
+        return visible(r[1], r[3]) && (carrier == null || known(carrier)) && (r[6] == null || known(r[6]));
+      }),
       dropBunkerCooldowns: Object.fromEntries(
         Object.entries((source.relics.dropBunkerCooldowns as Fields) ?? {}).filter(([key]) => known(Number(key)))
       ),

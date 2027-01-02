@@ -1,3 +1,4 @@
+import { legendAura } from '../../i18n/deadWeight.js';
 import { listenerOptions } from '../lifetime.js';
 import { reportText } from '../../i18n/warReports.js';
 import { LEGENDS } from '../../game/legendRoster.js';
@@ -21,6 +22,7 @@ import { DEFAULT_KEYBINDS, formatKeyCodeLabel } from '../../game/input.js';
 import { clamp } from '../../engine/math.js';
 import { siteReadout } from '../siteReadout.js';
 import { airliftActions, passengerManifest } from '../airliftHud.js';
+import { isPatrolUgvType } from '../../game/ugvPatrolAutomation.js';
 import { acceptsStance } from '../supportHud.js';
 import { yardCapacity } from '../../game/sim/population.js';
 import { canDecommissionLeviathan } from '../../game/sim/commandCore.js';
@@ -1176,7 +1178,7 @@ function updateInspectorOrders(
         )
       : statsData.description;
     const fullDesc = legend
-      ? reportText(LEGENDS[legend.faction].trait)
+      ? legendAura(legend.faction) + ' · ' + reportText(LEGENDS[legend.faction].trait)
       : (actor?.description ?? (multi && hasEngineer ? sapperRepairDetails() : safePrimaryDesc));
     const statsKey =
       `${inspRosterView.key}|${fullDesc}|` +
@@ -1289,6 +1291,20 @@ function updateInspectorOrders(
     if (this._domCache.cmdPatrolPressed !== patrolPressed) {
       this._domCache.cmdPatrolPressed = patrolPressed;
       this.cmdPatrol.setAttribute('aria-pressed', String(patrolPressed));
+    }
+  }
+  if (this.cmdBasePatrol) {
+    const patrol = sim.strategy?.ugvPatrol;
+    const droids =
+      isOwn && patrol && !sim.tacticalGauntlet?.active
+        ? selectedUnits.filter((u) => u.team === playerTeam && isPatrolUgvType(u.type))
+        : [];
+    this._setHidden('cmdBasePatrolHidden', this.cmdBasePatrol, !droids.length);
+    if (droids.length && patrol) {
+      const on = droids.filter((u) => patrol.isEnabled(u.id)).length;
+      const pressed = !on ? 'false' : on === droids.length ? 'true' : 'mixed';
+      if (this.cmdBasePatrol.getAttribute('aria-pressed') !== pressed)
+        this.cmdBasePatrol.setAttribute('aria-pressed', pressed);
     }
   }
   this._setHidden('cmdStopHidden', this.cmdStop, !hasUnits);
@@ -2163,6 +2179,7 @@ export function renderMapObjectInspector(this: HUDController, sim: HudSimLike, u
 
   this._selectedUnfinishedIds = [];
   if (this.cmdAttackMove) this.cmdAttackMove.hidden = true;
+  this._setHidden('cmdBasePatrolHidden', this.cmdBasePatrol, true);
   if (this.cmdPatrol) this.cmdPatrol.hidden = true;
   if (this.cmdStop) this.cmdStop.hidden = true;
   if (this.cmdPackYard) this.cmdPackYard.hidden = true;

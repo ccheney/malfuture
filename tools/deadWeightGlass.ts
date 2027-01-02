@@ -75,6 +75,8 @@ const feeders = (strip: boolean): Trial => ({
 const rack = (pay: boolean): Trial => ({
   timeout: 200,
   orders(b, t) {
+    // Get the ambush to the crossing before the second truck leaves.
+    if (pay && t < 10) return march(b, 'C3', [], true);
     if (pay && !b.flag('bought')) act(b, 'bid');
     if (t % 2 === 0 && (!pay || b.flag('bought') || b.player.credits >= 2350)) {
       train(b, 'vehicle', ['tank', 'scout']);

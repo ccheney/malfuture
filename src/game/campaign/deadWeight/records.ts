@@ -105,6 +105,8 @@ export function recordWarVictory(original: CampaignProfileStore, input: WarVicto
   const won = recordMissionVictory(store, { ...input, storyFlags: undefined });
   const rec = won.profile.missionRecords[id];
   const carried = resultFlags(commandId, 1, index - 1, warCarryover(profile, index, fork));
+  // A crew can only return from the immediately preceding battle.
+  for (const key of Object.keys(carried)) if (/:crew\d+$/.test(key)) delete carried[key];
   const own = resultFlags(commandId, index, index, input.storyFlags);
   if (final && input.ending) own['dw:plan:' + operationCode(commandId, index)] = input.ending;
   const victory: WarVictory = {

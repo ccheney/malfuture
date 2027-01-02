@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { readFieldLog } from '../src/game/campaign/deadWeight/dispatchLog.js';
 import { fieldReport } from '../src/game/campaign/deadWeight/fieldOrders.js';
+import { warSeed } from '../src/game/campaign/deadWeight/scenario.js';
 import { SIM_DT } from '../src/game/config.js';
 import type { SimUnitState } from '../src/game/simulation.js';
 import { spawnScrapCrate, type FactionMechanicsSimLike } from '../src/game/sim/factionMechanics.js';
@@ -12,7 +13,7 @@ import { scrap } from '../src/game/sim/operations/war/scrap/index.js';
 import { stepWarEnemies, warHeat } from '../src/game/sim/operations/warEnemy/index.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { workshopSelection } from '../src/ui/warWorkshopSelection.js';
-import { advance, battle, order, runTrial } from '../tools/deadWeightTrial.js';
+import { advance, battle, order, runTrial } from './deadWeightArmiesSupport.js';
 
 function start(code: string) {
   const b = battle(code);
@@ -94,6 +95,8 @@ test('R1. Bait fixes the impact before the Technical moves. A truck can block th
   send(b, 'scout', 'D2');
   tick(b);
   order(b, 'cut-east');
+  assert.ok(b.get('bridge') && !can(b, 'cut-east'));
+  advance(b, 1.1);
   assert.ok(!b.get('bridge'));
   assert.ok(b.flag('scuttled'));
   for (const u of b.units) if (u.team !== 0 && u.hp > 0) b.strike(u);
@@ -213,6 +216,9 @@ test('R3. A melted die arms the shears. Dredging remains viable after losing the
 
 test('R4. A deployed workshop draws the carrier. A shore-party theft needs physical contact before escape and a real recapture breaks the cable.', () => {
   const b = start('R4');
+  b.post('shop', 'A4', 'Garage', 0, 'factory');
+  tick(b);
+  assert.ok(!b.flag('bait'));
   const initial = b.n('site:garage');
   order(b, 'fold');
   assert.ok(b.building('garage')?.packing);
@@ -401,11 +407,13 @@ test('R4–5. Selection follows only the local Garage through both conversions, 
 test('R6. A direct barrage is swallowed. Splitting the battery opens both layers of Aegis. Spotter damage later cannot take away a successful feint.', () => {
   const b = start('R6');
   const port = b.building('port')!;
+  b.spawn(0, 'B1', ['siege']);
   send(b, 'siege', 'C1');
   send(b, 'siege', 'B1', 1);
   tick(b);
   const initial = port.hp;
   order(b, 'salvo');
+  advance(b, 2.4);
   assert.equal(port.hp, initial);
   tick(b, 7);
   order(b, 'split');
@@ -413,6 +421,8 @@ test('R6. A direct barrage is swallowed. Splitting the battery opens both layers
   assert.equal(port.shieldHp, 0);
   assert.ok(can(b, 'salvo'));
   order(b, 'salvo');
+  assert.equal(port.hp, initial);
+  advance(b, 2.4);
   assert.ok(port.hp < initial - 1600);
   b.strike('power');
   b.strike('port');
@@ -452,10 +462,9 @@ test('R7. The theft call waits for the tow and never tracks the fleeing truck th
 });
 
 test('R7. The wing survives the opening crosswind and can reach C1 with a single flight order.', () => {
-  const b = runTrial('R7', {
-    timeout: 15,
-    orders() {},
-  });
+  const b = battle('R7', 'standard', false, warSeed('rustborn-07'), undefined, true);
+  b.spawn(0, 'B5', ['gunship', 'gunship', 'interceptor']);
+  advance(b, 15);
   assert.equal(b.sim.weather.type, 'windstorm');
   const wing = [...friendly(b, 'gunship'), ...friendly(b, 'interceptor')];
   assert.equal(wing.length, 3);
@@ -477,7 +486,8 @@ test('R7. Span demolition yields a real gun. The intact crossing lets a gunship 
   const winch = a.spawn(0, 'C2', ['towrig'])[0];
   tick(a);
   order(a, 'drop-high');
-  tick(a);
+  assert.ok(!a.disabled('high') && !can(a, 'drop-high'));
+  advance(a, 1.1);
   assert.ok(a.disabled('high'));
   assert.ok(!can(a, 'bomb-north'));
   assert.ok(winch.hp > 0);
@@ -490,6 +500,7 @@ test('R7. Span demolition yields a real gun. The intact crossing lets a gunship 
   const b = start('R7');
   const depot = b.building('north')!;
   assert.ok(!can(b, 'bomb-north'));
+  b.spawn(0, 'A5', ['gunship']);
   const ship = send(b, 'gunship', 'C1');
   advance(b, 0.2);
   assert.ok(can(b, 'bomb-north'));

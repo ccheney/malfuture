@@ -1,3 +1,4 @@
+import { launch } from './ordnance.js';
 import { armed, combatant, distance, percent, seconds, type OperationScript } from './battle.js';
 import { erupt, scorch } from './brood/colony.js';
 import { orderWarGroup } from '../warEnemy/index.js';
@@ -31,11 +32,17 @@ const wrongVoice: OperationScript = {
         b.say('C3', 'Their garrison took the bait.', 'static');
       }
     }
-    if (b.past('G4', 'gun') && !b.flag('lastShot') && b.action('platform', 'Fire captured rail gun', 'D4')) {
+    if (
+      b.past('G4', 'gun') &&
+      !b.flag('lastShot') &&
+      b.action('platform', 'Fire captured rail gun', 'C3', true, undefined, 'D4')
+    ) {
       b.set('lastShot', true);
-      b.blast('D4', 19, 1800, 0);
-      b.strike('pits');
-      b.cue('rail');
+      launch(b, 'platform', b.get('dispatch') ?? 'C3', b.get('pits') ?? 'D4', 2, {
+        site: 'pits',
+        splash: 1800,
+        radius: 19,
+      });
     }
     const clear = b.secure(works ?? 'E2', 19);
     const master = b.owns('works') || b.hold('master', clear, 6, 0.5) >= 6;
@@ -90,7 +97,7 @@ const underWater: OperationScript = {
     if (!b.owns('foundation')) return b.fail('The hospital collapsed when the flood undermined its foundations.');
     const down = b.count(['west', 'east']);
     if (down === 2) return b.win(b.flag('diverted') ? 'B' : 'A');
-    const tide = Math.floor(b.now / 38) % 2;
+    const tide = Math.floor(b.elapsed / 38) % 2;
     const live = b.disabled('east') ? 'B2' : 'D2';
     const pier = b.get('pier'),
       pack = b.units.filter((u) => u.team === 1 && armed(u) && !u.flying);
@@ -124,9 +131,10 @@ const underWater: OperationScript = {
       }
       b.set('first', key);
     }
-    if (b.now > 54) erupt(b, 'sound', 1, live, ['tank', 'droid', 'droid', 'rocket'], b.flag('decoy') ? 'E3' : 'A5', 14);
+    if (b.elapsed > 54)
+      erupt(b, 'sound', 1, live, ['tank', 'droid', 'droid', 'rocket'], b.flag('decoy') ? 'E3' : 'A5', 14);
     const lane = tide ? 'C3' : 'D4';
-    b.fx('flood', lane, undefined, 31, (b.now % 38) / 38);
+    b.fx('flood', lane, undefined, 31, (b.elapsed % 38) / 38);
     if (b.every('tide', 3, 3)) {
       for (const u of b.units)
         if (combatant(u) && !u.flying && u.type !== 'skimmer' && distance(u, b.at(lane)) <= 31) b.strike(u, 64);
@@ -137,7 +145,7 @@ const underWater: OperationScript = {
     b.show(
       'Sink both sonar platforms',
       down + '/2 sunk · Hospital ' + percent(b.get('foundation')),
-      'Flood at ' + lane + ' · turns in ' + seconds(38 - (b.now % 38)),
+      'Flood at ' + lane + ' · turns in ' + seconds(38 - (b.elapsed % 38)),
       b.flag('diverted') && among
         ? 'Chitin has reached the machines on Aurelia’s pier.'
         : 'Skimmers and aircraft clear the flood.'
@@ -165,7 +173,7 @@ const openChannel: OperationScript = {
       const rig = b.unit(key),
         post = b.get(target);
       if (!rig || !post) continue;
-      if (b.now > (target === 'mast' ? 46 : 22) && b.travel(key, [post], false, 11)) {
+      if (b.elapsed > (target === 'mast' ? 46 : 22) && b.travel(key, [post], false, 11)) {
         const t = b.hold('strip:' + key, !b.troops(post, 16).some(armed), 29, 0.6);
         b.fx('tow', rig, post, 7, t / 29);
         if (t >= 29) {

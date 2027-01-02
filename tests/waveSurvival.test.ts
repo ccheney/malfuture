@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { FACTIONS, UNITS } from '../src/game/config.js';
+import { FACTIONS, UNITS, VETERANCY } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 import { WaveSurvivalSystem } from '../src/game/waveSurvivalSystem.js';
@@ -255,6 +255,9 @@ test('cycle steps grace -> telegraph -> staggered spawning -> active -> lull wit
   assert.ok(stragglerId !== undefined);
   const straggler = sim.unitById.get(stragglerId);
   assert.ok(straggler);
+  // Responding guards can give this unit enough combat XP for a promotion.
+  // Keep the fixture at max rank so a stat refresh cannot reset its test HP.
+  straggler.vetRank = VETERANCY[VETERANCY.length - 1].rank;
   straggler.hp = 99999;
   straggler.maxHp = 99999;
   straggler.stance = 'hold';

@@ -1,3 +1,4 @@
+import { impact, inFlight, launch, watchFire } from './ordnance.js';
 import { isEnemyUnitConcealedToViewer } from '../../../visibilityHelpers.js';
 import { distance, percent, seconds, type Battle, type Cell, type OperationScript } from './battle.js';
 import { outpost } from './deployment.js';
@@ -54,8 +55,22 @@ export const blackCar: OperationScript = {
     }
     if (b.unit('twin')) b.travel('twin', ['E2', 'E5', 'C1']);
     if (!b.flag('stopped')) {
-      if (b.action('drop-viaduct', 'Demolish viaduct', 'A2', b.troops('A2', 22).length > 0, 'Demolition party absent'))
-        b.strike('bridge');
+      const bridge = b.get('bridge');
+      if (
+        bridge &&
+        b.action(
+          'drop-viaduct',
+          'Demolish viaduct',
+          'A2',
+          b.troops('A2', 22).length > 0,
+          'Demolition party absent',
+          'A2'
+        )
+      ) {
+        watchFire(b, bridge, bridge, 1);
+        impact(b, bridge);
+        b.strike(bridge);
+      }
       if (!b.get('bridge') || !car) {
         b.set('wreck', true);
         b.set('stopped', true);
@@ -291,9 +306,19 @@ export const lastTrain: OperationScript = {
     for (const k of guns) {
       if (b.owns(k)) {
         const other = guns.find((g) => !b.disabled(g));
-        if (other && b.action('fire-battery', 'Fire captured battery', 'A1', true)) {
-          b.strike(other);
-          b.cue('volley');
+        if (
+          other &&
+          !inFlight(b, 'fire-battery') &&
+          b.action(
+            'fire-battery',
+            'Fire captured battery',
+            k === 'westGun' ? 'A1' : 'B2',
+            true,
+            undefined,
+            other === 'westGun' ? 'A1' : 'B2'
+          )
+        ) {
+          launch(b, 'fire-battery', b.get(k)!, b.get(other)!, 2, { site: other });
         }
       }
     }

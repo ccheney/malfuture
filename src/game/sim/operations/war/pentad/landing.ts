@@ -60,11 +60,11 @@ export const landTheFleet = finalBattle({
     if (ship && (!b.flag('detached') || b.flag('choice') !== 'B'))
       b.fx('tow', ship, 'E2', 8, b.flag('detached') ? 0.3 : 0.8, true);
     if (!ship && !b.flag('detached') && seizeControl(b, 'pad', 'C2', 'Emergency clamp')) b.set('ballast', true);
-    conduitAttack(b, 'gallery', b.now > 29, 'D4', ['tank', 'rocket', 'rocket', 'droid', 'droid'], 'D3', 14);
+    conduitAttack(b, 'gallery', b.elapsed > 29, 'D4', ['tank', 'rocket', 'rocket', 'droid', 'droid'], 'D3', 14);
     conduitAttack(
       b,
       'house',
-      b.now > 75 && b.enemy('D4', 40).some((u) => u.team === 2),
+      b.elapsed > 75 && b.enemy('D4', 40).some((u) => u.team === 2),
       'A3',
       ['tank', 'droid', 'droid'],
       'A3',
@@ -95,6 +95,7 @@ export const landTheFleet = finalBattle({
     return {
       A: {
         label: 'Land flagship',
+        impact: 'A5',
         cell: 'A3',
         condition: preserve,
         reason: ship ? 'Take range house' : 'Flagship lost',
@@ -102,6 +103,7 @@ export const landTheFleet = finalBattle({
       },
       B: {
         label: 'Cut flagship loose',
+        impact: 'D4',
         cell: 'E2',
         condition: sacrifice,
         reason: ship ? 'Break both couplers' : 'Recover clamp at C2',
@@ -202,8 +204,8 @@ export const grandTheftOrbit = finalBattle({
       if (claim > 0) b.fx('warning', load, undefined, 12, claim / reclaimWindow);
       b.mark('cradle', claim > 0 || load.hp < load.maxHp / 2);
     }
-    conduitAttack(b, 'back', b.now > 34 && !b.owns('yard'), 'E4', ['tank', 'tank', 'rocket', 'rocket'], 'C3', 11);
-    conduitAttack(b, 'bay', b.now > 62, 'C3', ['tank', 'droid', 'droid', 'droid'], 'C1', 16);
+    conduitAttack(b, 'back', b.elapsed > 34 && !b.owns('yard'), 'E4', ['tank', 'tank', 'rocket', 'rocket'], 'C3', 11);
+    conduitAttack(b, 'bay', b.elapsed > 62, 'C3', ['tank', 'droid', 'droid', 'droid'], 'C1', 16);
     const warRig = rigs.find((u) => u.type === 'leviathan' && distance(u, b.at('C1')) < 26);
     if (
       !rigs.some((u) => u.type === 'leviathan') &&
@@ -223,6 +225,7 @@ export const grandTheftOrbit = finalBattle({
     return {
       A: {
         label: 'Steal the foundry',
+        impact: 'C5',
         cell: 'C1',
         condition: locked && moors === 2 && !!warRig,
         reason: !locked ? 'Cradle at collar' : moors < 2 ? 'Break moorings' : 'War-Rig at C1',
@@ -230,6 +233,7 @@ export const grandTheftOrbit = finalBattle({
       },
       B: {
         label: 'Bridge the chasm',
+        impact: 'A1',
         cell: 'C1',
         condition: locked && tolls === 3,
         reason: !locked ? 'Cradle at collar' : 'Break toll anchors',
@@ -240,7 +244,7 @@ export const grandTheftOrbit = finalBattle({
           ? 'Aurelia reclaim in ' + seconds(reclaimWindow - b.n('hold:reclaim'))
           : locked
             ? 'Cradle locked at the landing collar.'
-            : load && !b.n('haul') && b.now < 25
+            : load && !b.n('haul') && b.elapsed < 25
               ? 'Defend the cradle at ' + b.cell(load) + '.'
               : c.owner === 0
                 ? 'Tow the cradle to C1.'

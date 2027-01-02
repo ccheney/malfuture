@@ -301,6 +301,7 @@ export const rustbornChapters: ChapterPlan<'rustborn'> = {
         '@steamVentGrate',
         '@spNoticeBoard',
       ],
+      yardLandmark: '@worksDrydock',
       lots: [
         '@alleySailMaker',
         '@fishAuctionMarket',
@@ -442,6 +443,7 @@ export const rustbornChapters: ChapterPlan<'rustborn'> = {
         '@chevronPostRow',
         '@campaign_detail_base_rustborn_post',
       ],
+      yardLandmark: '@reclaimRangeScanner',
       lots: [
         '@weatherShack',
         '@reclaimRangeScanner',
@@ -656,6 +658,7 @@ export const rustbornChapters: ChapterPlan<'rustborn'> = {
         '@barrelCluster',
         '@palletStack',
       ],
+      yardLandmark: '@worksTideCrane',
       lots: [
         '@reclaimPitHoist',
         '@worksDrydock',

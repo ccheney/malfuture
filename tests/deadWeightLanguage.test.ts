@@ -8,6 +8,7 @@ import { WAR_VISITS } from '../src/game/campaign/deadWeight/preparations.js';
 import { LEGENDS } from '../src/game/legendRoster.js';
 import { warMapSpec, warHomeMapSpec } from '../src/game/map/campaign/warMap.js';
 import {
+  legendAura,
   localLine,
   localOperation,
   warBriefing,
@@ -116,6 +117,7 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
         const tactic = warLegendTactic(copy);
         assert.equal(!!tactic, op.index >= 4, locale + ' ' + op.code);
         if (op.index === 4) {
+          assert.match(legendAura(op.commandId), /24/);
           assert.ok(warLegendJoin(op.commandId).includes(reportText(def.name)));
           assert.ok(warLegendAwaken(op.commandId).includes(reportText(def.actions.at(-1)!)));
         }
@@ -127,6 +129,10 @@ test('matching language keys, battle outcomes, field parameters and desk labels 
           assert.equal(warOutcome(copy, path), account);
           const line = warResult(copy, path, {});
           assert.ok(line, op.code + path);
+          if (op.index < 9) {
+            const report = warResult(copy, path, { ['dw:result:' + op.code + ':returning']: 8 });
+            assert.ok(report.startsWith(line) && report.slice(line.length).includes('8'), op.code);
+          }
           assert.equal(line, results['dw.report.' + op.code + path], op.code);
           if (Object.hasOwn(resultKeys, op.code)) {
             const key = resultKeys[op.code as keyof typeof resultKeys];

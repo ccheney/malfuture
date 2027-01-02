@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { spawnScrapCrate, type FactionMechanicsSimLike } from '../src/game/sim/factionMechanics.js';
 import { Simulation, type SimulationOptions } from '../src/game/simulation.js';
 import { LEGENDS, legendRoster } from '../src/game/legendRoster.js';
 import type { FactionId } from '../src/game/types.js';
@@ -13,6 +14,7 @@ import {
   parseAndMigrateCampaignProfiles,
   serializeCampaignProfileEnvelope,
 } from '../src/game/campaign/profileMigrations.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { sanitizeGuestCommandPayload } from '../src/net/netSync.js';
 import { must, relicsOf, strat, createDirectHostGuestLobby, connectGuestSimulation } from './simBatchHelpers.js';
 const opts = { mapId: 'rustbasin', seed: 18019, enableAI: false };
@@ -73,7 +75,8 @@ test('same Core survives transformation, replication, death and enemy recovery',
     assert.equal(hero.core, r.id);
     const v = must(s.unitById.get(hero.id));
     assert.ok(!v.hasRelicId);
-    assert.equal(v.weapon, null);
+    assert.equal(v.weapon?.damage, 12);
+    assert.ok(v.maxHp >= 1850);
   }
   copy.killUnit(
     must(copy.unitById.get(u.id)),
@@ -105,9 +108,51 @@ test('interruption leaves the Core in the vault and the guest cannot name anothe
   assert.equal(sanitizeGuestCommandPayload('legend', { action: 4, team: 1 }).ok, true);
   assert.equal(sanitizeGuestCommandPayload('legend', { action: 3, coreId: Infinity }).ok, false);
 });
+
+test('a bound Core gives enemies no sight or carrier beacon, even after the map reveal timer', () => {
+  const { sim, u, r, store, act, tick } = setup();
+  assert.ok(act(3));
+  tick(250);
+  store.update(1);
+  assert.equal(r.carrierId, u.id);
+  assert.equal(r.exposed, false);
+  const enemy = new Simulation({ ...opts, localTeam: 1, isNetClient: true });
+  const sync = () => {
+    sim.tick += 5;
+    sim.updateTeamFog(1);
+    const snap = sim.packNetSnapshot(0, null, null, 1);
+    assert.ok(enemy.applyNetSnapshot(must(decodeBinarySnapshot(must(encodeBinarySnapshot(snap))))));
+  };
+  const visible = () => sim.getTeamFog(1).isWorldVisible!(u.x, u.z);
+  const beacon = () => enemy.relics.relics.find((core) => core.id === r.id);
+  sync();
+  assert.equal(visible(), false);
+  assert.equal(enemy.unitById.has(u.id), false);
+  assert.equal(beacon(), undefined);
+  const scout = must(sim.units.find((unit) => unit.team === 1 && unit.type === 'scout'));
+  const home = { x: scout.x, z: scout.z };
+  Object.assign(scout, { x: u.x + 2, z: u.z });
+  sync();
+  assert.equal(visible(), true);
+  assert.ok(!must(enemy.unitById.get(u.id)).hasRelicId);
+  assert.equal(beacon(), undefined);
+  Object.assign(scout, home);
+  u.x += 4;
+  tick(1);
+  sync();
+  assert.equal(visible(), false);
+  assert.equal(enemy.unitById.has(u.id), false);
+  assert.equal(beacon(), undefined);
+  sim.killUnit(u);
+  sync();
+  assert.equal(must(beacon()).carrierId, null);
+  assert.equal(must(beacon()).cooldown, 3);
+});
+
 for (const faction of Object.keys(LEGENDS) as FactionId[])
-  test(faction + ' deploys one support Legend, with no free Core', () => {
-    const { sim, l, u, act, tick } = setup(faction);
+  test(faction + ' drops one Core per death, both awakened and ordinary', () => {
+    const { sim, l, u, act, tick, store, r } = setup(faction);
+    const count = store.relics.length;
     assert.equal(sim.legends.roster.length, 1);
     assert.equal(l.faction, faction);
     assert.ok(!act(LEGENDS[faction].actions.length - 1));
@@ -115,13 +160,38 @@ for (const faction of Object.keys(LEGENDS) as FactionId[])
     tick(21);
     assert.ok(l.core);
     sim.killUnit(u);
+    assert.equal(store.relics.length, count);
+    assert.equal(r.carrierId, null);
+    assert.equal(r.cooldown, 3);
     const medic = must(sim.spawnUnit(0, 'engineer', l.x, l.z));
     medic.x = l.x;
     medic.z = l.z;
     tick(8);
     assert.ok(l.id && l.id !== u.id);
     assert.equal(l.core, 0);
+    const recovered = must(sim.unitById.get(l.id));
+    sim.killUnit(recovered);
+    tick(1);
+    assert.equal(store.relics.length, count + 1);
+    const drop = must(store.relics.at(-1));
+    assert.notEqual(drop.id, r.id);
+    assert.equal(drop.cooldown, 3);
+    assert.equal(drop.exposed, true);
+    assert.equal(drop.carrierId, null);
+    assert.equal(drop.socketBuildingId, null);
+    assert.ok(Math.hypot(drop.x - recovered.x, drop.z - recovered.z) < 16);
   });
+
+test('turning off Cores in Skirmish also disables Legend drops', () => {
+  const sim = new Simulation({
+    ...opts,
+    playerFaction: 'ironbloom',
+    legendSeats: { 0: { ironbloom: 'first' } },
+    mutators: { relics: false },
+  });
+  sim.killUnit(must(sim.unitById.get(must(sim.legends.get(0)).id)));
+  assert.equal(sim.relics.relics.length, 0);
+});
 
 test('Pell projects unarmed copies and cannot recall a Core carrier or recall through a broken mirror', () => {
   const { sim, l, u, act, tick } = setup('glassbone');
@@ -139,8 +209,11 @@ test('Pell projects unarmed copies and cannot recall a Core carrier or recall th
   tick(0.1);
   assert.ok(act(2));
   const start = v.x;
+  const count = sim.relics.relics.length;
   sim.killUnit(must(sim.unitById.get(l.sensor)));
+  sim.killUnit(d);
   tick(3);
+  assert.equal(sim.relics.relics.length, count);
   assert.equal(v.x, start);
   assert.equal(l.channel, null);
 });
@@ -161,7 +234,7 @@ test('June conserves live shields and only restores surviving photographed units
   b.x += 30;
   tick(6);
   assert.equal(a.shieldHp, 100);
-  assert.equal(b.shieldHp, 0);
+  assert.equal(b.shieldHp, 6, 'outside the photograph but still inside the passive aura');
   assert.equal(a.hp, 42);
   assert.ok(!l.photo);
 });
@@ -253,4 +326,119 @@ test('the binary transport preserves active channels and applied upgrades on a r
   sim.tick += 5;
   sync();
   assert.equal(remote.legends.get(0)?.core, r.id);
+});
+
+const legendHull = {
+  ironbloom: 2200,
+  glassbone: 1850,
+  chitin: 1850,
+  aurelia: 1850,
+  rustborn: 2050,
+};
+
+for (const faction of Object.keys(LEGENDS) as FactionId[]) {
+  const name = LEGENDS[faction].name;
+  test(name + ' defends itself without an order', () => {
+    const { sim, u } = setup(faction);
+    const target = must(sim.spawnUnit(1, 'tank', u.x + 7, u.z));
+    target.weapon = null;
+    assert.equal(u.state, 'IDLE');
+    for (let i = 0; i < 40 && !u.cooldown; i++) sim.step(0.05);
+    assert.ok(u.cooldown > 0);
+  });
+
+  for (const type of ['tank', 'gunship']) {
+    test(name + ' joins the group attack and fires on a ' + type, () => {
+      const { sim, u, tick } = setup(faction);
+      const escort = must(sim.spawnUnit(0, type === 'tank' ? 'droid' : 'rocket', u.x + 2, u.z));
+      const target = must(sim.spawnUnit(1, type, u.x + 17, u.z));
+      target.weapon = null;
+      tick(0.1);
+      const before = Math.hypot(target.x - u.x, target.z - u.z);
+      assert.equal(sim.issueAttack([escort.id, u.id], target.id), 2);
+      assert.equal(u.attackTargetId, target.id);
+      sim._recalcUnitStats(u);
+      assert.equal(u.maxHp, legendHull[faction]);
+      assert.ok(u.weapon && u.weapon.damage > 0 && u.weapon.damage / u.weapon.cooldown < 15);
+      for (let i = 0; i < 100 && !u.cooldown; i++) sim.step(0.05);
+      assert.ok(Math.hypot(target.x - u.x, target.z - u.z) < before);
+      assert.ok(u.cooldown > 0);
+    });
+  }
+}
+
+test('all five mobile auras cover aircraft, stop at twenty-four tiles and shut down during disruption', () => {
+  for (const faction of Object.keys(LEGENDS) as FactionId[]) {
+    const { sim, u, tick } = setup(faction);
+    const wing = must(sim.spawnUnit(0, 'gunship', u.x + 5, u.z));
+    const enemy = must(sim.spawnUnit(1, 'gunship', u.x + 5, u.z));
+    function sample(unit: typeof wing) {
+      Object.assign(unit, { hp: 100, maxShieldHp: 100, shieldHp: 0, empTimer: 0 });
+      tick(1.1);
+      return [
+        sim.legends.intercept(unit, { team: 1, x: u.x + 30, z: u.z }, 100),
+        sim.legends.fireRate(unit),
+        unit.hp,
+        unit.shieldHp,
+        sim.legends.mobility(unit),
+      ];
+    }
+    const neutral = [100, 1, 100, 0, 1];
+    const expected = {
+      ironbloom: [85, 1, 100, 0, 1],
+      glassbone: [100, 1.1, 100, 0, 1],
+      chitin: [100, 1, 105, 0, 1],
+      aurelia: [100, 1, 100, 6, 1],
+      rustborn: [100, 1, 100, 0, 1.1],
+    };
+    wing.maxHp = 100;
+    wing.x = u.x + 48.1;
+    assert.deepEqual(sample(wing), neutral, faction);
+    assert.deepEqual(sample(enemy), neutral, faction);
+    wing.x = u.x + 48;
+    if (faction === 'chitin') wing.maxHp = 200;
+    assert.deepEqual(sample(wing), expected[faction], faction);
+    u.empTimer = 2;
+    assert.deepEqual(sample(wing), neutral, faction);
+  }
+});
+
+test('a wounded ally triggers Forty-Seven’s defenses without stopping the column', () => {
+  const { sim, u, l, tick, act } = setup();
+  assert.ok(act(3));
+  tick(21);
+  const tank = must(sim.spawnUnit(0, 'tank', u.x - 3, u.z));
+  tick(0.1);
+  tank.hp = tank.maxHp * 0.65;
+  const source = { team: 1, x: u.x + 20, z: u.z };
+  assert.equal(sim.legends.intercept(tank, source, 100), 70);
+  assert.ok(l.stanceUntil > sim.time);
+  assert.equal(sim.legends.mobility(u), 1);
+  assert.equal(l.barrier, 0);
+  tank.hp = tank.maxHp * 0.45;
+  assert.equal(sim.legends.intercept(tank, source, 100), 0);
+  assert.equal(l.barrier, 500);
+  assert.equal(sim.legends.mobility(u), 1);
+});
+
+test('Coil retains scrap armor and wounds across a Core upgrade, a save and a binary snapshot', () => {
+  const { sim, u, act, tick } = setup('rustborn');
+  spawnScrapCrate(sim as unknown as FactionMechanicsSimLike, u.x, u.z);
+  sim.step(0.05);
+  assert.equal(u.scrapTier, 1);
+  assert.equal(u.maxHp, 2358);
+  assert.ok(act(3));
+  tick(20);
+  assert.equal(u.maxHp, 2829);
+  u.hp -= 375;
+  const copy = new Simulation(opts);
+  assert.ok(copy.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+  const remote = new Simulation({ ...opts, isNetClient: true });
+  assert.ok(remote.applyNetSnapshot(decodeBinarySnapshot(encodeBinarySnapshot(sim.packNetSnapshot(0))!)!));
+  for (const game of [copy, remote]) {
+    const coil = must(game.unitById.get(u.id));
+    assert.equal(coil.hp, u.hp);
+    assert.equal(coil.maxHp, 2829);
+    assert.equal(coil._baseMaxHp, 2460);
+  }
 });

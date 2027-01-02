@@ -3,14 +3,16 @@ import { isCampaignConvoyUnit } from '../campaign/deadWeight/convoy.js';
 import { FIELD_REVISION } from '../campaign/deadWeight/scenario.js';
 import { campaignLegendMission } from '../campaign/runtime/legendAppearances.js';
 import { UNITS } from '../config.js';
-import { LEGENDS, type LegendSeats, type Memento } from '../legendRoster.js';
+import { LEGEND_RADIUS_TILES, LEGENDS, type LegendSeats, type Memento } from '../legendRoster.js';
 import type { Simulation, SimUnitState as Unit, SimBuildingState as Building } from '../simulation.js';
-import type { FactionId } from '../types.js';
+import type { FactionId, UnitState } from '../types.js';
 import type { AttackerLike } from './combatDamage.js';
 import { registerNamedHeroUnit } from './campaignMissionRuntime.js';
 import { isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
+import { scrapHpMult } from './factionMechanics.js';
 import { movementHeight } from './movementHeight.js';
 
+export const LEGEND_RADIUS = LEGEND_RADIUS_TILES * TILE_SIZE;
 type Point = { x: number; z: number };
 type Mark = Point & { until: number; yaw: number };
 type Wreck = Point & { pile: number; type: string; until: number; cost: number; amount: number };
@@ -180,7 +182,14 @@ export class LegendSystem {
   }
   private configure(l: Legend, u: Unit) {
     u.popCost = 0;
-    u.weapon = null;
+    // Scout movement and targeting, with a light sidearm and a fortified hull.
+    u.weapon = { damage: 12, range: 11, cooldown: 0.9, projectile: 'tracer', speed: 36, splash: 0, canHitAir: true };
+    const hull = l.faction === 'ironbloom' ? 2200 : l.faction === 'rustborn' ? 2050 : 1850;
+    // Keep the fitted hull separate from scrap armor on both save and network restore.
+    u._baseMaxHp = Math.round(hull * (l.core ? 1.2 : 1));
+    const maximum = Math.round(u._baseMaxHp * scrapHpMult(u.scrapTier));
+    if (u.maxHp !== maximum && u.maxHp > 0) u.hp = Math.min(maximum, (u.hp * maximum) / u.maxHp);
+    u.maxHp = maximum;
     u.speed = l.faction === 'glassbone' ? 7 : 5.2;
     u.sight = l.faction === 'glassbone' ? 11 + Math.min(6, Math.floor(l.still)) : 10;
     u.vetRank = 0;
@@ -201,7 +210,6 @@ export class LegendSystem {
     l.repair = 0;
     l.reviveAt = 0;
     this.configure(l, u);
-    u.maxHp = l.faction === 'ironbloom' ? 820 : l.faction === 'rustborn' ? 760 : 640;
     u.hp = field ? Math.round(u.maxHp * 0.4) : u.maxHp;
   }
   private flash(l: Legend, at: Point, radius = 5) {
@@ -354,7 +362,7 @@ export class LegendSystem {
       return false;
     if (a === 4) return !l.id && now >= l.reviveAt && !!this.yard(team) && ts.credits >= 450;
     const u = this.controlled(l);
-    if (!u || l.stanceUntil > now) return false;
+    if (!u || (l.stanceUntil > now && !(l.faction === 'ironbloom' && a === 1))) return false;
     if (a === 3) return typeof p.coreId === 'number' && !!this.socket(l, p.coreId);
     if (
       a >= LEGENDS[l.faction].actions.length ||
@@ -537,8 +545,7 @@ export class LegendSystem {
         z: u.z,
       });
       this.sim.relics.markNetDirty();
-      u.maxHp = Math.round(u.maxHp * 1.2);
-      u.hp = Math.min(u.maxHp, u.hp * 1.2);
+      this.configure(l, u);
       this.sim.pushEffect({
         type: 'emp_ring',
         x: u.x,
@@ -593,7 +600,7 @@ export class LegendSystem {
     const fallen = this.owner(v.id);
     for (const l of this.roster) {
       if (l === fallen) {
-        if (l.core) this.sim.relics.dropFromCarrier(v.id, 'killed');
+        this.sim.relics.dropLegendCore(v);
         for (const id of [l.sensor, l.heart]) {
           const d = this.unit(id);
           if (d) d.hp = 0;
@@ -638,13 +645,26 @@ export class LegendSystem {
       }
     }
   }
-  mobility(u: Unit) {
+  // Use the live position, including movement since the last Legend tick.
+  auraSource(l: Legend, u: UnitState) {
+    if (u.team !== l.team || u.id === l.id || u.isDecoy || u.hp <= 0 || u.garrisonedIn) return;
+    const hero = this.controlled(l);
+    if (hero && distance(hero, u) <= LEGEND_RADIUS) return hero;
+  }
+  fireRate(u: UnitState) {
+    if (!this.active) return 1;
+    const l = this.get(u.team);
+    return l?.faction === 'glassbone' && this.auraSource(l, u) ? 1.1 : 1;
+  }
+  mobility(u: UnitState) {
     if (!this.active) return 1;
     const l = this.get(u.team);
     if (!l) return 1;
     if (l.heart === u.id || l.sensor === u.id) return 0;
-    if (l.id === u.id) return l.stanceUntil > this.sim.time ? 0 : l.gateUntil > this.sim.time ? 0.5 : 1;
-    return l.boost === u.id && l.boostUntil > this.sim.time ? 1.5 : 1;
+    if (l.faction !== 'rustborn') return 1;
+    if (l.id === u.id) return l.stanceUntil > this.sim.time ? 0 : 1;
+    if (l.boost === u.id && l.boostUntil > this.sim.time) return 1.5;
+    return this.auraSource(l, u) ? 1.1 : 1;
   }
   production(b: Building) {
     const l = this.get(b.team);
@@ -661,33 +681,41 @@ export class LegendSystem {
   intercept(v: Unit | Building, source: AttackerLike | null, damage: number) {
     if (!source || source.team === undefined || !this.sim.isEnemyTeam(v.team, source.team)) return damage;
     const now = this.sim.time;
+    let reduction = 0;
     for (const l of this.roster) {
-      if (
-        l.faction !== 'ironbloom' ||
-        !this.sim.isAllyTeam(l.team, v.team) ||
-        distance(l, v) > 12 ||
-        !this.controlled(l)
-      )
-        continue;
+      if (l.faction !== 'ironbloom' || !this.sim.isAllyTeam(l.team, v.team)) continue;
+      const hero = this.controlled(l);
+      if (!hero) continue;
+      const range = distance(hero, v);
+      const covered = v.kind === 'unit' && this.auraSource(l, v);
+      if (covered) {
+        // React to wounded troops automatically. A player may still call for
+        // protection early. Both paths share the same timers and capacity.
+        if (v.hp <= v.maxHp * 0.5 && source.x != null && source.z != null && now >= l.ready[1])
+          this.act(l.team, { action: 1, x: source.x, z: source.z });
+        if (v.hp <= v.maxHp * 0.75 && now >= l.ready[0]) this.act(l.team, { action: 0 });
+        reduction = Math.max(reduction, l.stanceUntil > now ? 0.3 : 0.15);
+      }
+      if (!covered && range > 12) continue;
       if (l.gateUntil > now && l.barrier > 0 && source.x != null && source.z != null) {
         const dx = Math.sin(l.angle),
           dz = Math.cos(l.angle);
-        const start = (source.x - l.x) * dx + (source.z - l.z) * dz;
-        const end = (v.x - l.x) * dx + (v.z - l.z) * dz;
+        const start = (source.x - hero.x) * dx + (source.z - hero.z) * dz;
+        const end = (v.x - hero.x) * dx + (v.z - hero.z) * dz;
         if (start > 2 && end <= 2) {
           const absorbed = Math.min(l.barrier, damage);
           damage -= absorbed;
           l.barrier -= absorbed;
         }
       }
-      if (l.stanceUntil > now) damage *= 0.7;
-      if (v.kind === 'building' && l.nextSave <= now && v.hp - damage <= 0 && v.buildProgress >= 1) {
+      if (l.stanceUntil > now) reduction = Math.max(reduction, 0.3);
+      if (v.kind === 'building' && l.nextSave <= now && v.hp - damage * (1 - reduction) <= 0 && v.buildProgress >= 1) {
         l.nextSave = now + 60;
         this.flash(l, v);
-        damage = Math.max(0, v.hp - 1);
+        return Math.max(0, v.hp - 1);
       }
     }
-    return damage;
+    return damage * (1 - reduction);
   }
   hurt(unit: Unit) {
     const hero = this.owner(unit.id);
@@ -699,6 +727,13 @@ export class LegendSystem {
   }
   private pulse(l: Legend, now: number) {
     l.pulse = now + 1;
+    if (l.faction === 'chitin' || l.faction === 'aurelia') {
+      for (const u of this.sim.units) {
+        if (!this.auraSource(l, u)) continue;
+        if (l.faction === 'chitin') u.hp = Math.min(u.maxHp, u.hp + 5);
+        else if (u.maxShieldHp && !u.empTimer) u.shieldHp = Math.min(u.maxShieldHp, (u.shieldHp ?? 0) + 6);
+      }
+    }
     if (l.faction === 'rustborn' && l.stanceUntil > now && l.parts) {
       const damaged = this.vehicles(l).filter((v) => v.hp < v.maxHp);
       if (damaged.length) {
@@ -738,6 +773,7 @@ export class LegendSystem {
         continue;
       }
       const u = this.unit(l.id);
+      if (u?.garrisonedIn && u.hp > 0) continue;
       if (!living(u)) {
         if (u) this.onDeath(u);
         else {
@@ -750,10 +786,11 @@ export class LegendSystem {
       }
       if (l.core) {
         const core = this.sim.relics.relics.find((c) => c.id === l.core);
-        if (core) {
+        if (core && (core.x !== u.x || core.y !== u.y || core.z !== u.z)) {
           core.x = u.x;
           core.y = u.y;
           core.z = u.z;
+          this.sim.relics.markNetDirty();
         }
       }
       if (l.channel) this.advance(l, u);

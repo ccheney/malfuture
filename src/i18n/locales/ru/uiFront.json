@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "Очередь точек (Ход / Атака / Патруль / Сбор)",
   "uiFront.manual.hotkey.5": "Заказать ×5 дроидов или техники",
   "uiFront.manual.hotkey.6": "Прокрутка камеры (или зажать среднюю кнопку мыши)",
-  "uiFront.manual.hotkey.7": "Масштаб / Поворот камеры ±20° / Сброс угла",
+  "uiFront.manual.hotkey.7": "Масштаб / Поворот камеры 360° / Сброс угла",
   "uiFront.manual.hotkey.8": "Вызвать (2× — центр) / Назначить / Добавить / Перехватить группу",
   "uiFront.manual.hotkey.9": "Выбрать все боевые войска (Армия)",
   "uiFront.manual.hotkey.ordersPowers": "Движение с боем / Стоп / {mcv} / {emp} / {recon} / {catalyst}",

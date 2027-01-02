@@ -349,6 +349,7 @@ export class HUDController {
   _lastStatsKey: string;
 
   cmdAttackMove: HTMLButtonElement | null;
+  cmdBasePatrol: HTMLButtonElement | null;
   cmdPatrol: HTMLButtonElement | null;
   cmdStop: HTMLButtonElement | null;
   cmdPackYard: HTMLButtonElement | null;
@@ -586,6 +587,7 @@ export class HUDController {
     this._lastStatsKey = '';
 
     this.cmdAttackMove = document.getElementById('cmd-attack-move') as HTMLButtonElement | null;
+    this.cmdBasePatrol = document.querySelector<HTMLButtonElement>('#cmd-base-patrol');
     this.cmdPatrol = document.getElementById('cmd-patrol') as HTMLButtonElement | null;
     this.cmdStop = document.getElementById('cmd-stop') as HTMLButtonElement | null;
     this.cmdPackYard = document.getElementById('cmd-pack-yard') as HTMLButtonElement | null;
@@ -1580,6 +1582,13 @@ export class HUDController {
     this.btnCancelBuild?.addEventListener('click', () => this.cb.onCancelActiveQueue?.(), listenerOptions(this));
 
     this.cmdAttackMove?.addEventListener('click', () => this.cb.onCommandAttackMove?.(), listenerOptions(this));
+    this.cmdBasePatrol?.addEventListener(
+      'click',
+      () => {
+        this.cb.onCommandBasePatrol?.(this.cmdBasePatrol?.getAttribute('aria-pressed') === 'false');
+      },
+      listenerOptions(this)
+    );
     this.cmdPatrol?.addEventListener('click', () => this.cb.onCommandPatrol?.(), listenerOptions(this));
     this.cmdStop?.addEventListener('click', () => this.cb.onCommandStop?.(), listenerOptions(this));
     this.cmdPackYard?.addEventListener('click', () => this.cb.onPackYard?.(), listenerOptions(this));
@@ -3187,7 +3196,8 @@ export class HUDController {
       this._drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawHarvesterTethers(ctx, sim, uiState, viewProj, w, h, alpha);
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h, alpha);
-      if (sim.legends?.active) drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h, alpha);
+      if (sim.legends?.active)
+        drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h, alpha, uiState.selectedIds);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h, alpha);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, markerTimeSec);
       this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);

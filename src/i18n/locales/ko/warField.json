@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "궤도 발사대를 건설하세요.",
+  "war.Build-Starshields": "스타실드 제작",
+  "war.Assemble-Starship": "스타십 조립",
+  "war.Move-out": "출격",
+  "war.Enemy-offensive-in-v0-s": "적 공세까지 {v0}초",
+  "war.Prepare-your-force": "부대 준비",
   "war.West-bed-needs-a-turbine": "서쪽 주조대에 터빈 필요.",
   "war.West-tow-returning-to-v0": "서쪽 견인차가 {v0} 복귀 중",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "쌍둥이 열차가 발각됐다. 레일포를 점령하거나 파괴하라.",

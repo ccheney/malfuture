@@ -1,3 +1,6 @@
+import { bindSite } from '../sites.js';
+import { LAUNCHPAD_CONFIG } from '../../../../config.js';
+import { launch } from '../ordnance.js';
 import type { SimBuildingState } from '../../../../simulation.js';
 import { armed, distance, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
 
@@ -51,41 +54,40 @@ function depot(b: Battle) {
   return !!b.flag('repair');
 }
 
-function fireRail(b: Battle) {
+function fireRail(b: Battle, repair: boolean) {
   const car = b.unit('cannon');
-  if (!car || !b.owns('cannon') || car.empTimer > 0) return;
+  const locked = b.flag('shotAt');
+  // The firing platform may have gone offline or been destroyed since launch.
+  // A wall already breached by other troops cannot redirect this round.
+  if (typeof locked === 'string' && locked) {
+    const focus = b.get(locked);
+    const left = b.clock('firing', 0);
+    if (car && focus) b.fx('laser', car, focus, 10, 1 - left / 3.4, left < 0.42);
+    if (!left) {
+      b.add('shots', -1);
+      b.set('shotAt', '');
+      b.reset('reload', 8);
+      if (focus && focus.team !== 0) {
+        b.blast(focus, 8.8, 860, 0);
+        b.strike(focus);
+        b.say(b.cell(focus), 'The rail gun breached the wall. Send the tanks through!', 'rail');
+        b.save(2);
+      }
+    }
+    return;
+  }
+  if (!car || !b.owns('cannon') || car.empTimer > 0 || repair || !b.flag('route')) return;
   const target = wall.find((k) => !b.disabled(k));
   if (!target) return;
   const reload = b.clock('reload', 0);
-  const left = b.clock('firing', 0);
-  const shots = b.n('shots');
+  const focus = b.get(target)!;
   if (
-    !left &&
-    shots > 0 &&
-    b.action(
-      'salvo',
-      'Fire rail cannon',
-      target === 'west' ? 'B1' : target === 'east' ? 'D1' : 'C1',
-      reload <= 0,
-      'Cycling ' + seconds(reload)
-    )
+    b.n('shots') > 0 &&
+    b.action('salvo', 'Fire rail cannon', b.cell(car), reload <= 0, 'Cycling ' + seconds(reload), b.cell(focus))
   ) {
+    launch(b, 'salvo', car, focus, 3.4);
     b.set('shotAt', target);
     b.reset('firing', 3.4);
-  }
-  const locked = b.flag('shotAt');
-  if (!locked) return;
-  const focus = (typeof locked === 'string' && b.get(locked)) || b.get(target)!;
-  const remaining = b.n('clock:firing');
-  b.fx('laser', car, focus, 10, 1 - remaining / 3.4, remaining < 0.42);
-  if (!remaining) {
-    b.add('shots', -1);
-    b.set('shotAt', '');
-    b.reset('reload', 8);
-    b.blast(focus, 8.8, 860, 0);
-    b.strike(focus);
-    b.say(b.cell(focus), 'The rail gun breached the wall. Send the tanks through!', 'rail');
-    b.save(2);
   }
 }
 
@@ -145,8 +147,8 @@ export const blackout: OperationScript = {
         if ((!detour && key === 'loop') || b.flag('draw:' + key) || !b.near('cannon', cell, 21)) continue;
         if (consumePlatform(b, key)) b.set('draw:' + key, true);
       }
-      fireRail(b);
     }
+    fireRail(b, repair);
     const potential = !!car && b.owns('cannon');
     if (potential) b.mark('cannon', repair);
     for (const k of ['platform', 'loop']) {
@@ -200,12 +202,18 @@ function counterfire(b: Battle) {
     if (crew.length >= 2 && b.every('rear:' + key, 2, 0.36)) b.strike(piece, 650);
   }
   const key = guns.find((k) => !b.disabled(k));
-  if (key && b.flag('marked') && b.action('counterfire', 'Fire orbital mark', key === 'ridge' ? 'C1' : 'A3')) {
+  if (
+    key &&
+    b.flag('marked') &&
+    b.action('counterfire', 'Fire orbital mark', 'C4', true, undefined, key === 'ridge' ? 'C1' : 'A3')
+  ) {
     const gun = b.building(key)!;
-    b.blast(gun, 9, 681, 0);
-    b.strike(gun);
+    launch(b, 'counterfire', b.get('port') ?? 'C4', gun, 2, {
+      site: key,
+      splash: 681,
+      message: 'Battery neutralized.',
+    });
     b.set('marked', false);
-    b.say(key === 'ridge' ? 'C1' : 'A3', 'Battery neutralized.', 'volley');
   }
 }
 
@@ -289,8 +297,6 @@ function flight(b: Battle, port: SimBuildingState) {
 
 export const release: OperationScript = {
   deploy(b) {
-    const pad = b.post('port', 'C4', 'Starshield Port', 0, 'launchpad', 'protect');
-    pad.rocketStage = 'ready_to_launch';
     b.health(b.post('ridge', 'C1', 'Ridge Thunderhead', 1, 'artillery'), 2350);
     b.health(b.post('valley', 'A3', 'Valley Thunderhead', 1, 'artillery'), 2030);
   },
@@ -300,6 +306,17 @@ export const release: OperationScript = {
       ports.find((a) => a.rocketStage === 'launching') ??
       ports.find((a) => a.rocketStage === 'ready_to_launch') ??
       ports[0];
+    if (port && b.n('site:port') !== port.id) {
+      bindSite(b.sim, {
+        key: 'port',
+        label: 'Starshield Port',
+        cell: b.cell(port),
+        team: 0,
+        id: port.id,
+        role: 'protect',
+        kind: 'building',
+      });
+    }
     const sight = !!b.flag('sight');
     if (sight && !b.flag('returned') && !b.sim.orbitalSats[0].launchingRockets.length) {
       b.set('returned', true);
@@ -319,7 +336,7 @@ export const release: OperationScript = {
     )
       return b.fail('We lost the port and our last construction rig before the booster returned.');
     counterfire(b);
-    let detail = sight ? 'The surviving Starshields can direct your ground attack.' : 'Rebuild the Starshield Port.';
+    let detail = sight ? 'The surviving Starshields can direct your ground attack.' : 'Build the orbital launchpad.';
     if (port) {
       const mission = flight(b, port);
       const dome = protection(b, port);
@@ -344,17 +361,39 @@ export const release: OperationScript = {
           if (b.sim.launchpadAction(0, port.id, 'launch')) b.cue('flight');
         }
         detail = 'A shield within 14 m protects the catch.';
-      } else
-        detail =
-          port.rocketStage === 'empty'
-            ? 'Assemble a new rocket at the port.'
-            : 'Load a Starshield payload at the port.';
+      } else if (port.buildProgress < 1) {
+        detail = 'Build the orbital launchpad.' + ' · ' + Math.floor(port.buildProgress * 100) + '%';
+      } else {
+        const stage = port.rocketStage || 'empty';
+        const rocket = stage === 'empty' || stage === 'building_rocket';
+        const label = rocket ? 'Assemble Starship' : 'Build Starshields';
+        const cost = Math.round(
+          (rocket ? LAUNCHPAD_CONFIG.rocketCost : LAUNCHPAD_CONFIG.satCost) * (b.sim.getFaction(0).costMult ?? 1)
+        );
+        const alloy = rocket ? LAUNCHPAD_CONFIG.rocketAlloy : LAUNCHPAD_CONFIG.satAlloy;
+        if (stage === 'empty' || stage === 'rocket_ready') {
+          detail = label + ' · ' + cost + ' Vitrix · ' + alloy + ' Alloy';
+          const online = !port.poweredOff && !port.empTimer;
+          if (
+            b.action(
+              rocket ? 'assemble-ship' : 'load-shields',
+              label,
+              b.cell(port),
+              online && b.player.credits >= cost && b.player.alloy >= alloy,
+              online ? detail : 'Port offline'
+            )
+          )
+            b.sim.launchpadAction(0, port.id, rocket ? 'build_rocket' : 'build_sat');
+        } else detail = label + ' · ' + Math.floor((port.rocketProgress ?? 0) * 100) + '%';
+      }
     }
     b.targets(...guns);
     const reload = b.n('clock:reload');
     b.show(
       sight ? 'Neutralize both batteries' : 'Establish orbital sight',
-      down + '/2 guns · ' + (sight ? 'In orbit' : 'No orbital sight'),
+      b.flag('staging')
+        ? 'Enemy offensive in ' + seconds(b.n('clock:muster'))
+        : down + '/2 guns · ' + (sight ? 'In orbit' : 'No orbital sight'),
       reload ? 'Batteries reloading · ' + seconds(reload) : detail,
       reload ? 'Two guns within 26 m can fire into the open breech.' : 'Divert to E4 or catch under an Aegis dome.'
     );

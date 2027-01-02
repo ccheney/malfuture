@@ -1229,7 +1229,8 @@ export const chapters = [
     enemies: ['rustborn'],
     mode: 'Build',
     battle: 'Orbital duel',
-    objective: 'Launch the Starshields and destroy both Rustborn Thunderhead batteries.',
+    objective:
+      'Build an orbital launchpad, assemble Starship, load the Starshields and launch. Destroy both Thunderhead batteries.',
     situation:
       'The Rustborn can see the booster’s exhaust all the way to the pad. Catch it there and you’ll draw a salvo, but you can use it for a second pass.',
     plans: {
@@ -1245,7 +1246,7 @@ export const chapters = [
       },
       {
         cell: 'C4',
-        label: 'Port',
+        label: 'Catch lane',
       },
       {
         cell: 'C1',

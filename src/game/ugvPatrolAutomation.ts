@@ -2,7 +2,8 @@
  * UGV auto-patrol for active human and AI teams, every faction.
  *
  * Every armed droid-class unit (the Union's K-9 Striker, Tread-Mule Salvo and Slag-Burner UGV, and
- * their counterparts in the other factions) patrols its team's base on its own. The base is the
+ * their counterparts in the other factions) patrols by default. Base patrol can be disabled per
+ * unit. Free guards attack-move to friendly hits inside the same base. The base is the
  * area of influence joined to one of the team's yards; a team with two separate bases patrols each
  * with the units that are in it, and a team with no yard has no base to patrol. Each unit picks its
  * own random points across its base, drives there by attack-move, waits a moment and moves on, so a
@@ -47,7 +48,7 @@ const PICK_TRIES = 12;
 const RETRY_S = 3;
 const GOAL_MATCH = 0.75;
 
-export type UgvPatrolMode = 'idle' | 'dwell' | 'travel' | 'return';
+export type UgvPatrolMode = 'idle' | 'dwell' | 'travel' | 'return' | 'off' | 'defend';
 
 export interface UgvPatrolEntry {
   unitId: number;
@@ -89,6 +90,7 @@ interface UgvUnit {
   waypoints?: unknown[];
   patrolPoints?: unknown[];
   pathBlocked?: boolean;
+  passengers?: { id: number }[];
   [key: string]: unknown;
 }
 
@@ -131,7 +133,7 @@ interface PatrolArea {
   aprons: Uint8Array | null;
 }
 
-const MODE_CODES: UgvPatrolMode[] = ['idle', 'dwell', 'travel', 'return'];
+const MODE_CODES: UgvPatrolMode[] = ['idle', 'dwell', 'travel', 'return', 'off', 'defend'];
 
 /** Armed droid-class units patrol; the unarmed engineer does not. */
 export function isPatrolUgvType(type: string | undefined): boolean {
@@ -261,10 +263,73 @@ export class UgvPatrolAutomation {
     return isPatrolTeam(this.host.sim, team);
   }
 
+  isEnabled(id: number): boolean {
+    return this.entries.get(id)?.mode !== 'off';
+  }
+
+  // 'off' survives ordinary orders and the idle timer. A change of duty
+  // only cancels an automatic drive, never an order from the commander.
+  setEnabled(team: number, ids: number[], enabled: boolean): boolean {
+    const sim = this.host.sim;
+    if (!sim || !isPatrolTeam(sim, team)) return false;
+    let accepted = false;
+    for (const id of ids) {
+      const u = sim.unitById?.get(id);
+      if (!u || u.hp <= 0 || u.team !== team || !isPatrolUgvType(u.type)) continue;
+      accepted = true;
+      if (enabled === this.isEnabled(id)) continue;
+      const entry = this.ensure(id);
+      if (!enabled && !entry.manual && entry.mode !== 'idle' && u.state !== 'IDLE' && this.followsOwnMove(u, entry))
+        this.stop(u);
+      entry.mode = enabled ? 'idle' : 'off';
+      entry.manual = enabled && (!isUnitIdle(u) || !this.insideBase(u));
+      entry.idleFor = 0;
+      this.host.markNetDirty();
+    }
+    return accepted;
+  }
+
+  private insideBase(u: UgvUnit) {
+    const area = this.buildArea(u.team);
+    return !!area && nearestBase(area, u.x, u.z).depth >= 0;
+  }
+
+  // Respond to the location of a friendly hit. Attack-move acquires contacts
+  // normally, even if the attacker was never sighted by the patrol.
+  alert(team: number, x: number, z: number): void {
+    const sim = this.host.sim;
+    if (!sim || !isPatrolTeam(sim, team)) return;
+    let base: UgvInfluenceSource[] | undefined;
+    for (const entry of this.entries.values()) {
+      if (entry.mode !== 'travel' && entry.mode !== 'dwell') continue;
+      const u = sim.unitById?.get(entry.unitId);
+      if (!u || u.team !== team || u._engagedTargetId || !this.isOnPatrol(u.id)) continue;
+      if (Math.hypot(u.x - x, u.z - z) < 7) continue;
+      if (!base) {
+        const area = this.buildArea(team);
+        if (!area) return;
+        const incident = nearestBase(area, x, z);
+        if (incident.depth < 0) return;
+        base = incident.base;
+      }
+      if (depthIn(base, u.x, u.z) < 0) continue;
+      if (this.moveTo(u, entry, x, z, true)) {
+        this.stop(u);
+        this.startDwell(entry, this.now(), RETRY_S, RETRY_S);
+      } else {
+        entry.mode = 'defend';
+        entry.goalX = u.moveGoal?.x ?? x;
+        entry.goalZ = u.moveGoal?.z ?? z;
+        entry.until = this.now() + UGV_PATROL_TRAVEL_TIMEOUT_S;
+      }
+      this.host.markNetDirty();
+    }
+  }
+
   /** A commander can interrupt routine duty without diverting a queued or explicit order. */
   isOnPatrol(unitId: number): boolean {
     const entry = this.entries.get(unitId);
-    if (!entry || entry.manual || entry.mode === 'idle') return false;
+    if (!entry || entry.manual || entry.mode === 'idle' || entry.mode === 'off') return false;
     const u = this.host.sim?.unitById?.get(unitId);
     return !!u && u.stance !== 'hold' && isUnitAvailable(u) && this.followsOwnMove(u, entry);
   }
@@ -278,8 +343,13 @@ export class UgvPatrolAutomation {
       const u = sim.unitById?.get(id);
       if (!u || u.hp <= 0 || !isPatrolUgvType(u.type) || !isPatrolTeam(sim, u.team)) continue;
       const entry = this.ensure(u.id);
+      if (entry.mode === 'off') continue;
       // Drop the patrol hop first so a queued order runs at once instead of waiting behind it.
-      if ((entry.mode === 'travel' || entry.mode === 'return') && this.followsOwnMove(u, entry)) this.stop(u);
+      if (
+        (entry.mode === 'travel' || entry.mode === 'return' || entry.mode === 'defend') &&
+        this.followsOwnMove(u, entry)
+      )
+        this.stop(u);
       changed ||= !entry.manual || entry.mode !== 'idle';
       entry.manual = true;
       entry.idleFor = 0;
@@ -298,7 +368,7 @@ export class UgvPatrolAutomation {
     const u = sim.unitById?.get(unitId);
     if (!u || u.hp <= 0 || !isPatrolUgvType(u.type) || !isPatrolTeam(sim, u.team)) return;
     const goal = u.moveGoal;
-    if (!goal || u.state !== 'ATTACK_MOVE') return;
+    if (!this.isEnabled(unitId) || !goal || u.state !== 'ATTACK_MOVE') return;
     const area = this.buildArea(u.team);
     if (!area || nearestBase(area, goal.x, goal.z).depth < 0) return;
     const entry = this.ensure(u.id);
@@ -320,8 +390,10 @@ export class UgvPatrolAutomation {
     const byTeam = new Map<number, UgvUnit[]>();
     const live = new Set<number>();
     for (const u of sim.units || []) {
+      if (u?.hp > 0 && u.passengers) for (const p of u.passengers) if (!this.isEnabled(p.id)) live.add(p.id);
       if (!u || u.hp <= 0 || !isPatrolUgvType(u.type) || !isPatrolTeam(sim, u.team)) continue;
       live.add(u.id);
+      if (!this.isEnabled(u.id)) continue;
       const list = byTeam.get(u.team);
       if (list) list.push(u);
       else byTeam.set(u.team, [u]);
@@ -525,7 +597,7 @@ export class UgvPatrolAutomation {
   }
 
   private step(u: UgvUnit, entry: UgvPatrolEntry, area: PatrolArea | null, passDt: number, now: number): void {
-    const ownMove = entry.mode === 'travel' || entry.mode === 'return';
+    const ownMove = entry.mode === 'travel' || entry.mode === 'return' || entry.mode === 'defend';
     if (u.stance === 'hold') {
       if (ownMove && !entry.manual && u.state !== 'IDLE' && this.followsOwnMove(u, entry)) this.stop(u);
       entry.mode = 'idle';

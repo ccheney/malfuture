@@ -29,19 +29,6 @@ function reinforce(b: Battle) {
   train(b, 'vehicle', ['tank', 'scout']);
   train(b, 'droid', ['rocket', 'droid']);
 }
-function coverPort(b: Battle) {
-  const pad = b.get('port');
-  if (!pad || b.buildings.some((a) => a.type === 'aegis_dome' && a.team === 0)) return;
-  const c = b.sim.map.worldToTile(pad.x, pad.z);
-  for (let r = 1; r <= 6; r++)
-    for (let x = -r; x <= r; x++)
-      for (let z = -r; z <= r; z++) {
-        if (Math.max(Math.abs(x), Math.abs(z)) !== r) continue;
-        const tx = c.tx + x - 1,
-          tz = c.tz + z - 1;
-        if (b.sim.canPlaceBuilding(0, 'aegis_dome', tx, tz) && b.sim.placeBuilding(0, 'aegis_dome', tx, tz)) return;
-      }
-}
 function choices(alt: boolean): Record<string, Trial> {
   return {
     A1: {
@@ -129,7 +116,6 @@ function choices(alt: boolean): Record<string, Trial> {
     A6: {
       timeout: 260,
       orders(b, time) {
-        if (!alt && time === 1) coverPort(b);
         if (time > (alt ? 0 : 24) && !act(b, 'orbital-launch') && !act(b, 'counterfire') && alt) act(b, 'divert');
         reinforce(b);
         if (alt && time > 4) {

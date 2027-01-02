@@ -899,7 +899,7 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
   { category: 'ORDERS', keys: ['Shift + Right-Click'], desc: 'Queue waypoints (Move / Attack-Move / Patrol / Gather)' },
   { category: 'ORDERS', keys: ['Shift + Build Click'], desc: 'Queue 5× Droids or Vehicles' },
   { category: 'CAMERA', keys: ['W A S D', 'Arrows'], desc: 'Pan the camera or drag with the middle mouse button' },
-  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom / Rotate ±20° / Reset camera angle' },
+  { category: 'CAMERA', keys: ['Wheel', 'Q E', 'R'], desc: 'Zoom / Rotate 360° / Reset camera angle' },
   {
     category: 'GROUPS',
     keys: ['1–9', 'Ctrl', 'Shift', 'Alt'],

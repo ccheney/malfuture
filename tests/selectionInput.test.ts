@@ -1,7 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Camera } from '../src/engine/camera.js';
-import { projectToScreen } from '../src/engine/math.js';
+import { angleDiff, projectToScreen } from '../src/engine/math.js';
 import { InputController } from '../src/game/input.js';
 import { FIELD_REVISION } from '../src/game/campaign/deadWeight/scenario.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -70,6 +70,69 @@ function table() {
   const spawn = (team: number, type: string, x: number, z: number) => must(sim.spawnUnit(team, type, x, z));
   return { sim, camera, uiState, input, fire, click, drag, pointer, spawn };
 }
+
+test('rotation keys make repeated full turns with stable picking, panning and reset', () => {
+  const { camera, input } = table();
+  const press = (code: string, repeat = false) => input._onKeyDown({ code, repeat } as KeyboardEvent);
+  const frame = (dt: number) => {
+    input.update(dt);
+    camera.update(dt);
+  };
+  for (const [code, direction, fps] of [
+    ['KeyE', 1, 60],
+    ['KeyQ', -1, 30],
+  ] as const) {
+    press(code);
+    const step = (direction * Math.PI) / 9;
+    assert.ok(Math.abs(angleDiff(camera.defaultYaw, camera.goalYaw) - step) < 1e-9);
+    // OS repeat must not add to the angle accumulated through elapsed time.
+    press(code, true);
+    let traveled = 0;
+    for (let i = 0; i < fps * 7.2; i++) {
+      const previous = camera.yaw;
+      frame(1 / fps);
+      const delta = angleDiff(previous, camera.yaw);
+      assert.ok(delta * direction >= 0 && Math.abs(delta) < 0.15);
+      traveled += delta;
+      if (i % 10 === 0) {
+        const pixel = must(camera.worldToScreen(107, 0, 96, W, H));
+        const point = must(camera.screenToWorld(pixel.x, pixel.y, W, H));
+        assert.ok(Math.hypot(point[0] - 107, point[2] - 96) < 0.01);
+      }
+    }
+    assert.ok(Math.abs(traveled - 4 * Math.PI * direction) < 0.2);
+    input.keysDown.delete(code);
+    frame(1);
+    assert.ok(Math.abs(camera.yaw - camera.defaultYaw) < 1e-5);
+  }
+  input.setKeybind('yawRight', 'KeyY', false);
+  press('KeyY');
+  for (let i = 0; i < 108; i++) frame(1 / 60);
+  assert.ok(Math.abs(angleDiff(camera.defaultYaw, camera.goalYaw)) > 3.14);
+  press('KeyR');
+  press('KeyY', true);
+  frame(1);
+  assert.ok(Math.abs(camera.yaw - camera.defaultYaw) < 1e-5);
+});
+
+test('panning and selection follow the opposite side of the map after nine taps', () => {
+  const { camera, input, spawn, fire, uiState } = table();
+  for (let i = 0; i < 9; i++) {
+    input._onKeyDown({ code: 'KeyE' } as KeyboardEvent);
+    input.keysDown.delete('KeyE');
+    camera.update(0.3);
+  }
+  camera.update(1);
+  assert.ok(Math.abs(Math.abs(angleDiff(camera.defaultYaw, camera.yaw)) - Math.PI) < 1e-5);
+  const tank = spawn(0, 'tank', 105, 98);
+  const pixel = must(camera.worldToScreen(tank.x, tank.y + 0.6, tank.z, W, H));
+  const point = { clientX: pixel.x, clientY: pixel.y };
+  fire('pointerdown', point);
+  fire('pointerup', point);
+  assert.deepEqual(uiState.selectedIds, [tank.id]);
+  camera.panBy(5, 0);
+  assert.ok(camera.goalTargetX < camera.targetX && camera.goalTargetZ < camera.targetZ);
+});
 
 test('looking around never costs you your units', () => {
   const { uiState, click, drag, spawn, input } = table();

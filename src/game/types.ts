@@ -1526,6 +1526,13 @@ export interface RelicTeamBonuses {
   [key: string]: unknown;
 }
 
+export interface StrategyDirectiveQueries {
+  getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
+  getUnlockedDirectives?: (team: number) => string[];
+  isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
+  getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
+}
+
 export interface StrategyDirectiveBonuses {
   id?: string;
   activeId?: string | null;
@@ -1626,6 +1633,7 @@ export type NetCommandName =
   | 'setRally'
   | 'sellBuilding'
   | 'repairBuilding'
+  | 'setBasePatrol'
   | 'setStance'
   | 'packYard'
   | 'deployMcv'
@@ -2082,29 +2090,28 @@ export interface SimulationLike {
     getTeamBonuses?: (team: number) => RelicTeamBonuses | null;
     [key: string]: unknown;
   } | null;
-  strategy?: {
-    getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
-    getUnlockedDirectives?: (team: number) => string[];
-    isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
-    getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
-    getAdjacencyBonus?: (building: BuildingState) => StrategyAdjacencyBonuses | null;
-    getLeviathanAura?: (
-      unit: Pick<UnitState, 'team' | 'x' | 'z' | 'hp'> & { kind?: string; type?: string; garrisonedIn?: unknown }
-    ) => LeviathanAuraBonuses | null;
-    getBlueprintBuff?: (team: number) => BlueprintBuff | null;
-    isBuildingLockedDown?: (building: BuildingState) => boolean;
-    getWonderBonuses?: (team: number) => {
-      stage: number;
-      active: boolean;
-      damageMult: number;
-      prodSpeedMult: number;
-    };
-    getLogisticsBoost?: (team: number) => number;
-    getExtraInfluenceSources?: (
-      team: number
-    ) => Array<{ tx: number; tz: number; radiusTiles: number; sourceType?: string }>;
-    [key: string]: unknown;
-  } | null;
+  strategy?:
+    | (StrategyDirectiveQueries & {
+        ugvPatrol?: { isEnabled(id: number): boolean };
+        getAdjacencyBonus?: (building: BuildingState) => StrategyAdjacencyBonuses | null;
+        getLeviathanAura?: (
+          unit: Pick<UnitState, 'team' | 'x' | 'z' | 'hp'> & { kind?: string; type?: string; garrisonedIn?: unknown }
+        ) => LeviathanAuraBonuses | null;
+        getBlueprintBuff?: (team: number) => BlueprintBuff | null;
+        isBuildingLockedDown?: (building: BuildingState) => boolean;
+        getWonderBonuses?: (team: number) => {
+          stage: number;
+          active: boolean;
+          damageMult: number;
+          prodSpeedMult: number;
+        };
+        getLogisticsBoost?: (team: number) => number;
+        getExtraInfluenceSources?: (
+          team: number
+        ) => Array<{ tx: number; tz: number; radiusTiles: number; sourceType?: string }>;
+        [key: string]: unknown;
+      })
+    | null;
   disasters?: {
     getSortieRangeMult?: (entity: UnitState | BuildingState) => number;
     getUnitSpeedMult?: (unit: UnitState) => number;
@@ -2295,6 +2302,7 @@ export interface HudCallbacks {
   onProductionClick?: (kind: string, type: string, event?: MouseEvent) => void;
   onProductionRightClick?: (kind: string, type: string) => void;
   onCommandAttackMove?: () => void;
+  onCommandBasePatrol?: (enabled: boolean) => void;
   onCommandPatrol?: () => void;
   onCommandStop?: () => void;
   onCommandStance?: (stance: string) => void;

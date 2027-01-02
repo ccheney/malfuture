@@ -130,7 +130,9 @@ const barge = (flank: boolean): Trial =>
           }
           capture(b, 'port', 'E3');
           const units = force(b).filter((u) => !u.isEngineer);
-          if (!b.flag('flanked') && t < 40) march(b, 'E3', [], false, units);
+          // Leave a clear approach for the engineers. A veteran wing can
+          // shoot the barge down on its first pass over the heliport.
+          if (!b.flag('flanked') && t < 40) march(b, 'E5', [], false, units);
           else {
             const returning = fieldReport(b.rt)?.pins.some((pin) => pin.cell === 'D1' && pin.urgent);
             march(
@@ -174,6 +176,7 @@ const barge = (flank: boolean): Trial =>
 const breach = (spare: boolean) =>
   foundry((b) => {
     act(b, spare ? 'free-venn' : 'magazine');
+    if (!spare && !b.flag('resolution')) return march(b, 'C2', [], true);
     const guns = ['gun0', 'gun1', 'wall', 'gun2'];
     const targets = spare && !b.flag('resolution') ? ['eye0', 'gun0', 'eye1', 'gun1'] : guns;
     const key = targets.find((k) => !b.disabled(k));

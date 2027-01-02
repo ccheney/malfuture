@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "Queue waypoints (Move / Attack-Move / Patrol / Gather)",
   "uiFront.manual.hotkey.5": "Queue 5× Droids or Vehicles",
   "uiFront.manual.hotkey.6": "Pan the camera or drag with the middle mouse button",
-  "uiFront.manual.hotkey.7": "Zoom / Rotate ±20° / Reset camera angle",
+  "uiFront.manual.hotkey.7": "Zoom / Rotate 360° / Reset camera angle",
   "uiFront.manual.hotkey.8": "Recall (2× center) / Assign / Add / Steal control group",
   "uiFront.manual.hotkey.9": "Select all combat units (Army)",
   "uiFront.manual.hotkey.ordersPowers": "Attack-Move / Stop / Pack or Deploy {mcv} / {emp} / {recon} / {catalyst}",

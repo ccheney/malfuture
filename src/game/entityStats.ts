@@ -311,9 +311,11 @@ export function getEntityInspectorData(
 function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTally | null): EntityInspectorData {
   const hero = sim.legends?.owner(entity.id);
   if (hero && entity.kind === 'unit') {
-    const { maxHp, speed, sight } = entity;
+    const { maxHp, speed, sight, weapon } = entity;
+    const dps = weapon ? round1(weapon.damage / weapon.cooldown) : 0;
     if (group) {
       // The card's text, read back: a decimal comma ends the number.
+      group.dps += dps;
       group.speed += parseFloat(formatNumber(speed)) || 0;
       group.mobile++;
     }
@@ -333,6 +335,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
       buffs: [],
       stats: [
         row('hp', 'Max HP', String(maxHp)),
+        row('dps', 'DPS', dps + '/s'),
+        row('range', 'Range', formatNumber(weapon?.range ?? 0) + 'u'),
         row('speed', 'Speed', formatNumber(speed)),
         row('sight', 'Sight', sight + 'T'),
       ],
@@ -972,7 +976,9 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     const scrapRateMult =
       unitEntity && (unitEntity.scrapTier ?? 0) >= 1 ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1RofMult : 1.0;
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
-    const totalRateMult = maintenance * obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
+    const support = unitEntity && sim.legends ? sim.legends.fireRate(unitEntity) : 1;
+    const totalRateMult =
+      support * maintenance * obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
     const effCd = Math.max(0.05, (curW.cooldown || 1) / totalRateMult);
     const hasSwarmUpgrade = research.has('upg_swarm_ai');
     const baseSortie =
@@ -1205,6 +1211,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     const curBase = unitEntity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
     const effSpeed = round1(
       curBase *
+        (sim.legends?.mobility(unitEntity) ?? 1) *
         maintenance *
         empMult *
         craterMult *

@@ -1,6 +1,6 @@
 /**
  * RTS Perspective Camera for MALFUTURE.
- * Classic ~48 deg pitch, 45 deg yaw, 34 deg FOV, Q/E +/-20 deg yaw nudge,
+ * Classic ~48 deg pitch, 45 deg yaw, 34 deg FOV, full Q/E rotation,
  * R reset, clamped [0, WORLD_SIZE] target, clamped [20..102] height, exponential damping.
  */
 
@@ -9,6 +9,7 @@ import {
   clamp,
   lerp,
   lerpAngle,
+  angleDiff,
   Mat4,
   unprojectRay,
   rayIntersectsPlane,
@@ -20,7 +21,6 @@ import { prefersReducedMotion } from '../ui/introSettings.js';
 export interface CameraOptions {
   pitchDeg?: number;
   yawDeg?: number;
-  yawNudgeMaxDeg?: number;
   fovDeg?: number;
   minHeight?: number;
   maxHeight?: number;
@@ -37,7 +37,6 @@ export interface CameraOptions {
 export const CAMERA_DEFAULTS = {
   pitchDeg: 48,
   yawDeg: 45,
-  yawNudgeMaxDeg: 20,
   fovDeg: 34,
   minHeight: 20,
   maxHeight: 102,
@@ -86,7 +85,6 @@ export function impactScreenFalloff(
 export class RTSCamera {
   pitch: number;
   defaultYaw: number;
-  yawNudgeMax: number;
   fovRad: number;
   minHeight: number;
   maxHeight: number;
@@ -126,7 +124,6 @@ export class RTSCamera {
   constructor(options: CameraOptions = {}) {
     this.pitch = (options.pitchDeg ?? CAMERA_DEFAULTS.pitchDeg) * DEG2RAD;
     this.defaultYaw = (options.yawDeg ?? CAMERA_DEFAULTS.yawDeg) * DEG2RAD;
-    this.yawNudgeMax = (options.yawNudgeMaxDeg ?? CAMERA_DEFAULTS.yawNudgeMaxDeg) * DEG2RAD;
     this.fovRad = (options.fovDeg ?? CAMERA_DEFAULTS.fovDeg) * DEG2RAD;
 
     this.minHeight = options.minHeight ?? CAMERA_DEFAULTS.minHeight;
@@ -262,13 +259,9 @@ export class RTSCamera {
     this.goalHeight = clamp(baseH * factor, this.minHeight, this.maxHeight);
   }
 
-  /**
-   * Nudge yaw around default 45 deg, clamped within +/-20 deg.
-   */
+  /** Wrap turns at the same heading. Interpolation takes the short path across the seam. */
   nudgeYaw(deltaRad: number): void {
-    const minYaw = this.defaultYaw - this.yawNudgeMax;
-    const maxYaw = this.defaultYaw + this.yawNudgeMax;
-    this.goalYaw = clamp(this.goalYaw + deltaRad, minYaw, maxYaw);
+    if (Number.isFinite(deltaRad)) this.goalYaw = angleDiff(0, this.goalYaw + deltaRad);
   }
 
   /**
@@ -305,6 +298,7 @@ export class RTSCamera {
     this.targetZ = clamp(lerp(this.targetZ, this.goalTargetZ, t), this.worldMin, this.worldMax);
     this.height = clamp(lerp(this.height, this.goalHeight, t), this.minHeight, this.maxHeight);
     this.yaw = lerpAngle(this.yaw, this.goalYaw, t);
+    if (Math.abs(this.yaw) > Math.PI) this.yaw = angleDiff(0, this.yaw);
 
     if (this._shake > 0.0005) {
       this._shakeTime += safeDt;

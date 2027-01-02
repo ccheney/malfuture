@@ -117,11 +117,6 @@ function dock(b: Battle) {
 
 export const cutMeLoose: OperationScript = {
   deploy(b) {
-    const garage = works(b, 'factory')[0];
-    if (garage) {
-      bind(b, 'garage', 'Rolling Garage', garage, 'protect');
-      b.set('lastGarage', garage.id);
-    }
     b.post('intake', 'C2', 'Drain intake', 1, 'power', 'hazard');
     b.post('span', 'C3', 'Lift motor', 1, 'wallgate', 'hazard');
     b.post('cordon', 'C3', 'Cordon battery', 1, 'turret');
@@ -130,6 +125,11 @@ export const cutMeLoose: OperationScript = {
     b.scan('E1', 13);
   },
   step(b) {
+    const garage = works(b, 'factory')[0];
+    if (garage && !b.n('lastGarage')) {
+      bind(b, 'garage', 'Rolling Garage', garage, 'protect');
+      b.set('lastGarage', garage.id);
+    }
     if (boardingParty(b)) return b.fail('The Auditor ship cleared the harbor with the workshop.');
     const shop = b.flag('stolen') ? b.building('garage') : recoveredShop(b, 'garage', 'Rolling Garage');
     const canRecover =

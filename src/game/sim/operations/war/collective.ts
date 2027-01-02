@@ -22,8 +22,8 @@ const theVoice: OperationScript = {
     if (!b.units.some((u) => u.team === 0 && armed(u)))
       return b.fail('We silenced ' + dead + ' of 2 guns before losing our last skimmer.');
     const calling = runner && !dark && !b.disabled('long') && !b.flag('call');
-    if (calling && b.now > 13 && b.visible(runner)) b.radio('G1');
-    if (calling && b.now > 13 && b.travel('spotter', ['D3', 'E3']) && b.once('call')) {
+    if (calling && b.elapsed > 13 && b.visible(runner)) b.radio('G1');
+    if (calling && b.elapsed > 13 && b.travel('spotter', ['D3', 'E3']) && b.once('call')) {
       b.set('call', true);
       b.say('E3', 'The scout reached the switch and called in fire on the stair.', 'volley');
     }
@@ -124,7 +124,7 @@ const surgery: OperationScript = {
         }
       }
       if (b.flag('once:open:' + k)) b.fx('warning', c, undefined, 11, 0.6);
-      if (b.now > 45 && b.every('push:' + k, 32, 8)) {
+      if (b.elapsed > 45 && b.every('push:' + k, 32, 8)) {
         const target = b.get('amp-' + k) ?? b.get('vault')!;
         const force = b.spawn(1, c, ['droid', 'droid', 'rocket']);
         b.send(
@@ -133,7 +133,7 @@ const surgery: OperationScript = {
           true
         );
       }
-      if (b.now > 58 && b.get('amp-' + k) && b.enemy(amp, 14).length >= 2 && b.every('roots:' + k, 5, 1)) {
+      if (b.elapsed > 58 && b.get('amp-' + k) && b.enemy(amp, 14).length >= 2 && b.every('roots:' + k, 5, 1)) {
         grow(b, amp, 6);
         b.strike('amp-' + k, 180);
       }
@@ -245,7 +245,7 @@ const auction: OperationScript = {
       const intercepted = sold && truck && b.near(k, 'C3', 8) && ambushSpotted(b, 'C3');
       const stopped = split || free || intercepted;
       if (truck && stopped && truck.moveGoal) b.sim.issueStop(truck.id);
-      if (truck && !stopped && (sold || b.now > 45 + i * 27) && b.travel(k, route, false, sold ? 8 : 13)) {
+      if (truck && !stopped && (sold || b.elapsed > 45 + i * 27) && b.travel(k, route, false, sold ? 8 : 13)) {
         const time = b.hold('fire' + i, !b.disabled('smelt'), 22);
         if (time >= 22) {
           b.set('done' + i, true);

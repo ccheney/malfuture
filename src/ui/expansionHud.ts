@@ -1589,7 +1589,7 @@ export class ExpansionHud extends CachedDomController {
     if (Array.isArray(relicsList) && relicsList.length > 0) {
       for (let i = 0; i < relicsList.length; i++) {
         const r = relicsList[i];
-        if (!r) continue;
+        if (!r || (r.carrierId != null && sim.legends?.bound(r.carrierId))) continue;
         if (r.socketTeam != null && r.socketTeam >= 0) {
           if (isObserver) {
             const holderName = String(sim.teams?.[r.socketTeam]?.name || `P${r.socketTeam + 1}`).trim();

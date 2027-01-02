@@ -1,5 +1,5 @@
 import { MAP_SIZE } from '../../../engine/math.js';
-import { homePlans, localModelId } from './districtPlans.js';
+import { chapterPlans, homePlans, localModelId } from './districtPlans.js';
 import { SURVEY_GRID_COORDS, type CampaignCommandId } from '../../campaign/types.js';
 import { BIOME, hash2D } from '../constants.js';
 import type { CampaignDressingContext, CampaignDressingProfileId } from './dressing.js';
@@ -246,8 +246,11 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
     return true;
   }
 
-  if (starterBase && spec.missionId) {
-    const faction = spec.missionId.split('-')[0];
+  // A field yard belongs to the local industry. The command hall and its
+  // clock stay in the home district. Keep the same foundations for old saves.
+  const chapter = spec.missionId && chapterPlans[spec.missionId];
+  if (starterBase && command && chapter) {
+    const landmark = localModelId(command, false, chapter.yardLandmark ?? chapter.lots[0]);
     const { anchorTx: x, anchorTz: z } = starterBase;
     const offsets = [
       [12, -12],
@@ -262,7 +265,7 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
       for (let d = -radius; d <= radius; d += 2) offsets.push([d, -radius], [radius, d], [-radius, d], [d, radius]);
     }
     for (const [dx, dz] of offsets) {
-      if (lot(x + dx, z + dz, 'campaign_home_' + faction, 0.86, Math.atan2(-dx, -dz), true)) break;
+      if (lot(x + dx, z + dz, landmark, 1.28, Math.atan2(-dx, -dz), true)) break;
     }
   }
   const attractions = home && profileId === 'rustborn' && !/post_m[47]|post_ending/.test(spec.id);

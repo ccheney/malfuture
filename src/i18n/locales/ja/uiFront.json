@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "経由点キュー（移動 ／ 攻撃移動 ／ 哨戒 ／ 採取）",
   "uiFront.manual.hotkey.5": "歩兵または車両を5体まとめて生産予約",
   "uiFront.manual.hotkey.6": "戦術カメラをスクロール（または中ボタンドラッグ）",
-  "uiFront.manual.hotkey.7": "ズーム高度 ／ 水平回転 ±20° ／ 角度リセット",
+  "uiFront.manual.hotkey.7": "ズーム高度 ／ 水平回転 360° ／ 角度リセット",
   "uiFront.manual.hotkey.8": "部隊呼出（2回押しで中央移動）／ 登録 ／ 追加 ／ 移管",
   "uiFront.manual.hotkey.9": "全戦闘ユニット（全軍）を選択",
   "uiFront.manual.hotkey.ordersPowers": "攻撃移動 ／ 停止 ／ {mcv}収納・展開 ／ {emp} ／ {recon} ／ {catalyst}",

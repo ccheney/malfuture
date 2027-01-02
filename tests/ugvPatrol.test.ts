@@ -1,5 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { sanitizeGuestCommandPayload } from '../src/net/netSync.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { SIM_DT } from '../src/game/config.js';
 import { Simulation, type SimUnitState } from '../src/game/simulation.js';
 import {
@@ -372,6 +374,11 @@ test('a team with two bases patrols each with its own units, and a team with no 
   });
   for (const u of [...homeA, ...homeB]) assert.ok(must(entryOf(sim, u)).seq > 3, `unit ${u.id} patrolled`);
 
+  const attacker = must(sim.spawnUnit(1, 'tank', 300, 300));
+  const yard = must(sim.buildings.find((x) => x === yardA));
+  sim.damageBuilding(yard, 10, attacker);
+  assert.ok(homeA.some((u) => entryOf(sim, u)?.mode === 'defend'));
+  assert.ok(homeB.every((u) => entryOf(sim, u)?.mode !== 'defend'));
   for (const y of sim.buildings.filter((x) => x.team === 0 && x.type === 'yard')) sim.damageBuilding(y, y.maxHp + 5000);
   run(sim, 50);
   const parked = homeA.map((u) => ({ x: u.x, z: u.z }));
@@ -485,4 +492,66 @@ test('a hundred UGVs all get patrol orders', () => {
   run(sim, 20);
   const moved = pack.filter((u) => entryOf(sim, u)?.manual === false && entryOf(sim, u)!.seq > 0).length;
   assert.ok(moved >= 95, `${moved} of 100 UGVs are patrolling`);
+});
+
+test('base patrol can be disabled for a single guard or a mixed army and survives orders, saves and snapshots', () => {
+  const sim = makeSim();
+  const patrol = strat(sim).ugvPatrol;
+  const u = spawnMidHop(sim);
+  const [other] = spawnPack(sim, 'rocket', 1);
+  const [tank] = spawnPack(sim, 'tank', 1);
+  const enemy = must(sim.spawnUnit(1, 'droid', 300, 300));
+  const unitIds = [u.id, tank.id, enemy.id];
+  assert.equal(patrol.isEnabled(u.id), true);
+  assert.ok(sim.executeNetCommand(0, 'setBasePatrol', { unitIds, enabled: false }));
+  assert.equal(u.state, 'IDLE');
+  assert.equal(patrol.isEnabled(u.id), false);
+  assert.ok([other, tank, enemy].every((a) => patrol.isEnabled(a.id)));
+  assert.ok(!sim.executeNetCommand(0, 'setBasePatrol', { unitIds: [enemy.id, tank.id], enabled: false }));
+  assert.ok(!sanitizeGuestCommandPayload('setBasePatrol', { unitIds, enabled: 'false' }).ok);
+  assert.deepEqual(
+    sanitizeGuestCommandPayload('setBasePatrol', { unitIds: [u.id, -9, u.id], team: 1, enabled: false }),
+    { ok: true, payload: { unitIds: [u.id], enabled: false } }
+  );
+  sim.issueMove([u.id], u.x + 4, u.z);
+  run(sim, UGV_PATROL_MANUAL_RESUME_S + 12);
+  assert.equal(u.state, 'IDLE');
+  assert.ok(!patrol.isEnabled(u.id) && patrol.isOnPatrol(other.id));
+  const copy = makeSim();
+  assert.ok(copy.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+  const guest = new Simulation({ ...SIM_OPTIONS, isNetClient: true });
+  assert.ok(guest.applyNetSnapshot(decodeBinarySnapshot(encodeBinarySnapshot(sim.packNetSnapshot(0))!)!));
+  for (const game of [guest, copy]) assert.ok(!strat(game).ugvPatrol.isEnabled(u.id));
+  assert.ok(copy.executeNetCommand(0, 'setBasePatrol', { unitIds: [u.id], enabled: true }));
+  run(copy, 4);
+  assert.ok(strat(copy).ugvPatrol.isOnPatrol(u.id));
+});
+
+test('a hit across the base redirects only free guards and never supplies an unseen attacker as a target', () => {
+  const sim = makeSim();
+  const [guard, off, manual, held] = spawnPack(sim, 'droid', 4);
+  const [tank] = spawnPack(sim, 'tank', 1);
+  const yard = must(sim.buildings.find((v) => v.type === 'yard' && v.team === 0));
+  const far = pointOutside(sim, -4);
+  Object.assign(guard, far);
+  const enemy = must(sim.spawnUnit(1, 'tank', 300, 300));
+  runPass(sim);
+  sim.executeNetCommand(0, 'setBasePatrol', { unitIds: [off.id], enabled: false });
+  sim.issueMove([manual.id], far.x, far.z);
+  sim.setUnitStance([held.id], 'hold');
+  const goal = manual.moveGoal;
+  sim.damageBuilding(yard, 15);
+  assert.notEqual(entryOf(sim, guard)?.mode, 'defend');
+  sim.damageBuilding(yard, 15, enemy);
+  assert.equal(entryOf(sim, guard)?.mode, 'defend');
+  assert.equal(guard.state, 'ATTACK_MOVE');
+  assert.ok(
+    !guard.attackTargetId && guard.moveGoal && Math.hypot(guard.moveGoal.x - yard.x, guard.moveGoal.z - yard.z) < 12
+  );
+  assert.equal(manual.moveGoal, goal);
+  assert.ok([off, tank, held].every((u) => u.state === 'IDLE'));
+  runPass(sim);
+  assert.equal(entryOf(sim, guard)?.mode, 'defend');
+  sim.issueStop(guard.id);
+  assert.equal(entryOf(sim, guard)?.manual, true);
 });

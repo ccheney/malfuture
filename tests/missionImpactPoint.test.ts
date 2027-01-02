@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { missionImpactPoint } from '../src/engine/render/missionImpactPoint.js';
 import type { Simulation } from '../src/game/simulation.js';
-import { advance, battle, force } from '../tools/deadWeightTrial.js';
+import { advance, battle, force } from './deadWeightArmiesSupport.js';
 
 function deploy(code: string, ...sites: string[]) {
   const b = battle(code);
@@ -110,6 +110,11 @@ test('a finale can sacrifice the player flagship while other targets explode on 
   b.set('transfer', true);
   b.set('mass', 1);
   advance(b);
+  assert.equal(b.flag('released'), 'B');
+  advance(b, 2.6);
+  assert.ok(!b.ended && b.unit('flagship'));
+  assert.equal(missionImpactPoint(sim), null);
+  advance(b, 0.3);
   assert.ok(b.flag('win') && sim._recentLosses.length > 1);
   assert.deepEqual(missionImpactPoint(sim), blast(sim, ship));
 });

@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "Construye la plataforma de lanzamiento orbital.",
+  "war.Build-Starshields": "Construir Starshields",
+  "war.Assemble-Starship": "Montar Starship",
+  "war.Move-out": "Avanzar",
+  "war.Enemy-offensive-in-v0-s": "Ofensiva enemiga en {v0} s",
+  "war.Prepare-your-force": "Prepara tus fuerzas",
   "war.West-bed-needs-a-turbine": "El lecho oeste necesita una turbina.",
   "war.West-tow-returning-to-v0": "Grúa oeste de vuelta a {v0}",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "Han identificado al doble. Captura o destruye los cañones de riel.",

@@ -1,6 +1,7 @@
 /** Save-safe, renderer-independent battlefield warnings. All positions and
  * distances are in world units. Omit tx and tz to mark the source alone. */
 export type WarVisualKind =
+  | 'shell'
   | 'laser'
   | 'rail'
   | 'load'

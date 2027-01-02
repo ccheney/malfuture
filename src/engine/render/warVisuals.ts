@@ -5,6 +5,7 @@ import { isRenderReducedMotion } from './postProcess.js';
 import type { CameraLike, CullBounds, RenderSimulationLike, RendererContext, RgbTuple } from './programsAndBuffers.js';
 
 const hues: Record<WarVisualKind, RgbTuple> = {
+  shell: [1, 0.52, 0.08],
   laser: [1, 0.19, 0.08],
   rail: [0.23, 0.89, 1],
   load: [1, 0.72, 0.22],
@@ -160,6 +161,32 @@ function mark(p: Paint, v: WarVisual, x: number, z: number, r: number, progress:
   }
 }
 
+// A ballistic arc with a hot core and a fading plume. Compute the points
+// in world space so the shell keeps its altitude as the camera turns. Each
+// short segment passes the same sight and terrain checks as other gunfire.
+function shell(p: Paint, v: WarVisual, x: number, z: number, t: number) {
+  const dx = x - v.x,
+    dz = z - v.z;
+  const length = Math.hypot(dx, dz);
+  const start = p.surface(v.x, v.z) + 2.6,
+    end = p.surface(x, z) + 0.5;
+  const rise = clamp(length * 0.16, 4, 23);
+  const altitude = (u: number) => start + (end - start) * u + 4 * rise * u * (1 - u);
+  const step = Math.min(0.036, 1.1 / Math.max(1, length));
+  for (let i = 0; i < 19; i++) {
+    const a = t - i * step,
+      b = Math.max(0, a - step);
+    if (a <= 0) break;
+    const ax = v.x + a * dx,
+      az = v.z + a * dz,
+      bx = v.x + b * dx,
+      bz = v.z + b * dz;
+    const fade = 1 - i / 19;
+    p.beam(ax, altitude(a), az, bx, altitude(b), bz, 0.28 + 0.48 * fade, hues.shell, 0.52 * fade);
+    p.beam(ax, altitude(a), az, bx, altitude(b), bz, 0.25 * fade, i < 3 ? white : amber, fade);
+  }
+}
+
 function route(p: Paint, v: WarVisual, tx: number, tz: number, progress: number) {
   const { kind, x, z } = v;
   const col = hues[kind];
@@ -276,7 +303,14 @@ export function drawWarVisuals(
     const destination = visible(x, z);
     // Being in danger must not disclose the position of an unseen gun.
     // Issue a local warning when the victim is visible but the shooter isn't.
-    if (item.tx !== undefined && destination && visible(item.x, item.z)) route(paint, item, x, z, progress);
+    if (item.tx !== undefined && destination && visible(item.x, item.z)) {
+      if (item.kind === 'shell') shell(paint, item, x, z, progress);
+      else {
+        route(paint, item, x, z, progress);
+        // Timed enemy bombardments keep their warning line until the round arrives.
+        if (item.kind === 'strike' && progress > 0.74) shell(paint, item, x, z, (progress - 0.74) / 0.26);
+      }
+    }
     if (destination && (item.radius !== undefined || !(item.kind === 'tow' || item.kind === 'rail')))
       mark(paint, item, x, z, r, progress);
   }

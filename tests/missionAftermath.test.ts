@@ -4,7 +4,7 @@ import { Camera } from '../src/engine/camera.js';
 import { MissionAftermath } from '../src/engine/render/missionAftermath.js';
 import { missionImpactPoint } from '../src/engine/render/missionImpactPoint.js';
 import { cityFrame } from '../src/game/sim/cityPresentation.js';
-import { advance, battle } from '../tools/deadWeightTrial.js';
+import { advance, battle } from './deadWeightArmiesSupport.js';
 
 function finalHit(code: string, targets: string[]) {
   const b = battle(code);

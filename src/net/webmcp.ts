@@ -5092,6 +5092,7 @@ export class WebMcpBridge {
           .filter(
             (r) =>
               r &&
+              !(r.carrierId != null && sim.legends?.bound(r.carrierId)) &&
               distWorld(r.x, r.z) <= radiusWorld &&
               (isAllyOrOwn(sim, localTeam, typeof r.ownerTeam === 'number' ? r.ownerTeam : null) || visibleAt(r.x, r.z))
           )

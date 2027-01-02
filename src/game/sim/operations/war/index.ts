@@ -1,11 +1,14 @@
+import { mobilizing, prepareField } from './mobilization.js';
+import { advanceRounds } from './ordnance.js';
 import { applyWarRoster } from '../../../campaign/deadWeight/roster.js';
-import { operationFor } from '../../../campaign/deadWeight/book.js';
+import { operationFor, OPERATIONS } from '../../../campaign/deadWeight/book.js';
 import { FIELD_REVISION } from '../../../campaign/deadWeight/scenario.js';
 import type { Field } from '../types.js';
 import { applyWarPreparation, stepWarPreparation } from '../warPreparation.js';
 import { deployWarEnemies, stepWarEnemies } from '../warEnemy/index.js';
 import { Battle, armed, live, type OperationScript } from './battle.js';
-import { muster, fund } from './deployment.js';
+import { recordCompany } from './company.js';
+import { muster, fund, openingUnits } from './deployment.js';
 
 import { signal } from './signal.js';
 import { collective } from './collective.js';
@@ -47,6 +50,7 @@ export function initWar(sim: Field) {
   applyWarPreparation(sim, op, b.flag('home'));
   fund(b);
   applyWarRoster(sim, op);
+  prepareField(b);
   return true;
 }
 
@@ -54,7 +58,8 @@ function checkForRout(b: Battle) {
   // Hot Metal can recover from losing its yard and every gun by
   // sacrificing a bed. Its own economic test decides when it is over.
   if (b.ended || b.sim.tick <= 2 || b.op.code === 'I2') return;
-  const friendly = b.units.filter((u) => u.team === 0 && live(u));
+  if (b.flag('released') || b.flag('rounds')) return;
+  const friendly = b.units.filter((u) => u.team === 0 && live(u) && !b.sim.legends.special(u.id));
   const armedForce = friendly.some((u) => armed(u) || u.type === 'leviathan' || u.passengers?.length);
   if (armedForce) return;
   const works = b.buildings.some(
@@ -72,9 +77,19 @@ export function stepWar(sim: Field, dt: number) {
   if (sim.isNetClient || sim.isCinematicLocked()) return true;
   const b = new Battle(sim, op, dt);
   stepWarPreparation(sim, op);
+  if (mobilizing(b, scripts[op.code])) {
+    if (sim.tick === 2) b.save(0);
+    b.finish();
+    return true;
+  }
+  advanceRounds(b);
   scripts[op.code].step(b);
   if (!b.ended) stepWarEnemies(sim, op, dt);
   checkForRout(b);
+  if (b.flag('win') && op.index < 9 && b.once('company')) {
+    const next = OPERATIONS.find((v) => v.commandId === op.commandId && v.index === op.index + 1)!;
+    recordCompany(b, next, openingUnits(next));
+  }
   if (sim.tick === 2) b.save(0);
   b.finish();
   return true;

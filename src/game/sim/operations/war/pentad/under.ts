@@ -12,10 +12,10 @@ function openingClash(b: Battle) {
   const guns = b.units.filter((u) => u.team === 2 && u.type === 'siege' && armed(u) && u.empTimer <= 0);
   const wreck = b.units.find((u) => u.team === 4 && u.type === 'towrig' && armed(u) && distance(u, b.at('C2')) < 30);
   const tank = b.units.find((u) => u.team === 1 && u.type === 'tank' && armed(u) && distance(u, b.at('C2')) < 30);
-  if (wreck && tank && b.now < 5) {
-    b.fx('tow', wreck, tank, 3, b.now / 5);
+  if (wreck && tank && b.elapsed < 5) {
+    b.fx('tow', wreck, tank, 3, b.elapsed / 5);
     if (b.once('hook')) b.send(tank.id, 'C1');
-    if (guns[0] && b.now > 2 && b.once('ambush')) {
+    if (guns[0] && b.elapsed > 2 && b.once('ambush')) {
       b.fx('strike', guns[0], wreck, 5, 1, true);
       b.sim.damageUnit(wreck, 1850, guns[0]);
       b.cue('hit');

@@ -2,7 +2,15 @@ import type { WarOperation } from '../game/campaign/deadWeight/book.js';
 import type { CampaignMapSpec } from '../game/map/campaign/types.js';
 import { legendAppearance } from '../game/campaign/runtime/legendAppearances.js';
 import { LEGENDS } from '../game/legendRoster.js';
-import { warBriefing, warCast, warCommand, warLegendTactic, warMode, warTheater } from '../i18n/deadWeight.js';
+import {
+  legendAura,
+  warBriefing,
+  warCast,
+  warCommand,
+  warLegendTactic,
+  warMode,
+  warTheater,
+} from '../i18n/deadWeight.js';
 import { reportText as say } from '../i18n/warReports.js';
 import { node, num } from './deadWeightDeskParts.js';
 import { deskText as word } from './deadWeightDeskText.js';
@@ -57,7 +65,7 @@ function legend(op: WarOperation) {
   const copy = node('div', '');
   const name = node('span', 'dw-label', say('Starting Legend') + ' · ' + say(guest.name));
   name.append(node('kbd', '', '0'));
-  copy.append(name, node('div', '', warLegendTactic(op)));
+  copy.append(name, node('div', '', legendAura(op.commandId)), node('div', '', warLegendTactic(op)));
   panel.append(copy);
   return panel;
 }

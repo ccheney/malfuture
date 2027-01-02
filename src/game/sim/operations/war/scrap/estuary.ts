@@ -1,8 +1,8 @@
+import { launch, shootSite } from '../ordnance.js';
 import { armed, distance, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { drop, friendly, lastLocation, saveLocation, towAt } from './equipment.js';
 import { orderWarGroup } from '../../warEnemy/index.js';
 import { spawnSiteBuilding } from '../sites.js';
-import { spawnDetachmentFormation } from '../../encounter.js';
 
 const spans = [
   ['high', 'C2'],
@@ -24,10 +24,12 @@ function airRaid(b: Battle) {
       if (b.disabled('high') || b.disabled('low')) continue;
       const wing = friendly(b, 'gunship').find((u) => distance(u, depot) < 24);
       const ready = !!wing && b.visible(depot);
-      if (!b.action('bomb-' + key, 'Bomb ' + cell + ' depot', cell, ready, 'Gunship in sight of depot within 24 m'))
+      if (
+        !b.action('bomb-' + key, 'Bomb ' + cell + ' depot', cell, ready, 'Gunship in sight of depot within 24 m', cell)
+      )
         continue;
       b.set(drop, true);
-      b.fx('strike', wing!, depot, 6, 1, true);
+      launch(b, 'bomb-' + key, wing!, depot, 3);
       b.say(cell, 'The bombing run sent their armor back to base.', 'flight');
       orderWarGroup(b.sim, team, cell, 'defend');
     }
@@ -46,8 +48,7 @@ function airRaid(b: Battle) {
 function bridges(b: Battle) {
   for (const [key, cell] of spans) {
     if (!b.disabled(key)) {
-      const crew = b.troops(cell, 25).some(armed);
-      if (b.action('drop-' + key, 'Blow ' + cell, cell, crew, 'Demolition crew within 25 m')) b.strike(key);
+      shootSite(b, 'drop-' + key, 'Blow ' + cell, cell, key, 25, 'Demolition crew within 25 m');
       b.mark(key);
     }
     if (!b.disabled(key)) continue;
@@ -131,11 +132,6 @@ export const fiveBridges: OperationScript = {
     b.post('high', 'C2', 'High span', 2, 'wallgate', 'hazard');
     b.post('low', 'D4', 'South span', 1, 'wallgate', 'hazard');
     b.health(b.post('case', 'A5', 'Cradle lock', 0, 'silo', 'protect'), 2700);
-    // Launch over the open northeast bank of A5. In the default crosswind
-    // a launch between the extractor and the radar crashes into the base
-    // before the player can read the depot orders.
-    const bank = b.at('A5');
-    spawnDetachmentFormation(b.sim, 0, ['gunship', 'gunship', 'interceptor'], bank.x + 12, bank.z - 15, 0);
     b.scan('D4', 9);
     b.scan('C2', 10);
   },

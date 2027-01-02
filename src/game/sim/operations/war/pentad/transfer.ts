@@ -1,9 +1,11 @@
+import { launch, inFlight } from '../ordnance.js';
 import { armed, seconds, type Battle, type Cell, type OperationScript } from '../battle.js';
 import type { Plan } from '../../../../campaign/deadWeight/book.js';
 import { custody, type Custody } from './custody.js';
 
 export interface Objective {
   label: string;
+  impact?: Cell;
   cell: Cell;
   condition: boolean;
   reason: string;
@@ -54,6 +56,15 @@ export function finalBattle(script: Finale): OperationScript {
   return {
     deploy: script.deploy,
     step(b) {
+      const released = b.flag('released');
+      if (released === 'A' || released === 'B') {
+        if (inFlight(b, 'final')) return b.show(String(b.flag('order')), 'Salvo');
+        script.resolve(b, released);
+        b.result('order', String(b.flag('order')));
+        b.cue('hit');
+        b.win(released);
+        return;
+      }
       const c = custody(b);
       if (b.ended) return;
       const state = script.step(b, c);
@@ -98,7 +109,9 @@ export function finalBattle(script: Finale): OperationScript {
         return;
       }
       if (!locked) {
-        if (b.action('confirm', 'Confirm · ' + option.label, option.cell, !error, error)) {
+        if (
+          b.action('confirm', 'Confirm · ' + option.label, option.cell, !error, error, option.impact ?? option.cell)
+        ) {
           b.set('transfer', true);
           b.cue('load');
           if (b.once('counter')) script.counter?.(b, plan);
@@ -114,10 +127,13 @@ export function finalBattle(script: Finale): OperationScript {
       b.fx('load', c.core, option.cell, 14, mass, mass >= 1);
       b.fx('warning', option.cell, undefined, 22, mass, mass >= 1);
       if (mass >= 1 && !error && state.launch !== false) {
-        script.resolve(b, plan);
-        b.result('order', option.label);
-        b.cue('hit');
-        b.win(plan);
+        // Once committed, the order cannot be cancelled or interrupted.
+        // Show the actual strike area, which can differ from the controls.
+        b.actions.length = 0;
+        b.set('released', plan);
+        b.set('order', option.label);
+        launch(b, 'final', c.core, option.impact ?? option.cell, 2.8);
+        b.show(option.label, 'Salvo');
         return;
       }
       b.show(

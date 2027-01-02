@@ -250,6 +250,28 @@ async function run(base, routes) {
       }
       const offscreen = code === 'I' && index === 1 && plan === 'A';
       if (offscreen) await cdp.eval('window.__MALFUTURE__.jumpCamera(50, 50)');
+      if (code === 'I' && index === 5 && shared) {
+        // Leave the final shot to the real HUD, game clock and camera.
+        assert.equal(await cdp.eval(`playDeployedMission(${sim}, '${id}', '${plan}', true)`), 'bombard');
+        const btn = '[data-war-order="bombard"]';
+        await ready(btn);
+        assert.match(await cdp.eval(`${element(btn)}.textContent`), /→ E5/);
+        await click(btn);
+        const watching = `(landed => {
+          const s = ${sim};
+          const raw = s.campaignRuntime.getFlag('dw:fireView');
+          if (!raw || s.gameOver) return false;
+          const {x,z,tx,tz} = JSON.parse(raw);
+          const {camX,camZ}=window.__MALFUTURE__.getMetrics();
+          return Math.hypot(camX-(landed?tx:x),camZ-(landed?tz:z)) < 1 &&
+            JSON.parse(s.campaignRuntime.getFlag('dw:visuals')||'[]').some(v=>v.kind==='shell');
+        })`;
+        await waitFor(cdp, watching+'(false)', 3000, 'gun firing');
+        await waitFor(cdp, watching+'(true)', 3500, 'incoming round over E5');
+        await ready('.dwf.is-settling');
+        assert.ok(await cdp.eval(`${sim}.effects.some(v=>v.type==='explosion')`));
+        console.log('Four Bridges HUD order, muzzle, flight, target camera and impact passed');
+      }
       const outcome = await cdp.eval(`playDeployedMission(${sim}, '${id}', '${plan}')`);
       assert.equal(outcome.command, code + index + plan);
       assert.equal(outcome.guest, guest, id + ' briefing must identify the deployed Legend');

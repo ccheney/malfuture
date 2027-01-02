@@ -1,3 +1,4 @@
+import { launch } from '../ordnance.js';
 import { LINES } from '../../../../campaign/deadWeight/lines.js';
 import { isEnemyUnitConcealedToViewer } from '../../../../visibilityHelpers.js';
 import { orderWarGroup } from '../../warEnemy/command.js';
@@ -155,9 +156,10 @@ function volley(b: Battle): void {
     !b.action(
       'salvo',
       'Fire on market · ' + targets.length + ' in range',
-      'C2',
+      b.cell(mortar[0]),
       left === 0 && targets.length > 0,
-      left ? 'Reload ' + seconds(left) : 'A live engine must be sighted in the market'
+      left ? 'Reload ' + seconds(left) : 'A live engine must be sighted in the market',
+      'C2'
     )
   )
     return;
@@ -170,7 +172,7 @@ function volley(b: Battle): void {
   b.set('shells', Math.min(3, mortar.length));
   b.reset('impact', 2.5);
   b.reset('battery', 17);
-  b.cue('volley');
+  launch(b, 'salvo', mortar[0], position, 2.5);
 }
 
 export const entrance: OperationScript = {
@@ -206,7 +208,7 @@ export const entrance: OperationScript = {
       });
       if (attacked || dead) b.set('alarm', true);
     }
-    if (!b.flag('alarm') && !b.flag('lure') && b.now >= 2) b.save(1);
+    if (!b.flag('alarm') && !b.flag('lure') && b.elapsed >= 2) b.save(1);
     if (dead) b.save(2);
     volley(b);
     counterfire(b);

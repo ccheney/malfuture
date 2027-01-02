@@ -130,11 +130,19 @@ test('all 45 operations put the right landmarks within sight of the objective wi
       );
       assert.ok(matches, id + ' ' + coord + ' ' + key);
     }
-    if (map.campaign.starterBase)
+    const faction = id.split('-')[0] as CampaignCommandId;
+    assert.ok(!map.props.some((p) => p.type === 'campaign_home_' + faction), id);
+    const yard = map.campaign.starterBase;
+    if (yard) {
+      const chapter = chapterPlans[id];
+      const landmark = localModelId(faction, false, chapter.yardLandmark ?? chapter.lots[0]);
       assert.ok(
-        map.props.some((p) => p.type === 'campaign_home_' + id.split('-')[0]),
-        id
+        map.props.some(
+          (p) => p.type === landmark && Math.max(Math.abs(p.tx! - yard.anchorTx), Math.abs(p.tz! - yard.anchorTz)) <= 19
+        ),
+        id + ' ' + landmark
       );
+    }
   }
 }, 30000);
 test('the entrance and roof of each headquarters fit the opening view, well above the skyline', () => {

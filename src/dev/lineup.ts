@@ -34,7 +34,7 @@ const gl = createGL(canvas);
 const models = createStageModels(gl);
 const renderer = await ComicRenderer.createAsync(canvas, models as unknown as ModelLibraryLike);
 renderer.ignoreFog = true;
-const camera = new RTSCamera({ minHeight: 4, maxHeight: 400, yawNudgeMaxDeg: 180 });
+const camera = new RTSCamera({ minHeight: 4, maxHeight: 400 });
 
 function factionTypes(faction: string, kind: 'units' | 'buildings') {
   const catalog = kind === 'units' ? UNITS : BUILDINGS;

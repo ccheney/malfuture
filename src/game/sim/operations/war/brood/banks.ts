@@ -70,7 +70,7 @@ function breach(b: Battle, side: Bank): void {
 function frost(b: Battle): void {
   // A repeated freeze makes a fast crossing risky without stranding a force
   // forever. The flow of either broken pump keeps that crossing thawed.
-  const phase = b.now % 33;
+  const phase = b.elapsed % 33;
   if (phase <= 16) return;
   b.fx('flood', 'C2', 'C5', 11, (phase - 16) / 17, phase >= 23);
   if (phase < 23) return;
@@ -159,9 +159,9 @@ export const stomachs: OperationScript = {
     for (const side of banks) sprout(b, side, down > 0);
     const warning = down
       ? 'Water from the pipe keeps the channel open.'
-      : b.now % 33 > 23
+      : b.elapsed % 33 > 23
         ? 'Mid-channel frozen'
-        : 'Channel freezes in ' + seconds(23 - (b.now % 33));
+        : 'Channel freezes in ' + seconds(23 - (b.elapsed % 33));
     b.show(
       'Grow both breaches and destroy the pumps',
       mouths + '/2 mouths · ' + down + '/2 pumps down',

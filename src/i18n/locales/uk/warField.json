@@ -1,4 +1,10 @@
 {
+  "war.Build-the-orbital-launchpad": "Збудуйте орбітальний стартовий майданчик.",
+  "war.Build-Starshields": "Створити Starshield",
+  "war.Assemble-Starship": "Зібрати Starship",
+  "war.Move-out": "Вирушити",
+  "war.Enemy-offensive-in-v0-s": "До наступу ворога {v0} с",
+  "war.Prepare-your-force": "Підготуйте війська",
   "war.West-bed-needs-a-turbine": "Західному майданчику потрібна турбіна.",
   "war.West-tow-returning-to-v0": "Західний тягач повертається в {v0}",
   "war.Twin-identified-Seize-or-destroy-the-rail-guns": "Двійника впізнали. Захопіть або знищте рейкові гармати.",

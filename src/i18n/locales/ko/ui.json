@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "공격 이동 (G)",
   "html.dock.cmd.attackMove": "공격이동",
   "html.dock.cmd.patrolTitle": "정찰 경로",
+  "html.dock.cmd.basePatrol": "기지 순찰",
   "html.dock.cmd.patrol": "정찰",
   "html.dock.cmd.stopTitle": "정지 (Z)",
   "html.dock.cmd.stop": "정지",

@@ -16,6 +16,8 @@ export interface ChapterSet {
   ])[];
   readonly routes: readonly (readonly [from: SurveyGridCoord, to: SurveyGridCoord, key: string])[];
   readonly street: readonly string[]; // 3+ low props, can include existing @ assets
+  // Local landmark facing the deployment apron. Defaults to the first lot.
+  readonly yardLandmark?: string;
   readonly lots: readonly string[]; // 3+ structures, can include existing @ assets
   readonly surface: 'foundry' | 'neon' | 'root' | 'salt' | 'scrap' | 'harbor' | 'rail' | 'quarry' | 'garden';
 }

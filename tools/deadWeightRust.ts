@@ -70,7 +70,10 @@ function harbor(drain: boolean): Orders {
       act(b, 'breach-intake');
       if (!b.disabled('intake')) march(b, 'C2', ['intake']);
       else if (!b.disabled('cordon')) march(b, 'C3', ['cordon']);
-      else march(b, 'E1', ['ship']);
+      else {
+        act(b, 'bait');
+        march(b, 'A4', ['ship']);
+      }
     } else if (ship) {
       act(b, 'bait');
       march(b, 'A4', ['ship'], false);
@@ -129,8 +132,12 @@ function cradle(cut: boolean): Orders {
     const crew = force(b).filter((u) => u.type !== 'siege' && (!cut || b.disabled('power') || u.type !== 'scout'));
     // Keep the assault column off the high square. A single orbital strike
     // on the guns can otherwise take out the crews needed to tow the prize.
-    if (!cut && t < 10) {
-      march(b, 'E1', [], false, force(b));
+    // Clear D2 to the north before turning west. Shooting the spotters
+    // on the way to the ridge commits the convoy to the other plan.
+    if (!cut && t < 26) {
+      march(b, 'E1', [], false, crew);
+      march(b, 'C1', [], false, guns.slice(0, 1));
+      march(b, 'B1', [], false, guns.slice(1));
       return;
     }
     if (cut) march(b, 'C1', [], t > 38, crew);
@@ -147,19 +154,30 @@ function bridges(high: boolean): Orders {
     const cell = north ? 'C1' : 'E2';
     if (high) {
       buildUp(b);
+      const guard = force(b)
+        .filter((u) => u.type === 'rocket')
+        .slice(0, 6);
+      const column = force(b).filter((u) => !guard.includes(u));
+      march(b, 'A5', [], true, guard);
       if (!b.disabled('high')) {
         act(b, 'drop-high');
-        return march(b, 'C2', [], true);
+        return march(b, 'C2', [], true, column);
       }
-      if (!b.disabled(depot)) return march(b, cell, [depot]);
+      if (!b.disabled(depot)) return march(b, cell, [depot], north || !friendly(b, 'gunship').length, column);
     } else {
       // Against the stronger garrison on hard, release the rear guard
       // early once the northern depot falls and its column withdraws.
       const guns = force(b);
       const ground = guns.filter((u) => !u.flying);
-      const home = t < 120 && (north || !b.hard) ? ground.filter((u) => u.type === 'rocket' || u.type === 'siege').slice(0, 10) : [];
+      const home =
+        t < 120 && (north || !b.hard)
+          ? ground.filter((u) => u.type === 'rocket' || u.type === 'siege').slice(0, 10)
+          : [];
       march(b, 'A5', [], true, home);
-      train(b, 'vehicle', ['tank']);
+      // Use the field hangar to replace a lost wing while a depot still has
+      // an unused bombing run. A convoy can arrive with fewer escorts.
+      const replaceWing = t >= 80 && !friendly(b, 'gunship').length && !b.flag('drop:' + depot);
+      train(b, 'vehicle', replaceWing ? ['gunship', 'tank'] : ['tank']);
       train(b, 'droid', ['rocket', 'droid']);
       // Give infantry a head start so they arrive during the EMP at C1.
       // Bombing E2 early would call its defenders home before we get there.

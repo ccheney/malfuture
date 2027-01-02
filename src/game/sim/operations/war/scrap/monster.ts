@@ -1,3 +1,4 @@
+import { impact, watchFire } from '../ordnance.js';
 import { workshopSuccessor } from '../../../../campaign/deadWeight/workshop.js';
 import { armed, combatant, distance, live, percent, type Battle, type Cell, type OperationScript } from '../battle.js';
 import { bind, drop, friendly, lastLocation, nearest, saveLocation, scatter, towAt } from './equipment.js';
@@ -159,7 +160,7 @@ function breach(b: Battle) {
   const door = b.building('door');
   const target = door ?? b.at('E1');
   const gap = distance(rig, target);
-  if (!b.flag('charging') && b.action('ram-door', 'Commit ram', 'E1', gap < 34, 'Carrier within 34 m')) {
+  if (!b.flag('charging') && b.action('ram-door', 'Commit ram', b.cell(rig), gap < 34, 'Carrier within 34 m', 'E1')) {
     b.set('charging', true);
     b.send(rig.id, target);
     b.save(3, rig.hp > 470);
@@ -170,8 +171,10 @@ function breach(b: Battle) {
     else {
       if (gap > 10 && b.every('ram:drive', 2, 1)) b.send(rig.id, target);
       const contact = b.hold('strike', gap <= 12, 2);
+      if (contact > 0 && contact <= b.dt) watchFire(b, rig, target, 2);
       b.fx('tow', rig, target, 7, contact / 2, true);
       if (contact >= 2) {
+        impact(b, target);
         b.strike('door');
         b.blast(target, 21, 1800, 0);
         b.say(target, 'Mine door off its hinges.', 'breach');

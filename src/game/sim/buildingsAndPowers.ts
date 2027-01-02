@@ -1,3 +1,4 @@
+import { reinforceFacility } from './economy.js';
 /**
  * Building updates, power toggling, tactical commander powers, and orbital satellite lanes.
  */
@@ -17,7 +18,6 @@ import {
   getDefName,
   getDefShort,
   getYardTierName,
-  resolveBuildingDef,
 } from '../config.js';
 import {
   applyFactionCatalystEffect,
@@ -1782,15 +1782,7 @@ export const buildingsAndPowersMethods = {
             this._applyYardTierStats(b, nextTier, { healDelta: true });
           } else if (siloSpec || facilitySpec) {
             const hpBonus = siloSpec?.hpBonus ?? facilitySpec?.hpBonus ?? 0;
-            const prevMax = b.maxHp;
-            const def = resolveBuildingDef(b.type, this.teams[b.team]?.faction) || BUILDINGS[b.type];
-            const fac = this.getFaction(b.team);
-            const facHpMult = fac.buildingHpMult ?? fac.hpMult ?? 1.0;
-            const baseMax = b._baseMaxHp || Math.round((def?.hp || prevMax) * facHpMult);
-            b._baseMaxHp = baseMax;
-            const nextMax = Math.round(baseMax * (1 + hpBonus));
-            b.maxHp = Math.max(prevMax, nextMax);
-            if (b.maxHp > prevMax) b.hp = Math.min(b.maxHp, b.hp + (b.maxHp - prevMax));
+            reinforceFacility(this, b, hpBonus);
           }
           this.recalculateEconomy();
           this.pushEffect({

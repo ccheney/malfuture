@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "Attack-Move (G)",
   "html.dock.cmd.attackMove": "ATK-MOVE",
   "html.dock.cmd.patrolTitle": "Patrol Route",
+  "html.dock.cmd.basePatrol": "BASE PATROL",
   "html.dock.cmd.patrol": "PATROL",
   "html.dock.cmd.stopTitle": "Stop (Z)",
   "html.dock.cmd.stop": "STOP",

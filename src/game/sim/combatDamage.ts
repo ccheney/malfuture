@@ -115,6 +115,11 @@ function resolveAttackerType(
   return undefined;
 }
 
+function alertPatrol(sim: Simulation, victim: SimUnitState | SimBuildingState, attacker: AttackerLike | null) {
+  if (attacker?.team != null && sim.isEnemyTeam(victim.team, attacker.team))
+    sim.strategy?.ugvPatrol?.alert(victim.team, victim.x, victim.z);
+}
+
 function awardUnitVetXp(
   sim: Simulation,
   attacker: AttackerLike | null | undefined,
@@ -124,7 +129,7 @@ function awardUnitVetXp(
   if (realDamage <= 0 || !attacker || attacker.kind !== 'unit' || attacker.team === undefined) return;
   if (!sim.isEnemyTeam(attacker.team, victimTeam)) return;
   const attackerUnit = attacker as SimUnitState;
-  if (attackerUnit.hp <= 0 || attackerUnit.isDecoy) return;
+  if (attackerUnit.hp <= 0 || attackerUnit.isDecoy || sim.legends?.special(attackerUnit.id)) return;
   attackerUnit.vetXp = (attackerUnit.vetXp || 0) + realDamage;
   sim._checkVeterancy(attackerUnit);
 }
@@ -526,6 +531,7 @@ export const combatDamageMethods = {
       if (finalAmount <= 0) {
         if (shieldAbsorbed > 0 && !unit.isDecoy) {
           awardUnitVetXp(this, attacker, unit.team, shieldAbsorbed);
+          alertPatrol(this, unit, attacker);
         }
         if (
           shieldAbsorbed > 0 &&
@@ -551,6 +557,7 @@ export const combatDamageMethods = {
     const realUnitDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realUnitDamage > 0 && !unit.isDecoy && !meta.isRadiation) {
       awardUnitVetXp(this, attacker, unit.team, realUnitDamage);
+      alertPatrol(this, unit, attacker);
     }
     if (unit.hp > 0 && !meta.isRadiation && !this.legends?.special(unit.id)) {
       tryTriggerMirageDecoy(this as unknown as FactionMechanicsSimLike, unit);
@@ -705,6 +712,7 @@ export const combatDamageMethods = {
       if (finalAmount <= 0) {
         if (shieldAbsorbed > 0) {
           awardUnitVetXp(this, attacker, building.team, shieldAbsorbed);
+          alertPatrol(this, building, attacker);
         }
         recordLastHitInfo(building, this.tick, attacker, meta);
         return;
@@ -716,6 +724,7 @@ export const combatDamageMethods = {
     const realBuildingDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realBuildingDamage > 0) {
       awardUnitVetXp(this, attacker, building.team, realBuildingDamage);
+      alertPatrol(this, building, attacker);
     }
     building.selfRepairCooldown = REPAIR_CONFIG.combatDelay;
     building.selfRepairActive = false;

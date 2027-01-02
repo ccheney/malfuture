@@ -198,6 +198,7 @@
   "html.dock.cmd.attackMoveTitle": "Angriffsmarsch (G)",
   "html.dock.cmd.attackMove": "ANGR-MARSCH",
   "html.dock.cmd.patrolTitle": "Patrouillenroute",
+  "html.dock.cmd.basePatrol": "BASISPATROUILLE",
   "html.dock.cmd.patrol": "PATROUILLE",
   "html.dock.cmd.stopTitle": "Stopp (Z)",
   "html.dock.cmd.stop": "STOPP",

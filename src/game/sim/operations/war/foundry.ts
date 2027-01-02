@@ -1,3 +1,4 @@
+import { shootSite } from './ordnance.js';
 import { resolveBuildingDef, resolveUnitDef } from '../../../config.js';
 import { callWarReserve } from '../warEnemy/index.js';
 import {
@@ -57,13 +58,9 @@ export const punchIn: OperationScript = {
       b.scan('D4', 9);
       b.say('B4', 'The second ship is lining up a strike on the shift bunker.', 'load');
     }
+    shootSite(b, 'drop-hopper', 'Drop hopper · lose press', 'C3', 'hopper', 27, 'Gun within 27 m');
     const hopper = b.get('hopper');
-    if (
-      hopper &&
-      b.action('drop-hopper', 'Drop hopper · lose press', 'C3', b.troops('C3', 27).some(armed), 'Gun within 27 m')
-    )
-      b.strike(hopper);
-    if (!b.get('hopper') && b.once('crash')) {
+    if (!hopper && b.once('crash')) {
       b.strike('press');
       for (const unit of b.units)
         if (unit.team === 1 && armed(unit) && distanceToLine(unit, b.at('D2'), b.at('C4')) < 34) b.strike(unit);

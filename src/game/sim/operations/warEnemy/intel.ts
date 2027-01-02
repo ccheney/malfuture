@@ -55,7 +55,8 @@ function priority(command: Command, column: Column, contact: Contact): number {
   if (column.role === 'battery' && contact.kind === 'building') value += 24;
   if (column.role === 'flank' && economic.has(type)) value += 26;
   if (column.role === 'wing' && contact.kind === 'unit' && contact.flying) value += 42;
-  if (contact.weapon) value += 10;
+  // Sidearms do not make a support Legend a priority gun emplacement.
+  if (contact.weapon) value += sim.legends.owner(contact.id) ? 4 : 10;
   if (contact.kind === 'unit' && contact.isEngineer) value += 16;
   switch (front.faction) {
     case 'ironbloom':

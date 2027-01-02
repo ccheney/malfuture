@@ -434,6 +434,7 @@ export const aureliaChapters: ChapterPlan<'aurelia'> = {
         '@barrelCluster',
         '@palletStack',
       ],
+      yardLandmark: '@canyonAccumulator',
       lots: [
         '@weatherShack',
         '@canyonAccumulator',
@@ -639,6 +640,7 @@ export const aureliaChapters: ChapterPlan<'aurelia'> = {
         '@spArtNouveauLamp',
         '@palletStack',
       ],
+      yardLandmark: '@estateBoatHouse',
       lots: [
         '@estatePearlVilla',
         '@estateBoatHouse',

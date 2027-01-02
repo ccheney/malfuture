@@ -42,8 +42,7 @@ import type {
   SimVisionReveal,
   StarshipMissionPhase,
   StrategyAdjacencyBonuses,
-  StrategyDirectiveBonuses,
-  StrategyDoctrineBonuses,
+  StrategyDirectiveQueries,
   SuperweaponRaceConfig,
   TeamState,
   UnitState,
@@ -1187,6 +1186,7 @@ export interface SimRelicSystem extends SimSerializableSubsystem {
   releaseFromBuilding?: (building: SimBuildingState, reason: string) => void;
   getChainTarget?: (attacker: SimUnitState | SimBuildingState, target: SimTarget) => SimTarget | null;
   tryPickup: (u: SimUnitState, relicId: number) => boolean;
+  dropLegendCore: (unit: SimUnitState) => void;
   dropFromCarrier: (unitId: number, reason: string) => boolean;
   triggerDropBunker: (team: number, wx: number, wz: number) => boolean;
 }
@@ -1324,16 +1324,13 @@ export interface SimHazardSystem extends SimSerializableSubsystem {
   triggerFlashBoil?: (wx: number, wz: number, radius: number) => void;
 }
 
-export interface SimStrategySystem extends SimSerializableSubsystem {
+export interface SimStrategySystem extends SimSerializableSubsystem, StrategyDirectiveQueries {
   markNetDirty: () => void;
   diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
-  getDirectiveBonuses?: (team: number) => StrategyDirectiveBonuses | null;
-  getUnlockedDirectives?: (team: number) => string[];
-  isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
-  getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
   getHarpoonSpeedMult?: (unit: SimUnitState) => number;
+  ugvPatrol: import('../ugvPatrolAutomation.js').UgvPatrolAutomation;
   towAuto?: { isRetreating?: (rigId: number) => boolean; [key: string]: unknown };
   getLogisticsBoost?: (team: number) => number;
   getAdjacencyBonus?: (building: SimBuildingState) => StrategyAdjacencyBonuses | null;

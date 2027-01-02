@@ -49,6 +49,7 @@ Change your selection as often as you like before you deploy. You can also visit
 - **Radio** uses the speaker’s faction filter. In the first Chitin mission, listen to the Ironbloom foreman in the mine. Seven missions later, use Recall to hear what Tik learned from him. Captions identify each speaker even when voices are muted.
 - **Space** pauses combat with the default bindings. You can still move the camera and give orders while paused. Any action marked **Queued for resume** takes effect when the battle resumes. Opening and closing **Orders** preserves your pause.
 - **Orders** pauses the battle and shows your equipment, tactical map, plans and recent transmissions. A map label tells you where a position was surveyed. Mobile contacts can move out of sight, so check the current view before firing.
+- **Firing orders** light up in cyan when the gun is ready. In *Four Bridges*, choose **Shell the beachhead** to fire from the captured mill at D3 or a rebuilt roof battery at C3. The camera shows the shot leaving the gun and arriving at the beachhead in E5. With reduced motion enabled, it goes straight to the target.
 - **Detachment** gives you a fixed force, while **Build** starts with an economy. In **Turnaround** you have to fight for a way to produce units. In **Mobile** you decide when to pack up and move the works.
 - **Gentle**, **Standard** and **Hard** change the pressure, timing and reserves. After a defeat you can **Retry checkpoint** to pick up from the last save or **Restart mission** to try a different opening.
 
@@ -62,6 +63,14 @@ The game records what you actually did, so you can switch between plans A and B 
 
 ![The bunker survived, but losing the press costs Ironbloom a tank in the next battle](victory.jpg)
 
+Each operation takes place on its own stretch of ground. The headquarters stays in your home district. Your field camp faces the local approach. In construction missions from chapter 3 onward, you start with a Yard, basic utilities and a small guard. The first field objective guides you through the facilities and troops you can put to work in that battle.
+
+The countdown shows how long you have before enemy columns move and mission deadlines begin. Finish the production objective to **Move out** early, or spend the full time on your own build order. Defenders can still fire if you approach them. In Aurelia’s **Catch and Release**, build the launchpad, assemble Starship, load the Starshields and launch. An Aegis Projector within 14 m protects the returning booster. You can also divert it to E4.
+
+Armed droids start with **Base Patrol** on. Select one or more and turn it off to keep them with the column. Free patrols respond to attacks anywhere in their own base, even across the yard. Guards at a separate base stay there.
+
+After a victory, your most experienced surviving crews take matching places in the next force. They return at full health with their rank, experience and kills. Replacements fill empty places. Most construction missions from chapter 3 onward also have room for up to four extra escorts. Special assignments keep their planned headcount. Completed Yard, Refinery and Extractor upgrades travel with you to eligible field works, even across a mission on foot.
+
 Each faction keeps its own record, including the equipment you chose for each operation. If you win a replay a different way, select **Continue from replay** to see where that choice leads. Your first victory stays on file. Open **Service record** to compare your endings and review times and district choices.
 
 ## When the Legends join
@@ -70,7 +79,7 @@ Your faction’s Legend joins you in **mission 4** and fights alongside you thro
 
 | Faction | First deployment | A move to try |
 | --- | --- | --- |
-| Ironbloom | The Black Car | Once the train stops, bring Forty-Seven alongside the copying crew and use **Hold the Line**. |
+| Ironbloom | The Black Car | Once the train stops, bring Forty-Seven alongside the copying crew to cover them automatically. |
 | Glassbone | Two Trains Leave | Use Pell’s **Street Eyes** to leave a mirror watching the switch as the escort moves off. |
 | Chitin | Ventilation | Have Tik grow a **Living District** beside the west fan to heal the Mites while they work. |
 | Aurelia | Prize Law | Use June’s **05:17 Photograph** before the tanks take fire. Get them back into the frame six seconds later to restore their shields. |

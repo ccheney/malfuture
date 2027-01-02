@@ -595,6 +595,7 @@ export const productionMethods = {
   },
 
   _recalcUnitStats(this: Simulation, u: SimUnitState): void {
+    if (this.legends?.owner(u.id)) return;
     const ts = this.teams[u.team];
     const def = resolveUnitDef(u.type, ts?.faction);
     if (!def || !ts) return;

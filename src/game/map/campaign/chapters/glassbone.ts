@@ -163,6 +163,7 @@ export const glassboneChapters: ChapterPlan<'glassbone'> = {
         '@steamVentGrate',
         '@spWildflowerTuft',
       ],
+      yardLandmark: '@clinicTerraces',
       lots: [
         '@steppedCondos',
         '@lanternCourt',
@@ -361,6 +362,7 @@ export const glassboneChapters: ChapterPlan<'glassbone'> = {
         '@steamVentGrate',
         '@hologramProjectorPad',
       ],
+      yardLandmark: '@alleyJoystickHall',
       lots: [
         '@capsuleWalkup',
         '@cascadeApartments',
@@ -495,6 +497,7 @@ export const glassboneChapters: ChapterPlan<'glassbone'> = {
         '@cableSpool',
         '@tarpedCargo',
       ],
+      yardLandmark: '@alleySignalWalkup',
       lots: [
         '@reclaimHollowBlock',
         '@tramHotel',

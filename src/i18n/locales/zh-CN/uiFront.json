@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "串联路径点（移动 / 攻击移动 / 巡逻 / 采集）",
   "uiFront.manual.hotkey.5": "一次排产 5 台战械或载具",
   "uiFront.manual.hotkey.6": "平移战术镜头（或按住鼠标中键拖拽）",
-  "uiFront.manual.hotkey.7": "缩放视距 / 左右微调视角 ±20° / 重置视角朝向",
+  "uiFront.manual.hotkey.7": "缩放视距 / 旋转视角 360° / 重置视角朝向",
   "uiFront.manual.hotkey.8": "呼出（双击居中）/ 编组 / 追加 / 夺取编队",
   "uiFront.manual.hotkey.9": "全选所有作战单位（全军）",
   "uiFront.manual.hotkey.ordersPowers": "攻击移动 / 停止 / 收拢或展开{mcv} / {emp} / {recon} / {catalyst}",

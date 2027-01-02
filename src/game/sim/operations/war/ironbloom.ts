@@ -1,3 +1,4 @@
+import { inFlight, launch, shootSite } from './ordnance.js';
 import { armed, live, percent, seconds, type Battle, type Cell, type OperationScript } from './battle.js';
 import { belt, erupt, grow, scorch, titan } from './brood/colony.js';
 import { orderWarGroup } from '../warEnemy/index.js';
@@ -17,8 +18,7 @@ const paidInFull: OperationScript = {
       magnet = b.get('magnet');
     if (b.n('melted') >= 3) return b.fail('The third die went through the shears.');
     if (b.disabled('shears')) return b.win(cut ? 'A' : 'B');
-    if (!cut && b.action('cart', 'Blow the cart bridge', 'B3', b.troops('B3', 22).some(armed), 'No gun on the span'))
-      b.strike('span');
+    if (!cut) shootSite(b, 'cart', 'Blow the cart bridge', 'B3', 'span', 22, 'No gun on the span');
     if (cut && b.once('cut')) {
       b.strike('hook0');
       b.say('B3', 'The rigs are heading east now that the cart road is cut.', 'breach');
@@ -42,7 +42,7 @@ const paidInFull: OperationScript = {
       const k = 'hook' + i,
         u = b.unit(k);
       if (!u || b.flag('melt:' + k)) continue;
-      if (b.now < (i + 1) * 23) continue;
+      if (b.elapsed < (i + 1) * 23) continue;
       hooked++;
       if (b.once('pull:' + k)) {
         b.say(b.cell(u), 'They’ve hooked a die and sent a Technical around our flank.', 'tow');
@@ -97,19 +97,13 @@ const fourBridges: OperationScript = {
     b.post('screen', 'C3', 'Lift bridge', 1, 'wallgate', 'hazard');
   },
   step(b) {
+    if (inFlight(b, 'bombard')) {
+      b.mark('landing', true);
+      return b.show('Shell the beachhead', 'E5 · Salvo');
+    }
     if (!b.get('mill') && !b.owns('roof'))
       return b.fail('Without the mill or the last foundation, we couldn’t rebuild the battery.');
-    if (
-      b.get('weight') &&
-      b.action(
-        'drop-deck',
-        'Drop deck · crush shelter',
-        'B4',
-        b.troops('B4', 24).some(armed),
-        'No shot on the counterweight'
-      )
-    )
-      b.strike('weight');
+    shootSite(b, 'drop-deck', 'Drop deck · crush shelter', 'B4', 'weight', 24, 'No shot on the counterweight');
     if (!b.get('weight') && b.once('deck')) {
       b.strike('shelter');
       b.strike('screen');
@@ -145,16 +139,23 @@ const fourBridges: OperationScript = {
     }
     if (b.owns('mill')) {
       b.save(2);
+      b.mark('landing', true);
       const target = b.get('landing'),
         gun = b.get('mill')!;
       if (
         target &&
         target.team !== 0 &&
-        b.action('bombard', 'Shell the beachhead', b.cell(gun), !b.enemy(gun, 14).some(armed), 'Battery under assault')
+        b.action(
+          'bombard',
+          'Shell the beachhead',
+          b.cell(gun),
+          !b.enemy(gun, 14).some(armed),
+          'Battery under assault',
+          'E5'
+        )
       ) {
-        b.fx('strike', gun, target, 13, 1, true);
-        b.strike(target);
-        b.cue('volley');
+        launch(b, 'bombard', gun, target, 3, { site: 'landing' });
+        return b.show('Shell the beachhead', 'E5 · Salvo');
       }
       if (b.disabled('landing')) {
         const saved = b.owns('shelter');
@@ -162,14 +163,14 @@ const fourBridges: OperationScript = {
         return b.win(saved ? 'A' : 'B');
       }
     }
-    b.targets('station', 'landing');
+    if (!b.owns('mill')) b.targets('station', 'landing');
     b.mark('mill');
     if (!b.get('mill')) b.mark('roof');
     b.show(
-      b.owns('mill') ? 'Break the Aurelia beachhead' : 'Take the mill or refit the roof',
+      b.owns('mill') ? 'Shell the beachhead · E5' : 'Take the mill or refit the roof',
       b.owns('shelter') ? 'Shift shelter intact' : 'Shelter crushed',
       b.owns('mill') ? 'Mill crews can range E5.' : 'Aurelia controls the rolling mill.',
-      'Take the powerhouse to stop the motors or shoot the counterweight to drop the bridge.'
+      b.owns('mill') ? '' : 'Take the powerhouse to stop the motors or shoot the counterweight to drop the bridge.'
     );
   },
 };
@@ -204,7 +205,8 @@ const weightOfAShip: OperationScript = {
     ] as const) {
       if (belt(b, key, 'C4', 1)) feeds++;
       if (b.disabled(key)) continue;
-      const staffed = b.troops(stand, 20).some((u) => !u.flying && ['siege', 'railgun'].includes(u.type));
+      const piece = b.troops(stand, 20).find((u) => !u.flying && ['siege', 'railgun'].includes(u.type));
+      const staffed = !!piece;
       if (staffed && b.every('survey:' + key, 2, 0)) b.scan(cell, 2.25, 8);
       const reload = b.clock('shell:' + key, 0);
       if (
@@ -213,17 +215,18 @@ const weightOfAShip: OperationScript = {
           'Fire ' + (key === 'left' ? 'west' : 'east') + ' terrace',
           stand,
           staffed && reload <= 0,
-          staffed ? 'Reload ' + seconds(reload) : 'Rail-Howitzer off terrace'
+          staffed ? 'Reload ' + seconds(reload) : 'Rail-Howitzer off terrace',
+          cell
         )
       ) {
         b.reset('shell:' + key, 13);
         b.reset('flight:' + key, 2.5);
         b.set('firing:' + key, true);
-        b.cue('volley');
+        launch(b, 'shell-' + key, piece!, b.get(key) ?? cell, 2.5);
       }
       if (b.flag('firing:' + key)) {
         const left = b.clock('flight:' + key, 2.5);
-        b.fx('strike', stand, cell, 12, 1 - left / 2.5);
+
         if (left <= 0) {
           b.set('firing:' + key, false);
           b.set('fired:' + key, true);
@@ -317,7 +320,7 @@ const secondShift: OperationScript = {
         b.say(cell, 'Strike crew on the kiln.', 'flight');
         b.save(1);
       }
-      if (b.now > (cell === 'D4' ? 57 : 93) && !(cell === 'D4' && b.past('I6', 'dry')))
+      if (b.elapsed > (cell === 'D4' ? 57 : 93) && !(cell === 'D4' && b.past('I6', 'dry')))
         erupt(b, 'kiln:' + cell, 2, cell, ['tank', 'droid', 'droid', 'droid'], 'C5');
     }
     if (!b.radioSent('I7') && b.visible(air)) {
@@ -386,7 +389,7 @@ const capturedGuns: OperationScript = {
       if (!b.disabled(guns[i]) && b.get(eyes[i])) shotAt(b, 'gun:' + i, c, 'A3', 75 + i * 17, 490);
     }
     const cab = b.building('cab');
-    if (!b.flag('resolution')) {
+    if (!b.flag('resolution') && !inFlight(b, 'magazine')) {
       if (
         !cab ||
         b.action(
@@ -394,14 +397,19 @@ const capturedGuns: OperationScript = {
           'Hit magazine · lose Venn',
           'C2',
           b.troops('C2', 30).some(armed) || n >= 2,
-          'No ranging solution'
+          'No ranging solution',
+          'C2'
         )
       ) {
-        b.set('resolution', 'dead');
-        b.strike('cab');
-        b.strike('gun1');
-        b.strike('wall');
-        b.cue('breach');
+        if (cab) {
+          const gun = b.troops(cab, 30).find(armed) ?? b.get('breach') ?? b.get('shop') ?? 'A3';
+          launch(b, 'magazine', gun, cab, 2.1, { site: 'cab' });
+        } else {
+          b.set('resolution', 'dead');
+          b.strike('gun1');
+          b.strike('wall');
+          b.cue('breach');
+        }
       } else if (
         b.owns('cab') ||
         b.action(

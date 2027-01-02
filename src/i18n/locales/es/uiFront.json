@@ -606,7 +606,7 @@
   "uiFront.manual.hotkey.4": "Encadenar órdenes (Mover / Atacar en mov. / Patrullar / Recolectar)",
   "uiFront.manual.hotkey.5": "Poner en cola 5× Droides o Vehículos",
   "uiFront.manual.hotkey.6": "Desplazar cámara táctica (o arrastrar botón central)",
-  "uiFront.manual.hotkey.7": "Altura de zoom / Girar cámara ±20° / Restablecer giro",
+  "uiFront.manual.hotkey.7": "Altura de zoom / Girar cámara 360° / Restablecer giro",
   "uiFront.manual.hotkey.8": "Invocar (2× centrar) / Asignar / Añadir / Robar grupo de control",
   "uiFront.manual.hotkey.9": "Seleccionar todas las unidades de combate (Ejército)",
   "uiFront.manual.hotkey.ordersPowers": "Atacar en mov. / Alto / Replegar o Desplegar {mcv} / {emp} / {recon} / {catalyst}",

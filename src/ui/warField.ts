@@ -1,3 +1,5 @@
+import { BUILDINGS, UNITS, getDefName } from '../game/config.js';
+import { t as translate } from '../i18n/format.js';
 import { legendBadge } from './legendHud.js';
 import type { Memento } from '../game/legendRoster.js';
 import { reportText as say, localReport } from '../i18n/warReports.js';
@@ -339,6 +341,18 @@ export class WarField {
   }
   update(report: FieldReport, time: number, caption: string) {
     report = localReport(report);
+    const goal = report.goal;
+    if (goal) {
+      const task =
+        'building' in goal
+          ? translate('dw.setup.build', { name: getDefName(BUILDINGS[goal.building], goal.faction) })
+          : translate('dw.setup.train', {
+              name: getDefName(UNITS[goal.unit], goal.faction),
+              count: goal.trained,
+              total: goal.total,
+            });
+      report = { ...report, task };
+    }
     this.current = report;
     this.currentTime = time;
     const replace = (el: HTMLElement, text: string) => {
@@ -362,8 +376,11 @@ export class WarField {
       this.choiceScope = {};
       this.actions.replaceChildren();
       this.lastActions = actions;
+      const firing = report.actions.some((a) => a.available && a.target);
+      this.actions.classList.toggle('has-shot', firing);
       for (const a of report.actions) {
-        const btn = button(this.choiceScope, (a.cell ? a.cell + '  ' : '') + a.label, () => {
+        const origin = a.target && a.target !== a.cell ? [a.cell, a.target].filter(Boolean).join(' → ') : a.cell;
+        const btn = button(this.choiceScope, (origin ? origin + '  ' : '') + a.label, () => {
           if (!this.events.issue(a.id)) {
             this.message(say('Order unavailable'), this.currentTime);
           } else if (this.events.isPaused?.()) {
@@ -375,6 +392,7 @@ export class WarField {
           }
         });
         btn.dataset.warOrder = a.id;
+        if (a.target) btn.classList.add('is-shot');
         btn.disabled = !a.available;
         if (a.reason) {
           btn.title = a.reason;
